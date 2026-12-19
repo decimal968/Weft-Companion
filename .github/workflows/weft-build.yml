@@ -1,0 +1,139 @@
+name: Weft Companion - Build and Test
+
+on:
+  push:
+    branches:
+      - main
+      - v4-development
+
+  pull_request:
+    branches:
+      - main
+      - v4-development
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weft-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Validate and package extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Environment information
+        run: |
+          echo "Bun version"
+          bun --version
+
+          echo "Git commit"
+          git rev-parse --short HEAD
+
+      - name: Validate project structure
+        run: |
+          test -s package.json
+          test -s spindle.json
+          test -s tsconfig.json
+
+          test -s src/backend.ts
+          test -s src/frontend.ts
+
+          test -d defaults
+
+      - name: Install dependencies
+        run: |
+          if [ -f bun.lock ] || [ -f bun.lockb ]; then
+            bun install --frozen-lockfile
+          else
+            bun install
+          fi
+
+      - name: Type check and run tests
+        run: bun run check
+
+      - name: Build backend and frontend
+        run: |
+          rm -rf dist
+          bun run build
+
+      - name: Validate compiled output
+        run: |
+          test -s dist/backend.js
+          test -s dist/frontend.js
+
+          echo "Compiled files:"
+          ls -lh dist/
+
+      - name: Validate manifest
+        run: |
+          bun -e '
+            const manifest = require("./spindle.json");
+
+            if (!manifest.entry_backend) {
+              throw new Error("Missing backend entry.");
+            }
+
+            if (!manifest.entry_frontend) {
+              throw new Error("Missing frontend entry.");
+            }
+
+            console.log("Backend:", manifest.entry_backend);
+            console.log("Frontend:", manifest.entry_frontend);
+            console.log("Manifest validation completed.");
+          '
+
+      - name: Read package version
+        id: version
+        run: |
+          VERSION=$(bun -e 'console.log(require("./package.json").version)')
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare installable extension
+        run: |
+          mkdir -p package/dist
+          mkdir -p package/defaults
+
+          cp spindle.json package/
+          cp dist/backend.js package/dist/
+          cp dist/frontend.js package/dist/
+
+          cp -R defaults/. package/defaults/
+
+          echo "Extension contents:"
+          find package -type f -print
+
+      - name: Upload extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weft-Companion-v${{ steps.version.outputs.version }}-build-${{ github.run_number }}
+          path: package/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 9
+
+      - name: Build summary
+        run: |
+          echo "## Weft Companion" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build completed successfully." >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Version: ${{ steps.version.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Branch: $GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download the extension from Artifacts." >> "$GITHUB_STEP_SUMMARY"
