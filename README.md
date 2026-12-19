@@ -1,4 +1,4 @@
-# Weft Companion (Lumiverse Spindle Extension) v3.1.1
+# Weft Companion (Lumiverse Spindle Extension) v3.2.0
 
 Decision-driven slow-burn director, cache-safe module router, deterministic guardrails and a theme-synced live codex for **Weft Slow Burn**.
 
@@ -19,6 +19,11 @@ Decision-driven slow-burn director, cache-safe module router, deterministic guar
 Optional macro: `{{weft_state}}` returns the compact cast/clock snapshot.
 
 ## Changelog
+### 3.2.0
+- UI overhaul: five bottom tabs (Now, Cast, World, Codex, Setup) instead of drill-down tiles; flat and lightweight (no blur or animation).
+- Decision model setup is now the first card in **Setup**, with a status pill and a **Test connection** button (reports latency/model or the actual error). A warning card appears on **Now** if the Decision model isn't working.
+- Settings use segmented controls (tap the value you want) instead of tap-to-cycle tiles; advanced sections are collapsible.
+
 ### 3.1.1
 - Fixed a blank drawer when the host reports no chat id at startup: the drawer now always requests state, shows "Connecting…" immediately, and keeps looking for the chat id.
 

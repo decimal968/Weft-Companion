@@ -871,6 +871,32 @@ async function runDecisionBatch(spindle2, config, statePayload, questions, signa
     signal?.removeEventListener("abort", onOuterAbort);
   }
 }
+async function testDecision(spindle2, config) {
+  if (!hasDecisionsSupport(spindle2)) {
+    return { ok: false, supported: false, ms: 0, error: 'This Lumiverse build exposes no Decisions API (or the "decisions" permission was not granted).' };
+  }
+  const t0 = Date.now();
+  let timer;
+  try {
+    const call = spindle2.decisions.evaluate({
+      state: { message: "connection test" },
+      questions: { is_test: { type: "noul", instructions: "This is a connection test. Answer true." } },
+      ...config.decisionConnectionId ? { connection_id: config.decisionConnectionId } : {},
+      ...config.decisionModel ? { model: config.decisionModel } : {}
+    });
+    call.catch(() => {});
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Timed out after 20s")), 20000);
+    });
+    const res = await Promise.race([call, timeout]);
+    return { ok: true, supported: true, ms: Date.now() - t0, model: res?.model };
+  } catch (err) {
+    return { ok: false, supported: true, ms: Date.now() - t0, error: String(err?.message ?? err) };
+  } finally {
+    if (timer)
+      clearTimeout(timer);
+  }
+}
 function buildCompactDecisionContext(state) {
   return {
     clock: state.clock?.raw ?? null,
@@ -1702,7 +1728,7 @@ spindle.onFrontendMessage(async (payload, userId) => {
   await store.ready;
   const placeholder = payload.type === "get_state" && !payload.chatId && !activeChatId;
   const chatId = payload.chatId || activeChatId || (placeholder ? "default" : "");
-  const chatless = payload.type === "update_config" || payload.type === "save_modules";
+  const chatless = payload.type === "update_config" || payload.type === "save_modules" || payload.type === "test_decision";
   if (!chatId && !chatless)
     return;
   if (chatId && !placeholder)
@@ -1721,6 +1747,10 @@ spindle.onFrontendMessage(async (payload, userId) => {
         modules: store.getModules(),
         decisionsSupported: Boolean(spindle.decisions?.evaluate)
       }, userId);
+      break;
+    }
+    case "test_decision": {
+      spindle.sendToFrontend({ type: "decision_test", result: await testDecision(spindle, store.getConfig()) }, userId);
       break;
     }
     case "sync_preset": {

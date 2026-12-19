@@ -1,6 +1,6 @@
 {
   "name": "weft-companion",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "description": "Lumiverse Spindle extension for Weft Slow Burn: decision-driven director, cache-safe module routing, dice on tapped choices, and a live codex.",

@@ -1,6 +1,7 @@
 import type { SpindleBackendAPI } from './shared/spindle';
 import type { StoryArc, StoryPhase, WeftVars } from './shared/types';
 import { clampMeter, healWeftXml, pickNpcColor, uid } from './backend/deterministic';
+import { testDecision } from './backend/decisions';
 import { handlePostTurn } from './backend/postTurn';
 import { handlePreTurnIntercept } from './backend/preTurn';
 import { isWeftVarKey, pushVarsToActivePreset, syncFromActivePreset } from './backend/presetSync';
@@ -98,7 +99,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
   const placeholder = payload.type === 'get_state' && !payload.chatId && !activeChatId;
   const chatId: string = payload.chatId || activeChatId || (placeholder ? 'default' : '');
   // Config/module edits don't need a chat; everything else does.
-  const chatless = payload.type === 'update_config' || payload.type === 'save_modules';
+  const chatless = payload.type === 'update_config' || payload.type === 'save_modules' || payload.type === 'test_decision';
   if (!chatId && !chatless) return;
   if (chatId && !placeholder) activeChatId = chatId;
 
@@ -118,6 +119,11 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
         },
         userId
       );
+      break;
+    }
+
+    case 'test_decision': {
+      spindle.sendToFrontend({ type: 'decision_test', result: await testDecision(spindle, store.getConfig()) }, userId);
       break;
     }
 

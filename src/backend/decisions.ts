@@ -240,6 +240,36 @@ export async function runDecisionBatch(
   }
 }
 
+/** One tiny round-trip so the user can see whether their Decision connection actually works (and how fast). */
+export async function testDecision(
+  spindle: SpindleBackendAPI,
+  config: ExtensionConfig
+): Promise<{ ok: boolean; supported: boolean; ms: number; model?: string; error?: string }> {
+  if (!hasDecisionsSupport(spindle)) {
+    return { ok: false, supported: false, ms: 0, error: 'This Lumiverse build exposes no Decisions API (or the "decisions" permission was not granted).' };
+  }
+  const t0 = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const call = spindle.decisions!.evaluate({
+      state: { message: 'connection test' },
+      questions: { is_test: { type: 'noul', instructions: 'This is a connection test. Answer true.' } },
+      ...(config.decisionConnectionId ? { connection_id: config.decisionConnectionId } : {}),
+      ...(config.decisionModel ? { model: config.decisionModel } : {})
+    });
+    call.catch(() => {});
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Timed out after 20s')), 20000);
+    });
+    const res = await Promise.race([call, timeout]);
+    return { ok: true, supported: true, ms: Date.now() - t0, model: res?.model };
+  } catch (err) {
+    return { ok: false, supported: true, ms: Date.now() - t0, error: String((err as Error)?.message ?? err) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export function buildCompactDecisionContext(state: ChatState): Record<string, unknown> {
   return {
     clock: state.clock?.raw ?? null,

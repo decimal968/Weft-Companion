@@ -43,6 +43,8 @@ export function setup(ctx: SpindleFrontendContext): () => void {
       }
     } else if (payload.type === 'config_updated' && payload.config) {
       controller?.updateConfig(payload.config);
+    } else if (payload.type === 'decision_test' && payload.result) {
+      controller?.setDecisionTest(payload.result);
     } else if (payload.type === 'modules_updated' && payload.modules) {
       controller?.updateModules(payload.modules);
     }
