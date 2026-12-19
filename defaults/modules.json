@@ -1,0 +1,7 @@
+{
+  "phone_text": "[Weft Dynamic Module · Texting]\nRender phone messages using Weft's [imsg] / [imreplies] texting format. Keep texts short, realistic, and true to each character's texting habits, punctuation, and timing. Do not narrate duplicate dialogue outside the message bubbles.",
+  "social_media": "[Weft Dynamic Module · Social Media]\nFormat social posts, comments, or live chats using Weft's native platform tags (Instagram, Instagram Live, Discord, Tumblr, Twitter Classic, or Twitch) matching the platform in scene. Keep handles, timestamps, and replies grounded and brief.",
+  "document": "[Weft Dynamic Module · Textual Forms]\nFormat in-world written artifacts inside the appropriate Weft block tag ([DOCUMENT], [RECORD], [TRANSCRIPT], [LETTER], [LOG], [ARCHIVE], [CLIPPING], or [ANNOTATION]) with authentic voice, formatting, and period/setting details.",
+  "prop": "[Weft Dynamic Module · Visual Prop]\nWhen a tangible physical object or visual artifact is focal to this beat, include a compact <prop> block or <item k=\"got|found|clue|lost\"> tag so it registers in the story codex.",
+  "intimate_guide": "[Weft Dynamic Module · Intimacy Register]\nHonor the active sex_pace, explicit_vocab, sex_register, and partner_agency settings. Use grounded sensory detail, character-specific voice (<vox>) and body sounds (<sfx>) naturally without rushing escalation or losing character voice."
+}

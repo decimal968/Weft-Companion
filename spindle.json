@@ -1,0 +1,32 @@
+{
+  "version": "1.0.0",
+  "name": "Weft Companion",
+  "identifier": "weft_companion",
+  "author": "decimal968",
+  "github": "https://github.com/decimal968/Weft-Companion",
+  "homepage": "https://github.com/decimal968/Weft-Companion",
+  "description": "Decision-driven slow-burn director, cache-safe dynamic module router, deterministic guardrails, and live codex for Weft Slow Burn v1.3.0.",
+  "permissions": [
+    "decisions",
+    "interceptor",
+    "chat_mutation",
+    "presets",
+    "generation"
+  ],
+  "entry_backend": "dist/backend.js",
+  "entry_frontend": "dist/frontend.js",
+  "minimum_lumiverse_version": "0.1.0",
+  "interceptorTimeoutMs": 20000,
+  "storage_seed_files": [
+    {
+      "from": "defaults/modules.json",
+      "to": "modules.json",
+      "overwrite": false
+    },
+    {
+      "from": "defaults/config.json",
+      "to": "config.json",
+      "overwrite": false
+    }
+  ]
+}

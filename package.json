@@ -1,0 +1,16 @@
+{
+  "name": "weft-companion",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lumiverse Spindle extension for Weft Slow Burn v1.3.0 featuring Decision Models, cache-safe dynamic module routing, and a live codex.",
+  "scripts": {
+    "build": "bun build src/backend.ts --outdir dist --target bun && bun build src/frontend.ts --outdir dist --target browser",
+    "typecheck": "tsc --noEmit",
+    "test": "node tests/run_tests.mjs"
+  },
+  "devDependencies": {
+    "lumiverse-spindle-types": ">=0.6.45",
+    "typescript": "^5.7.0"
+  }
+}
