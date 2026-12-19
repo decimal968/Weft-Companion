@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG, DEFAULT_WEFT_VARS } from '../shared/constants';
+import { DEFAULT_CONFIG, DEFAULT_WEFT_VARS, STATE_CAPS } from '../shared/constants';
 import type { SpindleBackendAPI } from '../shared/spindle';
 import type { ChatState, ExtensionConfig } from '../shared/types';
 
@@ -17,33 +17,65 @@ const DEFAULT_MODULES: DynamicModulesMap = {
     '[Weft Dynamic Module · Intimacy Register] Honor sex_pace, explicit_vocab, partner_agency, <vox>, and <sfx> without rushing escalation.'
 };
 
+/** Fill any missing/ill-typed section of a (possibly hand-edited or frontend-supplied) config with defaults. */
+export function normalizeConfig(raw: unknown): ExtensionConfig {
+  const p = (raw && typeof raw === 'object' ? raw : {}) as Partial<ExtensionConfig>;
+  const d = structuredClone(DEFAULT_CONFIG);
+  const obj = <T extends object>(v: unknown): Partial<T> => (v && typeof v === 'object' ? (v as Partial<T>) : {});
+
+  const thresholds = { ...d.thresholds, ...obj<ExtensionConfig['thresholds']>(p.thresholds) };
+  for (const k of Object.keys(thresholds) as Array<keyof typeof thresholds>) {
+    const n = Number(thresholds[k]);
+    thresholds[k] = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : d.thresholds[k];
+  }
+  const intimacy = { ...d.intimacyThresholds, ...obj<ExtensionConfig['intimacyThresholds']>(p.intimacyThresholds) };
+  for (const k of Object.keys(intimacy) as Array<keyof typeof intimacy>) {
+    const n = Number(intimacy[k]);
+    intimacy[k] = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : d.intimacyThresholds[k];
+  }
+
+  return {
+    enabled: typeof p.enabled === 'boolean' ? p.enabled : d.enabled,
+    decisionConnectionId: typeof p.decisionConnectionId === 'string' ? p.decisionConnectionId : '',
+    decisionModel: typeof p.decisionModel === 'string' ? p.decisionModel : '',
+    defaultsSaved: p.defaultsSaved === true,
+    features: { ...d.features, ...obj<ExtensionConfig['features']>(p.features) },
+    surpriseSources: { ...d.surpriseSources, ...obj<ExtensionConfig['surpriseSources']>(p.surpriseSources) },
+    thresholds,
+    intimacyThresholds: intimacy,
+    defaultWeftVars: { ...DEFAULT_WEFT_VARS, ...obj<ExtensionConfig['defaultWeftVars']>(p.defaultWeftVars) }
+  };
+}
+
+function safeChatKey(chatId: string): string {
+  return chatId.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
 export class WeftStore {
   private config: ExtensionConfig = structuredClone(DEFAULT_CONFIG);
   private modules: DynamicModulesMap = { ...DEFAULT_MODULES };
   private chats = new Map<string, ChatState>();
+  private writeChain: Promise<void> = Promise.resolve();
+  /** Resolves once config/modules are loaded. Handlers should `await store.ready` before touching state. */
+  readonly ready: Promise<void>;
 
-  constructor(private readonly spindle: SpindleBackendAPI) {}
+  constructor(private readonly spindle: SpindleBackendAPI) {
+    this.ready = this.init();
+  }
 
-  async init(): Promise<void> {
+  private async init(): Promise<void> {
     try {
-      const rawCfg = await this.spindle.storage.read('config.json');
-      const parsed = JSON.parse(rawCfg) as Partial<ExtensionConfig>;
-      this.config = {
-        ...structuredClone(DEFAULT_CONFIG),
-        ...parsed,
-        features: { ...DEFAULT_CONFIG.features, ...(parsed.features ?? {}) },
-        surpriseSources: { ...DEFAULT_CONFIG.surpriseSources, ...(parsed.surpriseSources ?? {}) },
-        thresholds: { ...DEFAULT_CONFIG.thresholds, ...(parsed.thresholds ?? {}) },
-        intimacyThresholds: { ...DEFAULT_CONFIG.intimacyThresholds, ...(parsed.intimacyThresholds ?? {}) },
-        defaultWeftVars: { ...DEFAULT_WEFT_VARS, ...(parsed.defaultWeftVars ?? {}) }
-      };
+      this.config = normalizeConfig(JSON.parse(await this.spindle.storage.read('config.json')));
     } catch {
+      // First run (or unreadable file): seed from defaults.
       await this.saveConfig(this.config);
     }
 
     try {
-      const rawMods = await this.spindle.storage.read('modules.json');
-      this.modules = { ...DEFAULT_MODULES, ...(JSON.parse(rawMods) as DynamicModulesMap) };
+      const rawMods = JSON.parse(await this.spindle.storage.read('modules.json')) as DynamicModulesMap;
+      const clean: DynamicModulesMap = {};
+      for (const [k, v] of Object.entries(rawMods ?? {})) if (typeof v === 'string') clean[k] = v;
+      this.modules = { ...DEFAULT_MODULES, ...clean };
     } catch {
       await this.saveModules(this.modules);
     }
@@ -54,8 +86,8 @@ export class WeftStore {
   }
 
   async saveConfig(next: ExtensionConfig): Promise<void> {
-    this.config = next;
-    await this.spindle.storage.write('config.json', JSON.stringify(next, null, 2));
+    this.config = normalizeConfig(next);
+    await this.enqueueWrite('config.json', JSON.stringify(this.config, null, 2));
   }
 
   getModules(): DynamicModulesMap {
@@ -63,8 +95,21 @@ export class WeftStore {
   }
 
   async saveModules(next: DynamicModulesMap): Promise<void> {
-    this.modules = { ...next };
-    await this.spindle.storage.write('modules.json', JSON.stringify(this.modules, null, 2));
+    const clean: DynamicModulesMap = {};
+    for (const [k, v] of Object.entries(next ?? {})) if (typeof v === 'string') clean[k] = v;
+    this.modules = clean;
+    await this.enqueueWrite('modules.json', JSON.stringify(this.modules, null, 2));
+  }
+
+  /** Writes are serialized and the JSON is captured at call time, so the newest state always lands last. */
+  private enqueueWrite(path: string, body: string): Promise<void> {
+    this.writeChain = this.writeChain
+      .catch(() => {})
+      .then(() => this.spindle.storage.write(path, body))
+      .catch((err) => {
+        this.spindle.log.warn(`[Weft Companion] Could not write ${path}:`, err);
+      });
+    return this.writeChain;
   }
 
   createEmptyChatState(chatId: string): ChatState {
@@ -94,35 +139,63 @@ export class WeftStore {
   }
 
   async getChatState(chatId: string): Promise<ChatState> {
-    const safeId = chatId.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const cached = this.chats.get(safeId);
+    const key = safeChatKey(chatId);
+    const cached = this.chats.get(key);
     if (cached) return cached;
 
+    let state: ChatState;
     try {
-      const raw = await this.spindle.storage.read(`chats/${safeId}.json`);
+      const raw = await this.spindle.storage.read(`chats/${key}.json`);
       const parsed = JSON.parse(raw) as Partial<ChatState>;
-      const merged: ChatState = {
-        ...this.createEmptyChatState(chatId),
+      const base = this.createEmptyChatState(chatId);
+      // Spread defaults first so older state files missing newer collections can't crash a handler.
+      state = {
+        ...base,
         ...parsed,
+        chatId,
+        recentEndings: parsed.recentEndings ?? [],
+        npcs: parsed.npcs ?? {},
+        timers: parsed.timers ?? [],
         timeskips: parsed.timeskips ?? [],
+        items: parsed.items ?? [],
+        lore: parsed.lore ?? [],
+        props: parsed.props ?? [],
         lastChoices: parsed.lastChoices ?? [],
         decisionLog: parsed.decisionLog ?? [],
         statusWindow: parsed.statusWindow ?? null,
         weftVars: { ...this.config.defaultWeftVars, ...(parsed.weftVars ?? {}) }
       };
-      this.chats.set(safeId, merged);
-      return merged;
-    } catch {
-      const fresh = this.createEmptyChatState(chatId);
-      this.chats.set(safeId, fresh);
-      return fresh;
+    } catch (err) {
+      // Missing file is normal for a new chat; anything else is worth a warning.
+      if (!/ENOENT|not found|no such file/i.test(String((err as Error)?.message ?? err))) {
+        this.spindle.log.warn(`[Weft Companion] Starting fresh state for ${chatId}:`, err);
+      }
+      state = this.createEmptyChatState(chatId);
     }
+    this.chats.set(key, state);
+    return state;
   }
 
   async saveChatState(state: ChatState): Promise<void> {
-    const safeId = state.chatId.replace(/[^a-zA-Z0-9_-]/g, '_');
-    this.chats.set(safeId, state);
-    await this.spindle.storage.write(`chats/${safeId}.json`, JSON.stringify(state, null, 2));
+    const key = safeChatKey(state.chatId);
+    this.trimState(state);
+    this.chats.set(key, state);
+    await this.enqueueWrite(`chats/${key}.json`, JSON.stringify(state));
+  }
+
+  private trimState(state: ChatState): void {
+    state.items.length = Math.min(state.items.length, STATE_CAPS.items);
+    state.lore.length = Math.min(state.lore.length, STATE_CAPS.lore);
+    state.props.length = Math.min(state.props.length, STATE_CAPS.props);
+    state.timeskips.length = Math.min(state.timeskips.length, STATE_CAPS.timeskips);
+    state.decisionLog.length = Math.min(state.decisionLog.length, STATE_CAPS.decisionLog);
+    state.recentEndings = state.recentEndings.slice(-8);
+    if (state.timers.length > STATE_CAPS.timers) {
+      // Drop the oldest resolved ones first; never silently discard an open thread if a resolved one can go instead.
+      const open = state.timers.filter((t) => !t.resolved);
+      const done = state.timers.filter((t) => t.resolved);
+      state.timers = [...open, ...done].slice(0, STATE_CAPS.timers);
+    }
   }
 
   formatCompactState(state: ChatState): string {

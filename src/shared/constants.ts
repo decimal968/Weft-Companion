@@ -25,6 +25,9 @@ export const DICE_MODIFIERS: Record<string, number> = {
 
 export const DICE_DC = 12;
 
+/** Hard caps so a long chat can't grow its state file without bound. */
+export const STATE_CAPS = { items: 200, lore: 200, props: 60, timers: 60, timeskips: 20, decisionLog: 16 } as const;
+
 export const REPLY_LENGTH_WORD_CAPS: Record<ReplyLength, number> = {
   brief: 150,
   short: 250,
@@ -56,8 +59,9 @@ export const NPC_COLOR_POOL = [
   '#56b6c2', '#d19a66', '#f08a9d', '#7ec8e3', '#b8a9f5'
 ];
 
-export const ANTI_SLOP_PATTERNS: Array<{ label: string; regex: RegExp }> = [
-  { label: 'contrastive-negation', regex: /\bnot\s+[a-z]+(?:\s+[a-z]+){0,3},\s*(?:but|just|only)\s+[a-z]+/i },
+/** `strictOnly` patterns are only checked when anti_slop = strict (they have the most false positives). */
+export const ANTI_SLOP_PATTERNS: Array<{ label: string; regex: RegExp; strictOnly?: boolean }> = [
+  { label: 'contrastive-negation', strictOnly: true, regex: /\bnot\s+[a-z]+(?:\s+[a-z]+){0,3},\s*(?:but|just|only)\s+[a-z]+/i },
   { label: 'ozone-cliche', regex: /\b(?:smell|scent)\s+of\s+ozone\b/i },
   { label: 'breath-didnt-know', regex: /\bbreath\s+(?:he|she|they|you)\s+didn['’]t\s+(?:know|realize)\b/i },
   { label: 'shiver-spine', regex: /\bsends?\s+a\s+shiver\s+down\b/i },
@@ -91,6 +95,7 @@ export const DEFAULT_CONFIG: ExtensionConfig = {
   enabled: true,
   decisionConnectionId: '',
   decisionModel: '',
+  defaultsSaved: false,
   features: {
     preTurnDirector: true,
     dynamicModuleRouter: true,

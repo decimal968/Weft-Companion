@@ -7,7 +7,8 @@ export function setup(ctx: SpindleFrontendContext): () => void {
   ctx.deferReady?.();
   cleanupFns = [];
 
-  let activeChatId = ctx.composer?.getState?.().chatId ?? 'default';
+  // No chat yet (composer not mounted) means no request; the composer listener below asks once a chat is known.
+  let activeChatId: string | null = ctx.composer?.getState?.().chatId ?? null;
   let controller: WeftDrawerController | null = null;
 
   const tab = ctx.ui?.registerDrawerTab?.({
@@ -28,8 +29,15 @@ export function setup(ctx: SpindleFrontendContext): () => void {
   const unsubBackend = ctx.onBackendMessage((payload: any) => {
     if (!payload || typeof payload !== 'object') return;
     if (payload.type === 'init_state' && payload.state) {
+      // A slow reply for a chat we've since left must not overwrite the current one.
+      if (payload.chatId && activeChatId && payload.chatId !== activeChatId) return;
       controller?.update(payload.state, payload.config, Boolean(payload.decisionsSupported), payload.modules);
     } else if (payload.type === 'state_updated' && payload.state) {
+      if (!activeChatId && payload.chatId) {
+        // Host gave us no composer/chat id: adopt the chat the backend is talking about and fetch config + modules too.
+        activeChatId = payload.chatId;
+        ctx.sendToBackend({ type: 'get_state', chatId: activeChatId });
+      }
       if (!payload.chatId || payload.chatId === activeChatId) {
         controller?.update(payload.state);
       }
@@ -52,7 +60,7 @@ export function setup(ctx: SpindleFrontendContext): () => void {
   }
 
   ctx.ready?.();
-  ctx.sendToBackend({ type: 'get_state', chatId: activeChatId });
+  if (activeChatId) ctx.sendToBackend({ type: 'get_state', chatId: activeChatId });
 
   return () => {
     teardown(ctx);

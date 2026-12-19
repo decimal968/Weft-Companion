@@ -1,5 +1,6 @@
 import {
   ANTI_SLOP_PATTERNS,
+  DICE_DC,
   DICE_MODIFIERS,
   FALL_SPEED_MAX_DELTA,
   MONTH_DAYS,
@@ -12,12 +13,19 @@ import type {
   ChatState,
   CodexItem,
   CyoaChoice,
+  EndingType,
   FallSpeed,
   PropEntry,
   SceneClock,
   StatusWindowData,
   TurnTelemetry
 } from '../shared/types';
+
+let uidSeq = 0;
+/** Collision-proof id (the old `${turn}_${array.length}` scheme collided after deletions). */
+export function uid(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}${(uidSeq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+}
 
 export function pickNpcColor(name: string): string {
   let hash = 0;
@@ -27,18 +35,11 @@ export function pickNpcColor(name: string): string {
   return NPC_COLOR_POOL[hash % NPC_COLOR_POOL.length];
 }
 
-export function parseSceneClock(text: string): SceneClock | null {
-  const sceneBlock = text.match(/<scene\b[^>]*>([\s\S]*?)<\/scene>/i)?.[1] ?? text;
-  const m = sceneBlock.match(
-    /\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+(\d{1,2}):(\d{2})\b/i
-  );
-  if (!m) return null;
-  const weekday = WEEKDAYS.find((w) => w.toLowerCase() === m[1].toLowerCase()) ?? m[1];
-  const day = Number(m[2]);
-  const month = MONTHS.find((mo) => mo.toLowerCase() === m[3].slice(0, 3).toLowerCase()) ?? m[3];
-  const hour = Number(m[4]);
-  const minute = Number(m[5]);
-  if (hour > 23 || minute > 59 || day < 1 || day > 31) return null;
+// ─────────────────────────────────────────────────────────────────────────────
+// Clock
+// ─────────────────────────────────────────────────────────────────────────────
+
+function mkClock(weekday: string, day: number, month: string, hour: number, minute: number): SceneClock {
   return {
     weekday,
     day,
@@ -49,8 +50,27 @@ export function parseSceneClock(text: string): SceneClock | null {
   };
 }
 
+/** Only reads the clock from <scene> (or <World_State>); a dated [LETTER] in the prose must never move the clock. */
+export function parseSceneClock(text: string): SceneClock | null {
+  const block =
+    text.match(/<scene\b[^>]*>([\s\S]*?)<\/scene>/i)?.[1] ??
+    text.match(/<World_State\b[^>]*>([\s\S]*?)<\/World_State>/i)?.[1];
+  if (!block) return null;
+  const m = block.match(
+    /\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+(\d{1,2})(?:st|nd|rd|th)?\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{1,2}):(\d{2})\b/i
+  );
+  if (!m) return null;
+  const weekday = WEEKDAYS.find((w) => w.toLowerCase() === m[1].toLowerCase()) ?? m[1];
+  const day = Number(m[2]);
+  const month = MONTHS.find((mo) => mo.toLowerCase() === m[3].slice(0, 3).toLowerCase()) ?? m[3];
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  if (hour > 23 || minute > 59 || day < 1 || day > 31) return null;
+  return mkClock(weekday, day, month, hour, minute);
+}
+
 export function advanceClock(clock: SceneClock, deltaMinutes: number): SceneClock {
-  const totalMins = clock.hour * 60 + clock.minute + deltaMinutes;
+  const totalMins = clock.hour * 60 + clock.minute + Math.round(deltaMinutes);
   const dayShift = Math.floor(totalMins / 1440);
   const remMins = ((totalMins % 1440) + 1440) % 1440;
   const hour = Math.floor(remMins / 60);
@@ -71,16 +91,23 @@ export function advanceClock(clock: SceneClock, deltaMinutes: number): SceneCloc
 
   const wdIdx = WEEKDAYS.indexOf(clock.weekday as (typeof WEEKDAYS)[number]);
   const nextWeekday = WEEKDAYS[(((wdIdx >= 0 ? wdIdx : 0) + dayShift) % 7 + 7) % 7];
-  const nextMonth = MONTHS[monthIdx];
+  return mkClock(nextWeekday, day, MONTHS[monthIdx], hour, minute);
+}
 
-  return {
-    weekday: nextWeekday,
-    day,
-    month: nextMonth,
-    hour,
-    minute,
-    raw: `${nextWeekday}, ${day} ${nextMonth}, ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
-  };
+function dayOrdinal(c: SceneClock): number {
+  let ord = c.day;
+  for (const mo of MONTHS) {
+    if (mo === c.month) break;
+    ord += MONTH_DAYS[mo];
+  }
+  return ord;
+}
+
+/** Calendar days from prev to next (no year in the clock, so a Dec→Jan wrap is handled). */
+function dayDiff(prev: SceneClock, next: SceneClock): number {
+  let d = dayOrdinal(next) - dayOrdinal(prev);
+  if (d < -183) d += 365;
+  return d;
 }
 
 export function validateClockProgression(
@@ -90,31 +117,88 @@ export function validateClockProgression(
   if (!next) return { resolved: prev };
   if (!prev) return { resolved: next };
 
-  const sameCalendarDay = prev.day === next.day && prev.month === next.month;
-  if (sameCalendarDay && prev.hour >= 21 && next.hour <= 5) {
-    const nextMidnight = advanceClock({ ...prev, hour: 0, minute: 0 }, 1440 + next.hour * 60 + next.minute);
+  const d = dayDiff(prev, next);
+
+  // Same date label but the clock wrapped past midnight (23:50 -> 00:15, date not incremented).
+  if (d === 0 && prev.hour >= 21 && next.hour <= 5) {
+    const fixed = advanceClock({ ...prev, hour: 0, minute: 0 }, 1440 + next.hour * 60 + next.minute);
     return {
-      resolved: nextMidnight,
+      resolved: fixed,
       autoCorrected: true,
-      warning: `Midnight rollover fix: ${next.raw} -> ${nextMidnight.raw}`
+      warning: `Midnight rollover fix: ${next.raw} -> ${fixed.raw}`
     };
   }
 
-  if (prev.day !== next.day && prev.month === next.month) {
-    const diffDays = next.day - prev.day;
-    if (diffDays > 0 && diffDays <= 14) {
-      const expected = advanceClock({ ...prev, hour: 0, minute: 0 }, diffDays * 1440 + next.hour * 60 + next.minute);
-      if (expected.weekday !== next.weekday) {
-        return {
-          resolved: expected,
-          autoCorrected: true,
-          warning: `Weekday mismatch fix: ${next.weekday} -> ${expected.weekday}`
-        };
-      }
+  // Date is plausible (today..2 weeks ahead): the weekday label must agree with the date.
+  const prevWd = WEEKDAYS.indexOf(prev.weekday as (typeof WEEKDAYS)[number]);
+  if (prevWd >= 0 && d >= 0 && d <= 14) {
+    const expected = WEEKDAYS[(prevWd + d) % 7];
+    if (expected !== next.weekday) {
+      const fixed = mkClock(expected, next.day, next.month, next.hour, next.minute);
+      return {
+        resolved: fixed,
+        autoCorrected: true,
+        warning: `Weekday mismatch fix: ${next.weekday} -> ${expected}`
+      };
     }
   }
 
   return { resolved: next };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [Skip: span | activity]
+// ─────────────────────────────────────────────────────────────────────────────
+
+const WORD_NUM: Record<string, number> = {
+  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  twelve: 12, half: 0.5, 'half a': 0.5, 'half an': 0.5
+};
+const DURATION_RE =
+  /\b(\d+(?:\.\d+)?|half\s+an?|half|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*-?\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b/gi;
+const TIME_OF_DAY: Array<[RegExp, number]> = [
+  [/morning/i, 8],
+  [/noon|midday/i, 12],
+  [/afternoon/i, 15],
+  [/evening/i, 19],
+  [/night/i, 22]
+];
+
+function minutesUntilNext(clock: SceneClock, hour: number): number {
+  const now = clock.hour * 60 + clock.minute;
+  const target = hour * 60;
+  return target > now ? target - now : target + 1440 - now;
+}
+
+function parseSpanMinutes(span: string, clock: SceneClock): number | null {
+  let total = 0;
+  let hit = false;
+  for (const m of span.matchAll(DURATION_RE)) {
+    const key = m[1].toLowerCase().replace(/\s+/g, ' ');
+    const qty = WORD_NUM[key] ?? Number(key);
+    if (!Number.isFinite(qty)) continue;
+    const u = m[2].toLowerCase();
+    const per = u.startsWith('m') ? 1 : u.startsWith('h') ? 60 : u.startsWith('d') ? 1440 : 10080;
+    total += qty * per;
+    hit = true;
+  }
+  if (hit) return total;
+
+  const todHour = TIME_OF_DAY.find(([rx]) => rx.test(span))?.[1];
+
+  const wd = span.match(new RegExp(`\\b(${WEEKDAYS.join('|')})\\b`, 'i'))?.[1];
+  if (wd) {
+    const target = WEEKDAYS.findIndex((w) => w.toLowerCase() === wd.toLowerCase());
+    const cur = Math.max(0, WEEKDAYS.indexOf(clock.weekday as (typeof WEEKDAYS)[number]));
+    let days = (target - cur + 7) % 7;
+    if (days === 0) days = 7;
+    return days * 1440 + (todHour ?? 8) * 60 - (clock.hour * 60 + clock.minute);
+  }
+
+  if (/overnight/i.test(span)) return minutesUntilNext(clock, 7);
+  if (/tonight|this\s+evening/i.test(span)) return minutesUntilNext(clock, todHour ?? 21);
+  if (todHour !== undefined) return minutesUntilNext(clock, todHour);
+  return null;
 }
 
 export function parseTimeskipCommand(
@@ -126,26 +210,13 @@ export function parseTimeskipCommand(
   const span = m[1].trim();
   const activity = (m[2] ?? '').trim();
   if (!currentClock) return { span, activity, expectedClock: null };
-
-  const numMatch = span.match(/(\d+)\s*(min|minute|minutes|hr|hour|hours|day|days|week|weeks)/i);
-  if (numMatch) {
-    const qty = Number(numMatch[1]);
-    const unit = numMatch[2].toLowerCase();
-    let mins = 0;
-    if (unit.startsWith('min')) mins = qty;
-    else if (unit.startsWith('h')) mins = qty * 60;
-    else if (unit.startsWith('d')) mins = qty * 1440;
-    else if (unit.startsWith('w')) mins = qty * 7 * 1440;
-    return { span, activity, expectedClock: advanceClock(currentClock, mins) };
-  }
-
-  if (/next\s+morning/i.test(span)) {
-    const minsToMidnight = 1440 - (currentClock.hour * 60 + currentClock.minute);
-    return { span, activity, expectedClock: advanceClock(currentClock, minsToMidnight + 8 * 60) };
-  }
-
-  return { span, activity, expectedClock: null };
+  const mins = parseSpanMinutes(span, currentClock);
+  return { span, activity, expectedClock: mins === null ? null : advanceClock(currentClock, mins) };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// XML healing
+// ─────────────────────────────────────────────────────────────────────────────
 
 export function healWeftXml(content: string): { text: string; healedTags: string[] } {
   let out = content;
@@ -155,18 +226,70 @@ export function healWeftXml(content: string): { text: string; healedTags: string
   for (const tag of pairedTags) {
     const openRegex = new RegExp(`<${tag}\\b[^>]*>`, 'gi');
     const closeRegex = new RegExp(`</${tag}>`, 'gi');
-    const opens = (out.match(openRegex) ?? []).length;
+    // `<tag ... />` is self-closed and must not count as an open.
+    const opens = (out.match(openRegex) ?? []).filter((t) => !t.endsWith('/>')).length;
     const closes = (out.match(closeRegex) ?? []).length;
-    if (opens > closes) {
-      for (let i = 0; i < opens - closes; i++) {
-        out += `\n</${tag}>`;
-        healedTags.push(tag);
-      }
+    for (let i = 0; i < opens - closes; i++) {
+      out += `\n</${tag}>`;
+      healedTags.push(tag);
     }
   }
 
   return { text: out, healedTags };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Dice on tapped CYOA choices
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The drawer's CYOA buttons append `[roll:<kind>]` (or `[roll:none]` when the [roll] toggle is off). */
+export function extractRollTag(text: string): string | null {
+  const m = /\[roll\s*:\s*([a-z_]+)\s*\]/i.exec(text);
+  return m ? m[1].toLowerCase() : null;
+}
+
+export function stripRollTags(text: string): string {
+  if (!/\[roll\s*:/i.test(text)) return text;
+  return text.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, '').trim();
+}
+
+function normChoiceText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/<[^>]+>/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+/** A reply that is exactly a choice card's text counts as tapping that card (covers the preset's own cards). */
+export function matchTappedChoice(text: string, choices: CyoaChoice[]): CyoaChoice | null {
+  const n = normChoiceText(text);
+  if (!n) return null;
+  return choices.find((c) => normChoiceText(c.text) === n) ?? null;
+}
+
+export function resolveRoll(
+  kind: string,
+  rng: () => number = Math.random
+): { kind: string; modifier: number; roll: number; total: number; outcome: string; summary: string } {
+  const modifier = DICE_MODIFIERS[kind] ?? 0;
+  const roll = Math.floor(rng() * 20) + 1;
+  const total = roll + modifier;
+  const outcome = roll === 20 ? 'CRITICAL SUCCESS' : roll === 1 ? 'CRITICAL FAILURE' : total >= DICE_DC ? 'SUCCESS' : 'FAILURE';
+  const sign = modifier >= 0 ? '+' : '';
+  return {
+    kind,
+    modifier,
+    roll,
+    total,
+    outcome,
+    summary: `${kind} (${sign}${modifier}): 1d20=${roll} → ${total} vs DC ${DICE_DC} (${outcome})`
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tag scraping
+// ─────────────────────────────────────────────────────────────────────────────
 
 /** Parse `<choices><c k="KIND" h="1|2|3">text || stakes || req</c></choices>` */
 export function parseCyoaChoices(content: string): CyoaChoice[] {
@@ -248,7 +371,7 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
     const kind = m[1].toLowerCase() as CodexItem['kind'];
     const text = m[2].replace(/<[^>]+>/g, '').trim();
     if (text && !state.items.some((it) => it.kind === kind && it.text === text)) {
-      state.items.unshift({ id: `item_${turn}_${state.items.length}`, kind, text, turn });
+      state.items.unshift({ id: uid('item'), kind, text, turn });
     }
   }
 
@@ -275,13 +398,7 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
     const body = m[2].trim();
     if (body.length >= 12 && !state.props.some((p) => p.content === body)) {
       const firstLine = body.split('\n')[0].slice(0, 60).trim();
-      const entry: PropEntry = {
-        id: `prop_${turn}_${state.props.length}`,
-        tag,
-        title: firstLine || tag,
-        content: body,
-        turn
-      };
+      const entry: PropEntry = { id: uid('prop'), tag, title: firstLine || tag, content: body, turn };
       state.props.unshift(entry);
     }
   }
@@ -365,15 +482,7 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
     const chg = tsBlock.match(/<chg>([\s\S]*?)<\/chg>/i)?.[1]?.trim() ?? '';
     const summary = [ev, chg].filter(Boolean).join(' · ');
     if (len || to || summary) {
-      state.timeskips.unshift({
-        id: `ts_${turn}_${state.timeskips.length}`,
-        from: fr,
-        length: len,
-        to,
-        summary,
-        turn
-      });
-      if (state.timeskips.length > 20) state.timeskips.length = 20;
+      state.timeskips.unshift({ id: uid('ts'), from: fr, length: len, to, summary, turn });
     }
   }
 
@@ -384,17 +493,12 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
   if (weather) state.weather = weather;
 
   for (const kind of ['timer', 'seed', 'thread'] as const) {
-    const tagRegex = new RegExp(`<${kind}[^>]*>([\\s\\S]*?)</${kind}>`, 'gi');
+    const tagRegex = new RegExp(`<${kind}\\b[^>]*>([\\s\\S]*?)</${kind}>`, 'gi');
     while ((m = tagRegex.exec(content)) !== null) {
       const label = m[1].replace(/<[^>]+>/g, '').trim();
-      if (label && !state.timers.some((t) => t.label === label && !t.resolved)) {
-        state.timers.unshift({
-          id: `${kind}_${turn}_${state.timers.length}`,
-          label,
-          kind,
-          resolved: false,
-          createdAtTurn: turn
-        });
+      // Dedupe against resolved timers too, otherwise a thread the user marked Done comes back when the model re-mentions it.
+      if (label && !state.timers.some((t) => t.label.toLowerCase() === label.toLowerCase())) {
+        state.timers.unshift({ id: uid(kind), label, kind, resolved: false, createdAtTurn: turn });
       }
     }
   }
@@ -406,15 +510,42 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
   if (parsedStatus) state.statusWindow = parsedStatus;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Telemetry
+// ─────────────────────────────────────────────────────────────────────────────
+
+const PROSE_STRIP_BLOCKS =
+  'World_State|Relations|choices|Status|NPC_Inner_Chatter|Timeskip|scene|prop|item|lore|think|thinking|details';
+
+/** Visible narration only: structured blocks removed, inline tags (<vox>, <sfx>…) unwrapped but their text kept. */
+export function extractProse(content: string): string {
+  return content
+    .replace(new RegExp(`<(${PROSE_STRIP_BLOCKS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, 'gi'), '')
+    .replace(/<(place|weather|timer|seed|thread)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .trim();
+}
+
+/** Zero-cost fallback for the 1-in-4 question enforcer when no Decision model is configured. */
+export function detectEnding(prose: string): EndingType | null {
+  const last = prose
+    .split(/\n\s*\n/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .pop();
+  if (!last) return null;
+  if (/\?[*_~`"'”’)\]\s]*$/.test(last)) return 'question_or_offer';
+  if (/["”]$/.test(last)) return 'dialogue';
+  return 'action_beat';
+}
+
 export function computeTelemetry(
   content: string,
   state: ChatState,
   messageId?: string,
   clockWarning?: string
 ): TurnTelemetry {
-  const proseOnly = content
-    .replace(/<(World_State|Relations|choices|Status|NPC_Inner_Chatter|Timeskip|scene|prop)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .trim();
+  const proseOnly = extractProse(healWeftXml(content).text);
 
   const words = proseOnly ? proseOnly.split(/\s+/).filter(Boolean).length : 0;
   const paragraphs = proseOnly ? proseOnly.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length : 0;
@@ -422,8 +553,10 @@ export function computeTelemetry(
   const paragraphCap = state.weftVars.paragraph_cap ?? 3;
 
   const slopHits: string[] = [];
-  if (state.weftVars.anti_slop !== 'off') {
-    for (const { label, regex } of ANTI_SLOP_PATTERNS) {
+  const level = state.weftVars.anti_slop;
+  if (level !== 'off') {
+    for (const { label, regex, strictOnly } of ANTI_SLOP_PATTERNS) {
+      if (strictOnly && level !== 'strict') continue;
       if (regex.test(proseOnly)) slopHits.push(label);
     }
   }
@@ -461,6 +594,10 @@ export function computeTelemetry(
     auditFlags
   };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Meters
+// ─────────────────────────────────────────────────────────────────────────────
 
 export function computeClampedMeterDelta(
   rawScore: number,

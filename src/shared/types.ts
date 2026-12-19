@@ -32,6 +32,8 @@ export interface ExtensionConfig {
   enabled: boolean;
   decisionConnectionId: string;
   decisionModel: string;
+  /** True once the user has pressed "Save Default"; Reset is disabled until then so it can never overwrite the preset with built-in guesses. */
+  defaultsSaved: boolean;
   features: {
     preTurnDirector: boolean;
     dynamicModuleRouter: boolean;
@@ -84,6 +86,7 @@ export interface StoryTimer {
   dueHint?: string;
   resolved: boolean;
   createdAtTurn: number;
+  lastFiredTurn?: number;
 }
 
 export interface CodexItem {
@@ -177,26 +180,19 @@ export interface DecisionLogEntry {
   summary: string;
   injectedModules?: string[];
   diceRoll?: string;
-  meterDeltas?: { bond: number; spark: number; heat: number; milestone: boolean };
+  meterDeltas?: { bond: number; spark: number; heat: number; milestone: boolean; focus?: string };
   timestamp: string;
 }
 
-
-export interface PresetConflict {
-  key: string;
-  presetValue: string;
-  recommendedValue: string;
-  reason: string;
-}
 
 export interface PresetSyncInfo {
   connected: boolean;
   presetId: string | null;
   presetName: string;
   isWeftPreset: boolean;
-  hasBackup: boolean;
   presetVars: Record<string, unknown>;
-  conflicts: PresetConflict[];
+  /** Read-only notes about how the companion cooperates with the preset's own features. */
+  notes: string[];
 }
 
 export interface ChatState {
@@ -222,4 +218,6 @@ export interface ChatState {
   weftVars: WeftVars;
   lastTelemetry: TurnTelemetry | null;
   presetSync?: PresetSyncInfo;
+  /** State as it was before the last reply was processed, so a swipe/regenerate of the same message can be undone first. */
+  turnSnapshot?: { messageId: string; data: string };
 }

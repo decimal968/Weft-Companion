@@ -35,7 +35,8 @@ export function readChoice(
     const a = ans as DecisionChoiceAnswer;
     const choice = a.choice ?? a.value ?? '';
     const prob = choice && a.probabilities ? a.probabilities[choice] : undefined;
-    const confidence = typeof a.confidence === 'number' ? a.confidence : typeof prob === 'number' ? prob : 0;
+    // A host that returns a bare choice with no confidence info should not be treated as 0% sure.
+    const confidence = typeof a.confidence === 'number' ? a.confidence : typeof prob === 'number' ? prob : choice ? 1 : 0;
     return { choice, confidence };
   }
   return { choice: '', confidence: 0 };
@@ -58,10 +59,6 @@ export function buildPreTurnQuestions(): Record<string, DecisionQuestion> {
       type: 'noul',
       instructions: 'Is the user message purely out-of-character (OOC) instructions or meta discussion?'
     },
-    is_timeskip: {
-      type: 'noul',
-      instructions: 'Is the user requesting a timeskip or jump forward in time?'
-    },
     scene_mode: {
       type: 'choice',
       instructions: 'Select the primary scene type for the upcoming reply.',
@@ -81,19 +78,6 @@ export function buildPreTurnQuestions(): Record<string, DecisionQuestion> {
     pushing_intimacy: {
       type: 'noul',
       instructions: 'Is the user actively initiating or escalating toward sexual intimacy right now?'
-    },
-    risk_category: {
-      type: 'choice',
-      instructions: 'If the user attempts a risky action with meaningful failure stakes, classify the approach.',
-      criteria: {
-        none: 'No meaningful failure stakes; no dice roll needed.',
-        careful: 'Measured, cautious, methodical (+2).',
-        investigate: 'Searching, noticing, deducing (+1).',
-        social: 'Persuading, lying, reading someone (+0).',
-        action: 'Quick physical move under pressure (-1).',
-        direct: 'Bold, forceful, confrontational (-2).',
-        wild: 'Reckless, improvised, long-shot (-3).'
-      }
     },
     fire_timer_or_seed: {
       type: 'noul',
@@ -118,8 +102,8 @@ export function buildPreTurnQuestions(): Record<string, DecisionQuestion> {
   };
 }
 
-export function buildPostTurnQuestions(): Record<string, DecisionQuestion> {
-  return {
+export function buildPostTurnQuestions(presentNpcNames: string[] = []): Record<string, DecisionQuestion> {
+  const questions: Record<string, DecisionQuestion> = {
     bond_shift: {
       type: 'score',
       instructions: 'How much did genuine trust, closeness, or emotional bond shift in this exchange?',
@@ -171,11 +155,11 @@ export function buildPostTurnQuestions(): Record<string, DecisionQuestion> {
       type: 'choice',
       instructions: 'Current narrative arc stage.',
       criteria: {
-        setup: 'Setup',
-        escalation: 'Escalation',
-        complication: 'Complication',
-        crisis: 'Crisis',
-        resolution: 'Resolution'
+        setup: 'Establishing people, place and wants; low stakes.',
+        escalation: 'Tension, attraction or stakes are rising.',
+        complication: 'A new obstacle, secret or reversal has disrupted the direction.',
+        crisis: 'Peak confrontation or decision point.',
+        resolution: 'Aftermath; consequences settling, emotional landing.'
       }
     },
     audit_godmode: {
@@ -195,6 +179,19 @@ export function buildPostTurnQuestions(): Record<string, DecisionQuestion> {
       instructions: 'Did a character with strong/unyielding backbone fold or forgive implausibly fast?'
     }
   };
+
+  // With several characters in scene, the bond/spark/heat shift belongs to the one the exchange was about,
+  // not to everyone present.
+  if (presentNpcNames.length > 1) {
+    const criteria: Record<string, string> = { none: 'No single character; background or group beat.' };
+    for (const name of presentNpcNames) criteria[name] = `The exchange was mainly between the user and ${name}.`;
+    questions.focus_npc = {
+      type: 'choice',
+      instructions: 'Which character did the relationship shift in this exchange mainly involve?',
+      criteria
+    };
+  }
+  return questions;
 }
 
 export async function runDecisionBatch(
@@ -202,20 +199,44 @@ export async function runDecisionBatch(
   config: ExtensionConfig,
   statePayload: unknown,
   questions: Record<string, DecisionQuestion>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = 15000
 ): Promise<DecisionEvaluateResult | null> {
   if (!hasDecisionsSupport(spindle)) return null;
+
+  // Own abort controller: a slow Decision model must degrade to "deterministic only", never stall generation.
+  const ctrl = new AbortController();
+  const onOuterAbort = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) return null;
+    signal.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      ctrl.abort();
+      resolve(null);
+    }, timeoutMs);
+  });
+
   try {
-    return await spindle.decisions!.evaluate({
+    const call = spindle.decisions!.evaluate({
       state: statePayload,
       questions,
       ...(config.decisionConnectionId ? { connection_id: config.decisionConnectionId } : {}),
       ...(config.decisionModel ? { model: config.decisionModel } : {}),
-      ...(signal ? { signal } : {})
+      signal: ctrl.signal
     });
+    call.catch(() => {}); // a late rejection after the timeout won the race must not become unhandled
+    const res = await Promise.race([call, timeout]);
+    if (res === null) spindle.log.warn(`[Weft Companion] Decision evaluation timed out after ${timeoutMs}ms; continuing deterministically.`);
+    return res;
   } catch (err) {
     spindle.log.warn('[Weft Companion] Decision evaluation skipped:', err);
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+    signal?.removeEventListener('abort', onOuterAbort);
   }
 }
 

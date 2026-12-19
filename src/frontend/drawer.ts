@@ -1,4 +1,4 @@
-import { CARD_THEME_PALETTES, DICE_DC } from '../shared/constants';
+import { CARD_THEME_PALETTES } from '../shared/constants';
 import type { SpindleFrontendContext } from '../shared/spindle';
 import type { ChatState, ExtensionConfig, SurpriseSource, WeftVars } from '../shared/types';
 import { buildWeftStyles } from './styles';
@@ -29,7 +29,7 @@ const FEATURE_LABELS: Record<keyof ExtensionConfig['features'], string> = {
   dynamicModuleRouter: 'Cache-Safe Module Router',
   slowBurnGatekeeper: 'Slow-Burn & Intimacy Gate',
   surpriseRoller: 'Intimate Surprise Roller',
-  diceArbiter: 'Smart 1d20 Dice Arbiter',
+  diceArbiter: 'Dice on Tapped Choices (1d20)',
   postTurnStateEngine: 'Post-Turn Meter Engine',
   semanticAuditor: 'Semantic Guardrail Auditor',
   clockValidator: '24h Clock Rollover Fixer',
@@ -56,7 +56,7 @@ const SVG = {
 };
 
 function esc(value: string): string {
-  return value
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -93,6 +93,7 @@ export class WeftDrawerController {
   private decisionsSupported = false;
   private removeStyleFn: (() => void) | null = null;
   private currentTheme = '';
+  private lastRendered = '';
 
   constructor(
     private readonly ctx: SpindleFrontendContext,
@@ -190,7 +191,7 @@ export class WeftDrawerController {
       const key = target.dataset.key as keyof WeftVars;
       const opts = CYCLE_OPTIONS[key];
       if (!opts) return;
-      const cur = String(this.state.weftVars[key]);
+      const cur = String(this.state.weftVars[key]).toLowerCase();
       const next = opts[(opts.indexOf(cur) + 1) % opts.length];
       this.ctx.sendToBackend({ type: 'set_weft_vars', chatId: this.state.chatId, vars: { [key]: next } });
       return;
@@ -210,20 +211,10 @@ export class WeftDrawerController {
       return;
     }
 
-    if (action === 'optimize-preset') {
-      this.ctx.sendToBackend({ type: 'optimize_preset', chatId: this.state.chatId });
-      return;
-    }
-
-    if (action === 'restore-preset') {
-      this.ctx.sendToBackend({ type: 'restore_preset', chatId: this.state.chatId });
-      return;
-    }
-
     if (action === 'cyoa-pick' && target.dataset.index) {
       const choice = this.state.lastChoices.find((c) => String(c.index) === target.dataset.index);
       if (!choice) return;
-      const suffix = this.cyoaIncludeRoll ? ` [roll:${choice.kind}]` : '';
+      const suffix = ` [roll:${this.cyoaIncludeRoll ? choice.kind : 'none'}]`;
       this.writeComposer(`${choice.text}${suffix}`, target.dataset.send === '1');
       return;
     }
@@ -466,7 +457,6 @@ export class WeftDrawerController {
 
     const st = this.state;
     const sync = st.presetSync;
-    const conflictsCount = sync?.conflicts?.length ?? 0;
 
     const topBar =
       this.view === 'home'
@@ -479,9 +469,7 @@ export class WeftDrawerController {
         <div class="wc-strip-right">
           ${
             sync?.connected
-              ? conflictsCount > 0
-                ? `<button class="wc-chip warn" data-action="nav" data-view="sync">⚠ ${conflictsCount}</button>`
-                : `<span class="wc-chip ok">Synced</span>`
+              ? `<span class="wc-chip ok">Synced</span>`
               : `<span class="wc-chip">Local</span>`
           }
           <span class="wc-chip accent">${this.decisionsSupported ? 'AI Dir' : 'Det'}</span>
@@ -503,6 +491,12 @@ export class WeftDrawerController {
     else if (this.view === 'skip') body = this.renderQuickSkipView(st);
     else if (this.view === 'add_cast') body = this.renderAddCastView();
 
+    // State pushes re-render the whole drawer; keep what the user was doing (typing, scroll position).
+    const key = `${this.view}:${this.syncSubTab}`;
+    const keepScroll = key === this.lastRendered;
+    const scrollTop = keepScroll ? (this.root.querySelector<HTMLElement>('.wc-viewport')?.scrollTop ?? 0) : 0;
+    const form = this.captureForm();
+
     this.root.innerHTML = `
       <div class="wc-hud">
         ${topBar}
@@ -510,12 +504,63 @@ export class WeftDrawerController {
         <div class="wc-dock">
           <button class="wc-dock-btn" data-action="nav" data-view="skip">⏩ Skip</button>
           <button class="wc-dock-btn" data-action="nav" data-view="add_cast">+ Cast</button>
-          <button class="wc-dock-btn primary" data-action="${conflictsCount > 0 ? 'optimize-preset' : 'sync-preset'}">
-            ${conflictsCount > 0 ? `Fix (${conflictsCount})` : '↻ Sync'}
-          </button>
+          <button class="wc-dock-btn primary" data-action="sync-preset">↻ Sync</button>
         </div>
       </div>
     `;
+
+    this.lastRendered = key;
+    const vp = this.root.querySelector<HTMLElement>('.wc-viewport');
+    if (vp && scrollTop) vp.scrollTop = scrollTop;
+    this.restoreForm(form);
+  }
+
+  private captureForm(): { values: Map<string, string>; focus: string | null; selStart: number | null; selEnd: number | null } {
+    const values = new Map<string, string>();
+    let focus: string | null = null;
+    let selStart: number | null = null;
+    let selEnd: number | null = null;
+    const rootNode = this.root.getRootNode() as Document | ShadowRoot;
+    const active = rootNode.activeElement ?? document.activeElement;
+    this.root
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input[id], textarea[id], select[id], textarea[data-module-key]')
+      .forEach((el) => {
+        if (el instanceof HTMLInputElement && ['checkbox', 'radio', 'range', 'color'].includes(el.type)) return;
+        const k = el.id || `module:${el.dataset.moduleKey}`;
+        values.set(k, el.value);
+        if (el === active) {
+          focus = k;
+          if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+            selStart = el.selectionStart;
+            selEnd = el.selectionEnd;
+          }
+        }
+      });
+    return { values, focus, selStart, selEnd };
+  }
+
+  private restoreForm(form: { values: Map<string, string>; focus: string | null; selStart: number | null; selEnd: number | null }): void {
+    const find = (k: string) =>
+      k.startsWith('module:')
+        ? this.root.querySelector<HTMLTextAreaElement>(`textarea[data-module-key="${CSS.escape(k.slice(7))}"]`)
+        : this.root.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`#${CSS.escape(k)}`);
+    for (const [k, v] of form.values) {
+      const el = find(k);
+      if (el && el.value !== v) el.value = v;
+    }
+    if (form.focus) {
+      const el = find(form.focus);
+      if (el) {
+        el.focus();
+        if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && form.selStart !== null) {
+          try {
+            el.setSelectionRange(form.selStart, form.selEnd ?? form.selStart);
+          } catch {
+            // number inputs don't support selection
+          }
+        }
+      }
+    }
   }
 
   private getViewTitle(): string {
@@ -538,7 +583,6 @@ export class WeftDrawerController {
     const openTimers = st.timers.filter((t) => !t.resolved).length;
     const codexTotal = st.items.length + st.lore.length + st.props.length;
     const sync = st.presetSync;
-    const conflicts = sync?.conflicts?.length ?? 0;
     const arcIdx = Math.max(0, ARC_ORDER.indexOf(st.arc as (typeof ARC_ORDER)[number]));
     const activeFlags = (st.lastTelemetry?.auditFlags ?? []).filter((f) => !f.dismissed);
 
@@ -617,7 +661,7 @@ export class WeftDrawerController {
             (c) => `
           <div class="wc-item-row">
             <div class="wc-row">
-              <span class="wc-chip accent">${esc(c.kind)} ${c.modifier >= 0 ? '+' : ''}${c.modifier}</span>
+              <span class="wc-chip accent">${esc(c.kind)}</span>
               <div class="wc-btn-row">
                 <button class="wc-btn-ghost" data-action="cyoa-pick" data-index="${c.index}" data-send="0">Edit</button>
                 <button class="wc-btn-ghost" style="background:var(--wc-accent);color:#fff;border-color:transparent;" data-action="cyoa-pick" data-index="${c.index}" data-send="1">Send</button>
@@ -666,13 +710,13 @@ export class WeftDrawerController {
           <div class="wc-meta">${st.items.length} items · ${st.props.length} docs</div>
         </button>
 
-        <button class="wc-tile interactive ${conflicts > 0 ? 'accent-frame' : ''}" data-action="nav" data-view="sync">
+        <button class="wc-tile interactive" data-action="nav" data-view="sync">
           <div class="wc-tile-top">
             <div class="wc-tile-icon">${SVG.sync}</div>
             <span class="wc-meta">›</span>
           </div>
           <div class="wc-kicker">Weft Sync</div>
-          <div class="wc-kpi">${conflicts > 0 ? `${conflicts} Fix` : 'Merged'}</div>
+          <div class="wc-kpi">${sync?.connected ? 'Linked' : 'Local'}</div>
           <div class="wc-meta">${esc(st.weftVars.pace)} · ${esc(st.weftVars.intimacy_gate)}</div>
         </button>
       </div>
@@ -873,7 +917,7 @@ export class WeftDrawerController {
 
   private renderCycleTile(label: string, key: keyof WeftVars, current: string): string {
     const opts = CYCLE_OPTIONS[key] ?? [];
-    const idx = Math.max(0, opts.indexOf(String(current)));
+    const idx = Math.max(0, opts.indexOf(String(current).toLowerCase()));
     return `
       <button class="wc-cycle-tile" data-action="cycle-var" data-key="${key}">
         <span class="wc-kicker">${label}</span>
@@ -887,7 +931,8 @@ export class WeftDrawerController {
   private renderSyncView(st: ChatState): string {
     const v = st.weftVars;
     const sync = st.presetSync;
-    const conflicts = sync?.conflicts ?? [];
+    const notes = sync?.notes ?? [];
+    const canReset = Boolean(this.config?.defaultsSaved);
 
     const subBar = `
       <div class="wc-subtabs">
@@ -908,22 +953,11 @@ export class WeftDrawerController {
             <button class="wc-btn-ghost" data-action="sync-preset">↻</button>
           </div>
           ${
-            conflicts.length === 0
-              ? `<span class="wc-chip ok" style="align-self:flex-start;">✓ Zero Conflicts</span>`
-              : conflicts
-                  .map(
-                    (c) => `
-                <div class="wc-warn-box">
-                  <div class="wc-row"><strong>${esc(c.key)}</strong><span class="wc-meta">${esc(c.presetValue)} → ${esc(c.recommendedValue)}</span></div>
-                  <div class="wc-meta" style="white-space:normal;">${esc(c.reason)}</div>
-                </div>`
-                  )
-                  .join('')
+            sync?.connected && !sync.isWeftPreset
+              ? `<div class="wc-warn-box"><div class="wc-meta" style="white-space:normal;">This preset doesn't look like Weft, so tiles are read-only here (nothing is written to it).</div></div>`
+              : ''
           }
-          <div class="wc-btn-row">
-            ${conflicts.length > 0 ? `<button class="wc-btn" data-action="optimize-preset">Merge &amp; Fix (${conflicts.length})</button>` : ''}
-            ${sync?.hasBackup ? `<button class="wc-btn-ghost" data-action="restore-preset">Restore Backup</button>` : ''}
-          </div>
+          ${notes.map((n) => `<div class="wc-meta" style="white-space:normal;">• ${esc(n)}</div>`).join('')}
         </div>
 
         <div class="wc-tile">
@@ -952,7 +986,7 @@ export class WeftDrawerController {
         </div>
         <div class="wc-btn-row">
           <button class="wc-btn-ghost" style="flex:1;" data-action="save-vars-default">Save Default</button>
-          <button class="wc-btn-ghost" style="flex:1;" data-action="reset-chat-vars">Reset</button>
+          <button class="wc-btn-ghost" style="flex:1;${canReset ? '' : 'opacity:0.45;'}" data-action="reset-chat-vars" title="${canReset ? 'Restore your saved defaults' : 'Press Save Default first'}">Reset</button>
         </div>`;
     }
 

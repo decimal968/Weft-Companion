@@ -1,4 +1,4 @@
-import { DICE_DC, DICE_MODIFIERS, SEX_PACE_MIN_TURNS } from '../shared/constants';
+import { SEX_PACE_MIN_TURNS, STATE_CAPS } from '../shared/constants';
 import type {
   InterceptorContext,
   InterceptorResultDTO,
@@ -7,9 +7,18 @@ import type {
 } from '../shared/spindle';
 import type { SurpriseSource } from '../shared/types';
 import { buildCompactDecisionContext, buildPreTurnQuestions, readChoice, readNoulProb, runDecisionBatch } from './decisions';
-import { parseTimeskipCommand } from './deterministic';
+import {
+  extractRollTag,
+  matchTappedChoice,
+  parseTimeskipCommand,
+  resolveRoll,
+  stripRollTags
+} from './deterministic';
 import { syncFromActivePreset } from './presetSync';
 import type { WeftStore } from './store';
+
+const INTERRUPT_RATE_SHIFT: Record<string, number> = { rare: 0.1, normal: 0, often: -0.1 };
+const TIMER_REFIRE_GAP_TURNS = 3;
 
 function extractText(content: LlmMessageDTO['content']): string {
   if (typeof content === 'string') return content;
@@ -17,6 +26,23 @@ function extractText(content: LlmMessageDTO['content']): string {
     .map((part) => (typeof part.text === 'string' ? part.text : ''))
     .filter(Boolean)
     .join('\n');
+}
+
+/** Remove `[roll:kind]` from a message's text (string or multipart) without touching anything else. */
+function withoutRollTag(m: LlmMessageDTO): LlmMessageDTO {
+  if (typeof m.content === 'string') {
+    const next = stripRollTags(m.content);
+    return next === m.content ? m : { ...m, content: next };
+  }
+  let changed = false;
+  const parts = m.content.map((p) => {
+    if (typeof p.text !== 'string') return p;
+    const next = stripRollTags(p.text);
+    if (next === p.text) return p;
+    changed = true;
+    return { ...p, text: next };
+  });
+  return changed ? { ...m, content: parts } : m;
 }
 
 function isOocHeuristic(text: string): boolean {
@@ -27,12 +53,19 @@ function isOocHeuristic(text: string): boolean {
 export async function handlePreTurnIntercept(
   spindle: SpindleBackendAPI,
   store: WeftStore,
-  messages: LlmMessageDTO[],
+  rawMessages: LlmMessageDTO[],
   context: InterceptorContext
 ): Promise<LlmMessageDTO[] | InterceptorResultDTO> {
+  await store.ready;
   const config = store.getConfig();
-  if (!config.enabled) return messages;
-  if (context.generationType === 'quiet') return messages;
+  if (!config.enabled) return rawMessages;
+  if (context.generationType === 'quiet') return rawMessages;
+
+  // The drawer's CYOA buttons add `[roll:kind]` to the composer; the model must never see it.
+  // Stripped from every user message (history included) so older turns stay clean and the prompt prefix stays stable.
+  const lastUserIdxRaw = rawMessages.map((m) => m.role).lastIndexOf('user');
+  const rollTag = lastUserIdxRaw >= 0 ? extractRollTag(extractText(rawMessages[lastUserIdxRaw].content)) : null;
+  const messages = rawMessages.map((m) => (m.role === 'user' ? withoutRollTag(m) : m));
 
   const chatId = context.chatId ?? 'default';
   const state = await store.getChatState(chatId);
@@ -41,13 +74,12 @@ export async function handlePreTurnIntercept(
   const syncInfo = await syncFromActivePreset(spindle, state, config, context.presetId);
   const pVars = syncInfo.presetVars ?? {};
 
-  // Zero-conflict auto-guards: if the preset is actively running a static feature, don't double-inject it
+  // Zero-conflict auto-guards: if the preset is already running a static feature, don't double-inject it
   const presetHandlesTracker = String(pVars.tracker_mode ?? 'off').toLowerCase() !== 'off';
   const presetHandlesSurprise = String(pVars.surprise ?? 'off').toLowerCase() === 'on';
-  const presetHandlesDice = ['player', 'everyone'].includes(String(pVars.dice_mode ?? 'off').toLowerCase());
 
-  const lastUserIdx = [...messages].reverse().findIndex((m) => m.role === 'user');
-  const latestUserMsg = lastUserIdx >= 0 ? extractText(messages[messages.length - 1 - lastUserIdx].content) : '';
+  const lastUserIdx = messages.map((m) => m.role).lastIndexOf('user');
+  const latestUserMsg = lastUserIdx >= 0 ? extractText(messages[lastUserIdx].content) : '';
   if (!latestUserMsg || isOocHeuristic(latestUserMsg)) return messages;
 
   const directives: string[] = [];
@@ -64,14 +96,33 @@ export async function handlePreTurnIntercept(
     injectedModules.push('timeskip_math');
   }
 
-  // 2. Deterministic 1-in-4 question-ending enforcer
+  // 2. Dice: ONLY when the user tapped a CYOA choice (drawer button => [roll:kind], or a reply that is exactly a
+  //    choice card's text). Typed replies never roll. Fixed DC; only the modifier varies by choice kind. No LLM call.
+  if (config.features.diceArbiter && state.weftVars.dice_mode === 'choices') {
+    let kind: string | null = null;
+    if (rollTag) {
+      kind = rollTag === 'none' ? null : rollTag;
+    } else {
+      kind = matchTappedChoice(latestUserMsg, state.lastChoices)?.kind ?? null;
+    }
+    if (kind) {
+      const r = resolveRoll(kind);
+      diceSummary = r.summary;
+      directives.push(
+        `[Weft Dice Roll] Approach=${r.kind} (${r.modifier >= 0 ? '+' : ''}${r.modifier}) | 1d20=${r.roll} -> Total ${r.total} vs DC 12 => ${r.outcome}. Reflect this outcome naturally in the prose; do not mention dice or numbers.`
+      );
+      injectedModules.push('dice_roll');
+    }
+  }
+
+  // 3. Deterministic 1-in-4 question-ending enforcer
   const recentQuestions = state.recentEndings.slice(-3).filter((e) => e === 'question_or_offer').length;
   if (recentQuestions >= 1) {
     directives.push('[Ending Variety] A recent reply already ended with a question or offer. End this reply on an action beat, dialogue line, or atmospheric image instead.');
     injectedModules.push('ending_variety');
   }
 
-  // 3. Deterministic length nudge only after 2 consecutive overshoots
+  // 4. Deterministic length nudge only after 2 consecutive overshoots
   if (config.features.slopTelemetry && state.consecutiveLengthOvershoots >= 2) {
     directives.push(
       `[Length Guard] Recent replies exceeded reply_length="${state.weftVars.reply_length}" / paragraph_cap=${state.weftVars.paragraph_cap}. Keep this reply crisp and within cap.`
@@ -79,21 +130,19 @@ export async function handlePreTurnIntercept(
     injectedModules.push('length_guard');
   }
 
-  // 4. Batched Pre-Turn Decision Model call
+  // 5. Batched pre-turn Decision Model call (degrades to deterministic-only on timeout/error/no connection)
+  let model: string | undefined;
+  let sceneSummary = 'Deterministic only';
   if (config.features.preTurnDirector) {
-    const recentTurns = messages.slice(-6).map((m) => ({
-      role: m.role,
-      text: extractText(m.content).slice(0, 600)
-    }));
+    const recentTurns = messages
+      .filter((m) => m.role !== 'system')
+      .slice(-6)
+      .map((m) => ({ role: m.role, text: extractText(m.content).slice(0, 600) }));
 
     const pre = await runDecisionBatch(
       spindle,
       config,
-      {
-        userMessage: latestUserMsg,
-        recentTurns,
-        ...buildCompactDecisionContext(state)
-      },
+      { userMessage: latestUserMsg, recentTurns, ...buildCompactDecisionContext(state) },
       buildPreTurnQuestions(),
       context.signal
     );
@@ -103,26 +152,23 @@ export async function handlePreTurnIntercept(
         return messages;
       }
 
+      model = pre.model;
       const modules = store.getModules();
       const sceneMode = readChoice(pre, 'scene_mode');
+      sceneSummary = `Scene: ${sceneMode.choice || 'dialogue'} (${Math.round(sceneMode.confidence * 100)}%)`;
 
       // Dynamic Module Router
       if (config.features.dynamicModuleRouter && sceneMode.confidence >= config.thresholds.moduleRoute) {
-        if (sceneMode.choice === 'phone_text' && modules.phone_text) {
-          directives.push(modules.phone_text);
-          injectedModules.push('phone_text');
-        }
-        if (sceneMode.choice === 'social_media' && modules.social_media) {
-          directives.push(modules.social_media);
-          injectedModules.push('social_media');
-        }
-        if (sceneMode.choice === 'document' && modules.document) {
-          directives.push(modules.document);
-          injectedModules.push('document');
-        }
-        if (sceneMode.choice === 'intimate' && modules.intimate_guide) {
-          directives.push(modules.intimate_guide);
-          injectedModules.push('intimate_guide');
+        const routed: Record<string, string> = {
+          phone_text: 'phone_text',
+          social_media: 'social_media',
+          document: 'document',
+          intimate: 'intimate_guide'
+        };
+        const key = routed[sceneMode.choice];
+        if (key && modules[key]) {
+          directives.push(modules[key]);
+          injectedModules.push(key);
         }
       }
       if (config.features.dynamicModuleRouter && readNoulProb(pre, 'needs_prop') >= config.thresholds.moduleRoute && modules.prop) {
@@ -156,7 +202,7 @@ export async function handlePreTurnIntercept(
             injectedModules.push(`sex_pace(${state.intimacyTurnCount}/${minTurns})`);
           }
 
-          // Zero-conflict: skip extension surprise roll if preset's static surprise is enabled
+          // Skip the extension's surprise roll if the preset's static surprise is enabled
           if (!presetHandlesSurprise && config.features.surpriseRoller && Math.random() < (state.weftVars.surprise_chance ?? 0.35)) {
             const enabledSources = (Object.keys(config.surpriseSources) as SurpriseSource[]).filter(
               (k) => config.surpriseSources[k]
@@ -179,49 +225,43 @@ export async function handlePreTurnIntercept(
         }
       }
 
-      // Smart Dice Arbiter (zero-conflict: skip if preset already handles global dice_mode)
-      if (!presetHandlesDice && config.features.diceArbiter && state.weftVars.dice_mode !== 'off') {
-        const risk = readChoice(pre, 'risk_category');
-        if (risk.choice && risk.choice !== 'none' && risk.confidence >= config.thresholds.diceTrigger) {
-          const mod = DICE_MODIFIERS[risk.choice] ?? 0;
-          const roll = Math.floor(Math.random() * 20) + 1;
-          const total = roll + mod;
-          const outcome = roll === 20 ? 'CRITICAL SUCCESS' : roll === 1 ? 'CRITICAL FAILURE' : total >= DICE_DC ? 'SUCCESS' : 'FAILURE';
-          diceSummary = `${risk.choice} (${mod >= 0 ? '+' : ''}${mod}): 1d20=${roll} → ${total} vs DC ${DICE_DC} (${outcome})`;
-          directives.push(
-            `[Weft Dice Roll] Approach=${risk.choice} (${mod >= 0 ? '+' : ''}${mod}) | 1d20=${roll} -> Total ${total} vs DC ${DICE_DC} => ${outcome}. Reflect this outcome naturally in the prose.`
-          );
-          injectedModules.push('dice_roll');
-        }
-      }
-
-      // Offscreen Timers & Motivated Interruptions
-      const openTimers = state.timers.filter((t) => !t.resolved);
-      if (openTimers.length > 0 && readNoulProb(pre, 'fire_timer_or_seed') >= config.thresholds.timerTrigger) {
-        directives.push(`[World Moves] Advance or trigger this pending thread/timer naturally now: "${openTimers[0].label}".`);
+      // Offscreen timers: fire one at a time, and not the same one every turn
+      const dueTimer = state.timers.find(
+        (t) => !t.resolved && state.turnCount - (t.lastFiredTurn ?? -99) >= TIMER_REFIRE_GAP_TURNS
+      );
+      if (dueTimer && readNoulProb(pre, 'fire_timer_or_seed') >= config.thresholds.timerTrigger) {
+        directives.push(`[World Moves] Advance or trigger this pending thread/timer naturally now: "${dueTimer.label}".`);
+        dueTimer.lastFiredTurn = state.turnCount;
         injectedModules.push('world_moves');
       }
-      if (state.weftVars.interrupt_rate !== 'never' && readNoulProb(pre, 'motivated_interrupt') >= config.thresholds.interruptTrigger) {
-        directives.push('[Interrupt Cue] A motivated interruption, arrival, message ping, or environmental shift fits this beat.');
-        injectedModules.push('interrupt_cue');
+
+      // Motivated interruptions (interrupt_rate shifts the confidence floor)
+      const rate = state.weftVars.interrupt_rate;
+      if (rate !== 'never') {
+        const floor = Math.min(0.98, Math.max(0.3, config.thresholds.interruptTrigger + (INTERRUPT_RATE_SHIFT[rate] ?? 0)));
+        if (readNoulProb(pre, 'motivated_interrupt') >= floor) {
+          directives.push('[Interrupt Cue] A motivated interruption, arrival, message ping, or environmental shift fits this beat.');
+          injectedModules.push('interrupt_cue');
+        }
       }
-
-      state.decisionLog.unshift({
-        phase: 'pre',
-        turn: state.turnCount + 1,
-        model: pre.model,
-        summary: `Scene: ${sceneMode.choice || 'dialogue'} (${Math.round(sceneMode.confidence * 100)}%)`,
-        injectedModules,
-        diceRoll: diceSummary,
-        timestamp: new Date().toISOString()
-      });
-      if (state.decisionLog.length > 16) state.decisionLog.length = 16;
-
-      await store.saveChatState(state);
     }
   }
 
-  // Zero-conflict: skip injecting duplicate state snapshot if preset's tracker_mode is already active
+  if (injectedModules.length > 0) {
+    state.decisionLog.unshift({
+      phase: 'pre',
+      turn: state.turnCount + 1,
+      model,
+      summary: sceneSummary,
+      injectedModules,
+      diceRoll: diceSummary,
+      timestamp: new Date().toISOString()
+    });
+    if (state.decisionLog.length > STATE_CAPS.decisionLog) state.decisionLog.length = STATE_CAPS.decisionLog;
+  }
+  await store.saveChatState(state);
+
+  // Skip the duplicate state snapshot if the preset's tracker_mode is already active
   if (!presetHandlesTracker) {
     const compactState = store.formatCompactState(state);
     if (compactState) {
