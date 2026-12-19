@@ -11,9 +11,9 @@ export function buildWeftStyles(themeName: string): string {
   --wc-accent-soft: ${palette.accentSoft};
   --wc-border: ${palette.border};
   --wc-text: ${palette.text};
-  --wc-surface: rgba(18, 14, 17, 0.76);
+  --wc-surface: rgba(18, 14, 17, 0.78);
   --wc-surface-2: rgba(255, 255, 255, 0.045);
-  --wc-input-bg: rgba(0, 0, 0, 0.42);
+  --wc-input-bg: rgba(0, 0, 0, 0.44);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   color: var(--wc-text);
   height: 100%;
@@ -90,9 +90,7 @@ export function buildWeftStyles(themeName: string): string {
   cursor: pointer;
   transition: background 140ms ease, opacity 140ms ease, color 140ms ease;
 }
-.wc-tab:hover {
-  opacity: 0.92;
-}
+.wc-tab:hover { opacity: 0.92; }
 .wc-tab.active {
   opacity: 1;
   background: var(--wc-accent);
@@ -102,7 +100,7 @@ export function buildWeftStyles(themeName: string): string {
 .wc-body {
   flex: 1;
   overflow-y: auto;
-  padding: 0 14px 20px;
+  padding: 0 14px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -118,15 +116,13 @@ export function buildWeftStyles(themeName: string): string {
   backdrop-filter: blur(10px);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
 }
-.wc-card-accent {
-  border-color: var(--wc-border);
-}
+.wc-card-accent { border-color: var(--wc-border); }
 .wc-section-title {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  opacity: 0.82;
+  opacity: 0.84;
   margin: 0;
 }
 .wc-row {
@@ -141,9 +137,9 @@ export function buildWeftStyles(themeName: string): string {
 }
 .wc-empty {
   text-align: center;
-  padding: 18px 12px;
+  padding: 16px 12px;
   opacity: 0.72;
-  font-size: 12.5px;
+  font-size: 12px;
   border: 1px dashed rgba(255, 255, 255, 0.14);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.02);
@@ -161,20 +157,19 @@ export function buildWeftStyles(themeName: string): string {
   flex-shrink: 0;
 }
 .wc-color-input {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 50%;
   background: transparent;
   cursor: pointer;
-  overflow: hidden;
 }
 .wc-bar-wrap {
   display: grid;
-  grid-template-columns: 44px 1fr 28px;
+  grid-template-columns: 42px 1fr 26px auto;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-size: 11.5px;
 }
 .wc-bar {
@@ -192,6 +187,20 @@ export function buildWeftStyles(themeName: string): string {
 .wc-bar-bond > span { background: linear-gradient(90deg, #38bdf8, #34d399); }
 .wc-bar-spark > span { background: linear-gradient(90deg, #f59e0b, #f472b6); }
 .wc-bar-heat > span { background: linear-gradient(90deg, #fb7185, #e11d48); }
+.wc-mini-btn {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--wc-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+.wc-mini-btn:hover { background: var(--wc-accent-soft); border-color: var(--wc-border); }
 .wc-field {
   display: flex;
   flex-direction: column;
@@ -203,9 +212,9 @@ export function buildWeftStyles(themeName: string): string {
   opacity: 0.72;
   letter-spacing: 0.02em;
 }
-.wc-input, .wc-select {
+.wc-input, .wc-select, .wc-textarea {
   width: 100%;
-  min-height: 36px;
+  min-height: 35px;
   background: var(--wc-input-bg);
   color: var(--wc-text);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -213,58 +222,69 @@ export function buildWeftStyles(themeName: string): string {
   padding: 7px 10px;
   font-size: 12.5px;
   outline: none;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  font-family: inherit;
 }
-.wc-input:focus, .wc-select:focus {
+.wc-textarea {
+  min-height: 68px;
+  resize: vertical;
+  line-height: 1.4;
+}
+.wc-input:focus, .wc-select:focus, .wc-textarea:focus {
   border-color: var(--wc-accent);
   box-shadow: 0 0 0 2px var(--wc-accent-soft);
 }
-.wc-input::placeholder {
-  color: rgba(255, 255, 255, 0.38);
+.wc-range {
+  width: 100%;
+  accent-color: var(--wc-accent);
 }
 .wc-btn {
   appearance: none;
   width: 100%;
-  min-height: 36px;
+  min-height: 35px;
   background: var(--wc-accent);
   color: #ffffff;
   border: none;
   border-radius: 9px;
-  padding: 8px 12px;
-  font-size: 12.5px;
+  padding: 7px 12px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: filter 140ms ease, transform 80ms ease;
 }
 .wc-btn:hover { filter: brightness(1.08); }
-.wc-btn:active { transform: scale(0.985); }
 .wc-btn-row {
   display: flex;
   gap: 6px;
   align-items: center;
+  flex-wrap: wrap;
 }
 .wc-btn-row .wc-btn { width: auto; flex: 1; }
 .wc-btn-ghost {
   appearance: none;
-  min-height: 32px;
+  min-height: 30px;
   background: rgba(255, 255, 255, 0.06);
   color: var(--wc-text);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
-  padding: 5px 10px;
+  padding: 4px 9px;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
 }
-.wc-btn-ghost:hover {
-  background: var(--wc-accent-soft);
-  border-color: var(--wc-border);
+.wc-btn-ghost:hover { background: var(--wc-accent-soft); border-color: var(--wc-border); }
+.wc-btn-danger {
+  border-color: rgba(235, 92, 92, 0.35);
+  color: #fca5a5;
 }
 .wc-grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+.wc-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 .wc-toggle-row {
   display: flex;
@@ -275,10 +295,7 @@ export function buildWeftStyles(themeName: string): string {
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   cursor: pointer;
 }
-.wc-toggle-row:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
-}
+.wc-toggle-row:last-child { border-bottom: none; padding-bottom: 0; }
 .wc-switch {
   appearance: none;
   width: 36px;
@@ -301,12 +318,8 @@ export function buildWeftStyles(themeName: string): string {
   background: #ffffff;
   transition: transform 160ms ease;
 }
-.wc-switch:checked {
-  background: var(--wc-accent);
-}
-.wc-switch:checked::after {
-  transform: translateX(16px);
-}
+.wc-switch:checked { background: var(--wc-accent); }
+.wc-switch:checked::after { transform: translateX(16px); }
 .wc-flag {
   background: rgba(235, 92, 92, 0.14);
   border: 1px solid rgba(235, 92, 92, 0.42);
@@ -321,15 +334,34 @@ export function buildWeftStyles(themeName: string): string {
   font-weight: 700;
   letter-spacing: 0.01em;
 }
-.wc-timer-item {
+.wc-list-item {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 9px;
-  border-radius: 9px;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
   background: var(--wc-surface-2);
   border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.wc-details {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: var(--wc-surface-2);
+  padding: 8px 10px;
+}
+.wc-details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+  list-style: none;
+}
+.wc-pre {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  opacity: 0.88;
 }
 `;
 }

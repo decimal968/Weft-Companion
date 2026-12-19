@@ -14,8 +14,8 @@ export function setup(ctx: SpindleFrontendContext): () => void {
     id: 'weft_companion',
     title: 'Weft Companion',
     shortName: 'Weft',
-    description: 'Slow-burn director, live cast/relations, codex, and Weft control deck.',
-    keywords: ['weft', 'slowburn', 'codex', 'relations', 'timeskip', 'decisions']
+    description: 'Slow-burn director, live cast/relations, CYOA, codex, and Weft control deck.',
+    keywords: ['weft', 'slowburn', 'codex', 'relations', 'timeskip', 'decisions', 'cyoa']
   });
 
   const mountRoot = tab?.root ?? tab?.element ?? null;
@@ -25,22 +25,22 @@ export function setup(ctx: SpindleFrontendContext): () => void {
     if (tab?.destroy) cleanupFns.push(() => tab.destroy?.());
   }
 
-  // Subscribe to backend messages synchronously before calling ctx.ready()
   const unsubBackend = ctx.onBackendMessage((payload: any) => {
     if (!payload || typeof payload !== 'object') return;
     if (payload.type === 'init_state' && payload.state) {
-      controller?.update(payload.state, payload.config, Boolean(payload.decisionsSupported));
+      controller?.update(payload.state, payload.config, Boolean(payload.decisionsSupported), payload.modules);
     } else if (payload.type === 'state_updated' && payload.state) {
       if (!payload.chatId || payload.chatId === activeChatId) {
         controller?.update(payload.state);
       }
     } else if (payload.type === 'config_updated' && payload.config) {
       controller?.updateConfig(payload.config);
+    } else if (payload.type === 'modules_updated' && payload.modules) {
+      controller?.updateModules(payload.modules);
     }
   });
   cleanupFns.push(unsubBackend);
 
-  // Track active chat changes via composer state when available
   if (ctx.composer?.onChange && (ctx.host?.capabilities?.['composer-v1'] ?? 1) >= 1) {
     const unsubComposer = ctx.composer.onChange((st) => {
       if (st.chatId && st.chatId !== activeChatId) {

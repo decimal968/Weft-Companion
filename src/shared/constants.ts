@@ -103,6 +103,14 @@ export const DEFAULT_CONFIG: ExtensionConfig = {
     xmlAutoHealer: true,
     slopTelemetry: true
   },
+  surpriseSources: {
+    anatomy: true,
+    powers: true,
+    personality: true,
+    initiative: true,
+    setting: true,
+    mishap: true
+  },
   thresholds: {
     ooc: 0.75,
     moduleRoute: 0.65,

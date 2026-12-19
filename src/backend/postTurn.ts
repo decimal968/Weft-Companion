@@ -18,10 +18,6 @@ import {
 } from './deterministic';
 import type { WeftStore } from './store';
 
-/**
- * Runs asynchronously after the assistant reply finishes streaming (zero perceived reading latency).
- * Updates deterministic codex/clock/telemetry first, then runs the batched post-turn Decision Model.
- */
 export async function handlePostTurn(
   spindle: SpindleBackendAPI,
   store: WeftStore,
@@ -37,7 +33,7 @@ export async function handlePostTurn(
   const state = await store.getChatState(chatId);
   state.turnCount += 1;
 
-  // 1. Deterministic clock validation & XML tag scraping
+  // 1. Deterministic clock validation & full XML tag scraping
   let clockWarning: string | undefined;
   if (config.features.clockValidator) {
     const parsedClock = parseSceneClock(content);
@@ -54,7 +50,7 @@ export async function handlePostTurn(
   await store.saveChatState(state);
   spindle.sendToFrontend({ type: 'state_updated', chatId, state }, payload.userId);
 
-  // 3. Async Post-Turn Decision Model batch (meters + arc + semantic guardrail audit)
+  // 3. Async Post-Turn Decision Model batch
   if (!config.features.postTurnStateEngine && !config.features.semanticAuditor) return;
 
   const relationsMap: Record<string, string> = {};
@@ -76,11 +72,14 @@ export async function handlePostTurn(
 
   if (!post) return;
 
+  let meterDeltas: { bond: number; spark: number; heat: number; milestone: boolean } | undefined;
+
   if (config.features.postTurnStateEngine) {
     const isMilestone = readNoulProb(post, 'is_milestone') >= config.thresholds.milestone;
     const dBond = computeClampedMeterDelta(readScore(post, 'bond_shift'), state.weftVars.fall_speed, isMilestone);
     const dSpark = computeClampedMeterDelta(readScore(post, 'spark_shift'), state.weftVars.fall_speed, isMilestone);
     const dHeat = computeClampedMeterDelta(readScore(post, 'heat_shift'), state.weftVars.fall_speed, isMilestone);
+    meterDeltas = { bond: dBond, spark: dSpark, heat: dHeat, milestone: isMilestone };
 
     for (const npc of Object.values(state.npcs)) {
       if (!npc.present) continue;
@@ -101,6 +100,7 @@ export async function handlePostTurn(
     }
   }
 
+  const flaggedCodes: string[] = [];
   if (config.features.semanticAuditor) {
     const checks: Array<{ key: string; code: AuditFlag['code']; label: string; detail: string }> = [
       {
@@ -132,6 +132,7 @@ export async function handlePostTurn(
     for (const chk of checks) {
       const prob = readNoulProb(post, chk.key);
       if (prob >= config.thresholds.auditFlag) {
+        flaggedCodes.push(chk.code);
         telemetry.auditFlags.push({
           code: chk.code,
           label: chk.label,
@@ -141,6 +142,16 @@ export async function handlePostTurn(
       }
     }
   }
+
+  state.decisionLog.unshift({
+    phase: 'post',
+    turn: state.turnCount,
+    model: post.model,
+    summary: flaggedCodes.length > 0 ? `Flags: ${flaggedCodes.join(', ')}` : `Arc: ${state.arc} · Clean audit`,
+    meterDeltas,
+    timestamp: new Date().toISOString()
+  });
+  if (state.decisionLog.length > 16) state.decisionLog.length = 16;
 
   state.lastTelemetry = telemetry;
   await store.saveChatState(state);

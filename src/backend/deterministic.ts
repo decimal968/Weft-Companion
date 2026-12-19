@@ -1,5 +1,6 @@
 import {
   ANTI_SLOP_PATTERNS,
+  DICE_MODIFIERS,
   FALL_SPEED_MAX_DELTA,
   MONTH_DAYS,
   MONTHS,
@@ -10,14 +11,14 @@ import {
 import type {
   ChatState,
   CodexItem,
+  CyoaChoice,
   FallSpeed,
-  LoreEntry,
   PropEntry,
   SceneClock,
+  StatusWindowData,
   TurnTelemetry
 } from '../shared/types';
 
-/** Deterministic hash-based color picker so NPCs keep stable colors. */
 export function pickNpcColor(name: string): string {
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
@@ -26,7 +27,6 @@ export function pickNpcColor(name: string): string {
   return NPC_COLOR_POOL[hash % NPC_COLOR_POOL.length];
 }
 
-/** Parse Weft `<scene>` 24h timestamp: e.g. "Saturday, 14 Mar, 23:45" */
 export function parseSceneClock(text: string): SceneClock | null {
   const sceneBlock = text.match(/<scene\b[^>]*>([\s\S]*?)<\/scene>/i)?.[1] ?? text;
   const m = sceneBlock.match(
@@ -49,7 +49,6 @@ export function parseSceneClock(text: string): SceneClock | null {
   };
 }
 
-/** Advance a SceneClock by `deltaMinutes` with proper day/month/weekday rollover. */
 export function advanceClock(clock: SceneClock, deltaMinutes: number): SceneClock {
   const totalMins = clock.hour * 60 + clock.minute + deltaMinutes;
   const dayShift = Math.floor(totalMins / 1440);
@@ -84,10 +83,6 @@ export function advanceClock(clock: SceneClock, deltaMinutes: number): SceneCloc
   };
 }
 
-/**
- * Validate a newly parsed clock against the previous turn's clock.
- * Detects midnight rollovers where the LLM wrapped 23:xx -> 00:xx without advancing day/weekday.
- */
 export function validateClockProgression(
   prev: SceneClock | null,
   next: SceneClock | null
@@ -97,7 +92,6 @@ export function validateClockProgression(
 
   const sameCalendarDay = prev.day === next.day && prev.month === next.month;
   if (sameCalendarDay && prev.hour >= 21 && next.hour <= 5) {
-    // Classic midnight rollover bug: advance prev day by +1 day with next's HH:MM
     const nextMidnight = advanceClock({ ...prev, hour: 0, minute: 0 }, 1440 + next.hour * 60 + next.minute);
     return {
       resolved: nextMidnight,
@@ -123,7 +117,6 @@ export function validateClockProgression(
   return { resolved: next };
 }
 
-/** Parse `[Skip: span | activity]` and compute an expected landing clock if parseable. */
 export function parseTimeskipCommand(
   userMessage: string,
   currentClock: SceneClock | null
@@ -154,7 +147,6 @@ export function parseTimeskipCommand(
   return { span, activity, expectedClock: null };
 }
 
-/** Close unclosed Weft structural XML/bracket tags so card layouts don't break on truncated output. */
 export function healWeftXml(content: string): { text: string; healedTags: string[] } {
   let out = content;
   const healedTags: string[] = [];
@@ -176,11 +168,80 @@ export function healWeftXml(content: string): { text: string; healedTags: string
   return { text: out, healedTags };
 }
 
-/** Scrape `<item>`, `<lore>`, `<Relations>`, `<World_State>`, and `[DOCUMENT]`/`[LETTER]` props into state. */
+/** Parse `<choices><c k="KIND" h="1|2|3">text || stakes || req</c></choices>` */
+export function parseCyoaChoices(content: string): CyoaChoice[] {
+  const block = content.match(/<choices\b[^>]*>([\s\S]*?)<\/choices>/i)?.[1];
+  if (!block) return [];
+  const choices: CyoaChoice[] = [];
+  const cRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/gi;
+  let m: RegExpExecArray | null;
+  let idx = 1;
+  while ((m = cRegex.exec(block)) !== null) {
+    const attrs = m[1] ?? '';
+    const kind = (attrs.match(/\bk="([^"]+)"/i)?.[1] ?? 'social').toLowerCase();
+    const heat = Number(attrs.match(/\bh="(\d+)"/i)?.[1] ?? 1);
+    const parts = m[2].split('||').map((s) => s.trim());
+    choices.push({
+      index: idx++,
+      kind,
+      heat: Math.max(1, Math.min(3, heat || 1)),
+      text: parts[0] ?? '',
+      stakes: parts[1] ?? '',
+      requirement: parts[2] ?? '',
+      modifier: DICE_MODIFIERS[kind] ?? 0
+    });
+  }
+  return choices;
+}
+
+/** Parse `<Status>` RPG sheet (HP/MP/SP/XP, stats, `<pts>`, gear, skills, quests). */
+export function parseStatusWindow(content: string, turn: number): StatusWindowData | null {
+  const block = content.match(/<Status\b[^>]*>([\s\S]*?)<\/Status>/i)?.[1];
+  if (!block) return null;
+
+  const grab = (tag: string) => block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'i'))?.[1]?.trim();
+  const grabAll = (tag: string) => {
+    const out: string[] = [];
+    const rx = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, 'gi');
+    let m: RegExpExecArray | null;
+    while ((m = rx.exec(block)) !== null) {
+      const val = m[1].replace(/<[^>]+>/g, '').trim();
+      if (val) out.push(val);
+    }
+    return out;
+  };
+
+  const stats: Record<string, number> = {};
+  const statRx = /\b(STR|DEX|CON|INT|WIS|CHA|AGI|VIT|PER|LCK|END)\s*[:=]\s*(\d+)/gi;
+  let sm: RegExpExecArray | null;
+  while ((sm = statRx.exec(block)) !== null) {
+    stats[sm[1].toUpperCase()] = Number(sm[2]);
+  }
+
+  const ptsRaw = grab('pts') ?? block.match(/\b(?:unspent|points|pts)\s*[:=]\s*(\d+)/i)?.[1] ?? '0';
+  const points = Number(ptsRaw.match(/\d+/)?.[0] ?? 0);
+
+  return {
+    hp: block.match(/\bHP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
+    mp: block.match(/\bMP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
+    sp: block.match(/\bSP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
+    xp: block.match(/\bXP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
+    points,
+    stats,
+    gear: [...grabAll('wpn'), ...grabAll('arm'), ...grabAll('acc')],
+    skills: grabAll('skl'),
+    effects: grabAll('fx'),
+    quests: grabAll('quests'),
+    cash: grab('cash'),
+    updatedTurn: turn
+  };
+}
+
+/** Scrape `<item>`, `<lore>`, `<Relations>`, `<World_State>`, `<Timeskip>`, `<choices>`, `<Status>`, and Textual Forms. */
 export function scrapeWeftTags(content: string, state: ChatState): void {
   const turn = state.turnCount;
 
-  // 1. <item k="got|found|clue|lost">...</item>
+  // 1. <item k="got|found|clue|lost">
   const itemRegex = /<item\s+k="(got|found|clue|lost)"[^>]*>([\s\S]*?)<\/item>/gi;
   let m: RegExpExecArray | null;
   while ((m = itemRegex.exec(content)) !== null) {
@@ -191,7 +252,7 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
     }
   }
 
-  // 2. <lore term="...">...</lore>
+  // 2. <lore term="...">
   const loreRegex = /<lore\s+term="([^"]+)"[^>]*>([\s\S]*?)<\/lore>/gi;
   while ((m = loreRegex.exec(content)) !== null) {
     const term = m[1].trim();
@@ -212,18 +273,16 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
   while ((m = docRegex.exec(content)) !== null) {
     const tag = m[1].toUpperCase();
     const body = m[2].trim();
-    if (body.length >= 12) {
+    if (body.length >= 12 && !state.props.some((p) => p.content === body)) {
       const firstLine = body.split('\n')[0].slice(0, 60).trim();
-      if (!state.props.some((p) => p.content === body)) {
-        const entry: PropEntry = {
-          id: `prop_${turn}_${state.props.length}`,
-          tag,
-          title: firstLine || tag,
-          content: body,
-          turn
-        };
-        state.props.unshift(entry);
-      }
+      const entry: PropEntry = {
+        id: `prop_${turn}_${state.props.length}`,
+        tag,
+        title: firstLine || tag,
+        content: body,
+        turn
+      };
+      state.props.unshift(entry);
     }
   }
 
@@ -255,13 +314,75 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
     }
   }
 
-  // 5. <place> and <weather> inside <World_State> or <scene>
+  // 5. <World_State> <npc> and <off> entries
+  const npcTagRx = /<(npc|off)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+  while ((m = npcTagRx.exec(content)) !== null) {
+    const isPresent = m[1].toLowerCase() === 'npc';
+    const attrs = m[2] ?? '';
+    const inner = m[3] ?? '';
+    const name = (attrs.match(/\b(?:n|name)="([^"]+)"/i)?.[1] ?? inner.match(/^([^|\n:]{2,32})/)?.[1] ?? '').trim();
+    if (!name) continue;
+    const bond = inner.match(/\bbond\s*[:=]\s*(\d+)/i)?.[1];
+    const spark = inner.match(/\bspark\s*[:=]\s*(\d+)/i)?.[1];
+    const heat = inner.match(/\bheat\s*[:=]\s*(\d+)/i)?.[1];
+    const mood = inner.match(/\bmood\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
+    const want = inner.match(/\bwant\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
+    const secret = inner.match(/\bsecret\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
+    if (!state.npcs[name]) {
+      state.npcs[name] = {
+        name,
+        role: 'Cast',
+        address: name,
+        mood: mood ?? 'Neutral',
+        want: want ?? '',
+        secret,
+        bond: bond ? clampMeter(Number(bond)) : 20,
+        spark: spark ? clampMeter(Number(spark)) : 10,
+        heat: heat ? clampMeter(Number(heat)) : 0,
+        color: pickNpcColor(name),
+        present: isPresent,
+        lastUpdatedTurn: turn
+      };
+    } else {
+      state.npcs[name].present = isPresent;
+      if (bond) state.npcs[name].bond = clampMeter(Number(bond));
+      if (spark) state.npcs[name].spark = clampMeter(Number(spark));
+      if (heat) state.npcs[name].heat = clampMeter(Number(heat));
+      if (mood) state.npcs[name].mood = mood;
+      if (want) state.npcs[name].want = want;
+      if (secret) state.npcs[name].secret = secret;
+      state.npcs[name].lastUpdatedTurn = turn;
+    }
+  }
+
+  // 6. <Timeskip> history
+  const tsBlock = content.match(/<Timeskip\b[^>]*>([\s\S]*?)<\/Timeskip>/i)?.[1];
+  if (tsBlock) {
+    const fr = tsBlock.match(/<fr>([\s\S]*?)<\/fr>/i)?.[1]?.trim() ?? '';
+    const len = tsBlock.match(/<len>([\s\S]*?)<\/len>/i)?.[1]?.trim() ?? '';
+    const to = tsBlock.match(/<to>([\s\S]*?)<\/to>/i)?.[1]?.trim() ?? '';
+    const ev = tsBlock.match(/<ev>([\s\S]*?)<\/ev>/i)?.[1]?.trim() ?? '';
+    const chg = tsBlock.match(/<chg>([\s\S]*?)<\/chg>/i)?.[1]?.trim() ?? '';
+    const summary = [ev, chg].filter(Boolean).join(' · ');
+    if (len || to || summary) {
+      state.timeskips.unshift({
+        id: `ts_${turn}_${state.timeskips.length}`,
+        from: fr,
+        length: len,
+        to,
+        summary,
+        turn
+      });
+      if (state.timeskips.length > 20) state.timeskips.length = 20;
+    }
+  }
+
+  // 7. <place>, <weather>, <timer>, <seed>, <thread>
   const place = content.match(/<place>([\s\S]*?)<\/place>/i)?.[1]?.trim();
   if (place) state.place = place;
   const weather = content.match(/<weather>([\s\S]*?)<\/weather>/i)?.[1]?.trim();
   if (weather) state.weather = weather;
 
-  // 6. <timer> / <seed> / <thread>
   for (const kind of ['timer', 'seed', 'thread'] as const) {
     const tagRegex = new RegExp(`<${kind}[^>]*>([\\s\\S]*?)</${kind}>`, 'gi');
     while ((m = tagRegex.exec(content)) !== null) {
@@ -277,9 +398,14 @@ export function scrapeWeftTags(content: string, state: ChatState): void {
       }
     }
   }
+
+  // 8. <choices> & <Status>
+  const parsedChoices = parseCyoaChoices(content);
+  if (parsedChoices.length > 0) state.lastChoices = parsedChoices;
+  const parsedStatus = parseStatusWindow(content, turn);
+  if (parsedStatus) state.statusWindow = parsedStatus;
 }
 
-/** Measure prose word/paragraph count (excluding XML cards) and detect Weft anti_slop hits. */
 export function computeTelemetry(
   content: string,
   state: ChatState,
@@ -336,18 +462,13 @@ export function computeTelemetry(
   };
 }
 
-/**
- * Map a 0..4 rubric score from `spindle.decisions.evaluate()` to a strictly clamped
- * integer delta obeying Weft's `fall_speed` cap and optional 3x milestone multiplier.
- */
 export function computeClampedMeterDelta(
   rawScore: number,
   fallSpeed: FallSpeed,
   isMilestone: boolean
 ): number {
   const maxStep = FALL_SPEED_MAX_DELTA[fallSpeed] ?? 3;
-  // Rubric: 0 = negative pullback, 1 = neutral (0), 2 = subtle, 3 = clear, 4 = major
-  const centered = rawScore - 1; // -1 .. +3
+  const centered = rawScore - 1;
   if (Math.abs(centered) < 0.35) return 0;
 
   let scaled: number;

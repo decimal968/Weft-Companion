@@ -32,6 +32,7 @@ export class WeftStore {
         ...structuredClone(DEFAULT_CONFIG),
         ...parsed,
         features: { ...DEFAULT_CONFIG.features, ...(parsed.features ?? {}) },
+        surpriseSources: { ...DEFAULT_CONFIG.surpriseSources, ...(parsed.surpriseSources ?? {}) },
         thresholds: { ...DEFAULT_CONFIG.thresholds, ...(parsed.thresholds ?? {}) },
         intimacyThresholds: { ...DEFAULT_CONFIG.intimacyThresholds, ...(parsed.intimacyThresholds ?? {}) },
         defaultWeftVars: { ...DEFAULT_WEFT_VARS, ...(parsed.defaultWeftVars ?? {}) }
@@ -44,7 +45,7 @@ export class WeftStore {
       const rawMods = await this.spindle.storage.read('modules.json');
       this.modules = { ...DEFAULT_MODULES, ...(JSON.parse(rawMods) as DynamicModulesMap) };
     } catch {
-      await this.spindle.storage.write('modules.json', JSON.stringify(this.modules, null, 2));
+      await this.saveModules(this.modules);
     }
   }
 
@@ -61,6 +62,11 @@ export class WeftStore {
     return this.modules;
   }
 
+  async saveModules(next: DynamicModulesMap): Promise<void> {
+    this.modules = { ...next };
+    await this.spindle.storage.write('modules.json', JSON.stringify(this.modules, null, 2));
+  }
+
   createEmptyChatState(chatId: string): ChatState {
     return {
       chatId,
@@ -75,9 +81,13 @@ export class WeftStore {
       recentEndings: [],
       npcs: {},
       timers: [],
+      timeskips: [],
       items: [],
       lore: [],
       props: [],
+      lastChoices: [],
+      statusWindow: null,
+      decisionLog: [],
       weftVars: { ...this.config.defaultWeftVars },
       lastTelemetry: null
     };
@@ -94,6 +104,10 @@ export class WeftStore {
       const merged: ChatState = {
         ...this.createEmptyChatState(chatId),
         ...parsed,
+        timeskips: parsed.timeskips ?? [],
+        lastChoices: parsed.lastChoices ?? [],
+        decisionLog: parsed.decisionLog ?? [],
+        statusWindow: parsed.statusWindow ?? null,
         weftVars: { ...this.config.defaultWeftVars, ...(parsed.weftVars ?? {}) }
       };
       this.chats.set(safeId, merged);
@@ -111,7 +125,6 @@ export class WeftStore {
     await this.spindle.storage.write(`chats/${safeId}.json`, JSON.stringify(state, null, 2));
   }
 
-  /** Produce a tiny, cache-friendly compressed snapshot for `{{weft_state}}` or post-history injection. */
   formatCompactState(state: ChatState): string {
     const lines: string[] = [];
     if (state.clock || state.place) {

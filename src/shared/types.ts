@@ -6,6 +6,7 @@ export type ReplyLength = 'short' | 'medium' | 'long' | 'brief';
 export type EndingType = 'question_or_offer' | 'action_beat' | 'dialogue' | 'atmosphere';
 export type StoryArc = 'setup' | 'escalation' | 'complication' | 'crisis' | 'resolution';
 export type StoryPhase = 'Early Simmer' | 'Building' | 'Midpoint Tension' | 'Climax' | 'Breather';
+export type SurpriseSource = 'anatomy' | 'powers' | 'personality' | 'initiative' | 'setting' | 'mishap';
 
 export interface WeftVars {
   content_mode: 'explicit' | 'fade' | 'clean';
@@ -43,6 +44,7 @@ export interface ExtensionConfig {
     xmlAutoHealer: boolean;
     slopTelemetry: boolean;
   };
+  surpriseSources: Record<SurpriseSource, boolean>;
   thresholds: {
     ooc: number;
     moduleRoute: number;
@@ -66,6 +68,7 @@ export interface NpcRecord {
   address: string;
   mood: string;
   want: string;
+  secret?: string;
   bond: number;
   spark: number;
   heat: number;
@@ -104,6 +107,40 @@ export interface PropEntry {
   turn: number;
 }
 
+export interface TimeskipRecord {
+  id: string;
+  from: string;
+  length: string;
+  to: string;
+  summary: string;
+  turn: number;
+}
+
+export interface CyoaChoice {
+  index: number;
+  kind: string;
+  heat: number;
+  text: string;
+  stakes: string;
+  requirement: string;
+  modifier: number;
+}
+
+export interface StatusWindowData {
+  hp?: string;
+  mp?: string;
+  sp?: string;
+  xp?: string;
+  points: number;
+  stats: Record<string, number>;
+  gear: string[];
+  skills: string[];
+  effects: string[];
+  quests: string[];
+  cash?: string;
+  updatedTurn: number;
+}
+
 export interface SceneClock {
   weekday: string;
   day: number;
@@ -118,6 +155,7 @@ export interface AuditFlag {
   label: string;
   confidence: number;
   detail: string;
+  dismissed?: boolean;
 }
 
 export interface TurnTelemetry {
@@ -130,6 +168,17 @@ export interface TurnTelemetry {
   slopHits: string[];
   clockWarning?: string;
   auditFlags: AuditFlag[];
+}
+
+export interface DecisionLogEntry {
+  phase: 'pre' | 'post';
+  turn: number;
+  model?: string;
+  summary: string;
+  injectedModules?: string[];
+  diceRoll?: string;
+  meterDeltas?: { bond: number; spark: number; heat: number; milestone: boolean };
+  timestamp: string;
 }
 
 export interface ChatState {
@@ -145,9 +194,13 @@ export interface ChatState {
   recentEndings: EndingType[];
   npcs: Record<string, NpcRecord>;
   timers: StoryTimer[];
+  timeskips: TimeskipRecord[];
   items: CodexItem[];
   lore: LoreEntry[];
   props: PropEntry[];
+  lastChoices: CyoaChoice[];
+  statusWindow: StatusWindowData | null;
+  decisionLog: DecisionLogEntry[];
   weftVars: WeftVars;
   lastTelemetry: TurnTelemetry | null;
 }

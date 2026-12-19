@@ -1,9 +1,9 @@
 import type { SpindleBackendAPI } from './shared/spindle';
-import type { ExtensionConfig, WeftVars } from './shared/types';
-import { healWeftXml, pickNpcColor } from './backend/deterministic';
+import type { ExtensionConfig, StoryArc, StoryPhase, WeftVars } from './shared/types';
+import { clampMeter, healWeftXml, pickNpcColor } from './backend/deterministic';
 import { handlePostTurn } from './backend/postTurn';
 import { handlePreTurnIntercept } from './backend/preTurn';
-import { WeftStore } from './backend/store';
+import { DynamicModulesMap, WeftStore } from './backend/store';
 
 declare const spindle: SpindleBackendAPI;
 
@@ -16,7 +16,6 @@ void (async () => {
   spindle.log.info('[Weft Companion] Loaded and initialized.');
 })();
 
-// 1. Register {{weft_state}} custom macro for optional preset placement
 if (typeof spindle.registerMacro === 'function') {
   spindle.registerMacro('weft_state', async (ctx) => {
     const state = await store.getChatState(ctx?.chatId ?? activeChatId);
@@ -24,7 +23,6 @@ if (typeof spindle.registerMacro === 'function') {
   });
 }
 
-// 2. Register cache-safe pre-turn prompt interceptor
 spindle.registerInterceptor(async (messages, context) => {
   if (context.chatId) activeChatId = context.chatId;
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
@@ -34,7 +32,6 @@ spindle.registerInterceptor(async (messages, context) => {
   return handlePreTurnIntercept(spindle, store, messages, context);
 }, 50);
 
-// 3. Optional XML auto-healer before message content is persisted
 if (typeof spindle.registerMessageContentProcessor === 'function') {
   spindle.registerMessageContentProcessor(async (content, ctx) => {
     const cfg = store.getConfig();
@@ -44,7 +41,6 @@ if (typeof spindle.registerMessageContentProcessor === 'function') {
   });
 }
 
-// 4. Async post-generation state update + semantic audit
 const subscribeEvent = (eventName: string, handler: (payload: any) => void | Promise<void>) => {
   if (spindle.events?.on) return spindle.events.on(eventName, handler);
   if (spindle.on) return spindle.on(eventName, handler);
@@ -63,7 +59,6 @@ subscribeEvent('GENERATION_ENDED', async (payload: any) => {
   });
 });
 
-// 5. Frontend <-> Backend RPC router
 spindle.onFrontendMessage(async (payload: any, userId?: string) => {
   if (!payload || typeof payload !== 'object') return;
   const chatId: string = payload.chatId || activeChatId;
@@ -78,6 +73,7 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
           chatId,
           state,
           config: store.getConfig(),
+          modules: store.getModules(),
           decisionsSupported: Boolean(spindle.decisions?.evaluate)
         },
         userId
@@ -92,11 +88,17 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
       break;
     }
 
+    case 'save_modules': {
+      const next = payload.modules as DynamicModulesMap;
+      await store.saveModules(next);
+      spindle.sendToFrontend({ type: 'modules_updated', modules: store.getModules() }, userId);
+      break;
+    }
+
     case 'set_weft_vars': {
       const state = await store.getChatState(chatId);
       state.weftVars = { ...state.weftVars, ...(payload.vars as Partial<WeftVars>) };
       await store.saveChatState(state);
-      // Mirror key overrides into chat-scoped variables when host supports it
       if (spindle.variables?.setLocal) {
         for (const [k, v] of Object.entries(payload.vars ?? {})) {
           try {
@@ -106,6 +108,32 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
           }
         }
       }
+      spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      break;
+    }
+
+    case 'save_vars_as_default': {
+      const state = await store.getChatState(chatId);
+      const cfg = store.getConfig();
+      cfg.defaultWeftVars = { ...state.weftVars };
+      await store.saveConfig(cfg);
+      spindle.sendToFrontend({ type: 'config_updated', config: cfg }, userId);
+      break;
+    }
+
+    case 'reset_chat_vars': {
+      const state = await store.getChatState(chatId);
+      state.weftVars = { ...store.getConfig().defaultWeftVars };
+      await store.saveChatState(state);
+      spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      break;
+    }
+
+    case 'set_arc_phase': {
+      const state = await store.getChatState(chatId);
+      if (payload.arc) state.arc = payload.arc as StoryArc;
+      if (payload.phase) state.phase = payload.phase as StoryPhase;
+      await store.saveChatState(state);
       spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
       break;
     }
@@ -121,15 +149,41 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
         address: payload.address ?? existing?.address ?? name,
         mood: payload.mood ?? existing?.mood ?? 'Neutral',
         want: payload.want ?? existing?.want ?? '',
-        bond: typeof payload.bond === 'number' ? payload.bond : existing?.bond ?? 20,
-        spark: typeof payload.spark === 'number' ? payload.spark : existing?.spark ?? 10,
-        heat: typeof payload.heat === 'number' ? payload.heat : existing?.heat ?? 0,
+        secret: payload.secret ?? existing?.secret,
+        bond: typeof payload.bond === 'number' ? clampMeter(payload.bond) : existing?.bond ?? 20,
+        spark: typeof payload.spark === 'number' ? clampMeter(payload.spark) : existing?.spark ?? 10,
+        heat: typeof payload.heat === 'number' ? clampMeter(payload.heat) : existing?.heat ?? 0,
         color: payload.color ?? existing?.color ?? pickNpcColor(name),
         present: typeof payload.present === 'boolean' ? payload.present : existing?.present ?? true,
         lastUpdatedTurn: state.turnCount
       };
       await store.saveChatState(state);
       spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      break;
+    }
+
+    case 'nudge_npc_meter': {
+      const state = await store.getChatState(chatId);
+      const npc = state.npcs[String(payload.name ?? '')];
+      const field = payload.field as 'bond' | 'spark' | 'heat';
+      const delta = Number(payload.delta ?? 0);
+      if (npc && (field === 'bond' || field === 'spark' || field === 'heat')) {
+        npc[field] = clampMeter(npc[field] + delta);
+        npc.lastUpdatedTurn = state.turnCount;
+        await store.saveChatState(state);
+        spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      }
+      break;
+    }
+
+    case 'delete_npc': {
+      const state = await store.getChatState(chatId);
+      const name = String(payload.name ?? '');
+      if (state.npcs[name]) {
+        delete state.npcs[name];
+        await store.saveChatState(state);
+        spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      }
       break;
     }
 
@@ -154,6 +208,27 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
       const timer = state.timers.find((t) => t.id === payload.id);
       if (timer) {
         timer.resolved = !timer.resolved;
+        await store.saveChatState(state);
+        spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      }
+      break;
+    }
+
+    case 'delete_codex_entry': {
+      const state = await store.getChatState(chatId);
+      if (payload.collection === 'items') state.items = state.items.filter((i) => i.id !== payload.id);
+      if (payload.collection === 'props') state.props = state.props.filter((p) => p.id !== payload.id);
+      if (payload.collection === 'lore') state.lore = state.lore.filter((l) => l.term !== payload.id);
+      await store.saveChatState(state);
+      spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      break;
+    }
+
+    case 'dismiss_flag': {
+      const state = await store.getChatState(chatId);
+      const flag = state.lastTelemetry?.auditFlags.find((f) => f.code === payload.code);
+      if (flag) {
+        flag.dismissed = true;
         await store.saveChatState(state);
         spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
       }
