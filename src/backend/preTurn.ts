@@ -8,6 +8,7 @@ import type {
 import type { SurpriseSource } from '../shared/types';
 import { buildCompactDecisionContext, buildPreTurnQuestions, readChoice, readNoulProb, runDecisionBatch } from './decisions';
 import { parseTimeskipCommand } from './deterministic';
+import { syncFromActivePreset } from './presetSync';
 import type { WeftStore } from './store';
 
 function extractText(content: LlmMessageDTO['content']): string {
@@ -35,6 +36,15 @@ export async function handlePreTurnIntercept(
 
   const chatId = context.chatId ?? 'default';
   const state = await store.getChatState(chatId);
+
+  // Always pull live values from the active Weft preset before evaluating
+  const syncInfo = await syncFromActivePreset(spindle, state, config, context.presetId);
+  const pVars = syncInfo.presetVars ?? {};
+
+  // Zero-conflict auto-guards: if the preset is actively running a static feature, don't double-inject it
+  const presetHandlesTracker = String(pVars.tracker_mode ?? 'off').toLowerCase() !== 'off';
+  const presetHandlesSurprise = String(pVars.surprise ?? 'off').toLowerCase() === 'on';
+  const presetHandlesDice = ['player', 'everyone'].includes(String(pVars.dice_mode ?? 'off').toLowerCase());
 
   const lastUserIdx = [...messages].reverse().findIndex((m) => m.role === 'user');
   const latestUserMsg = lastUserIdx >= 0 ? extractText(messages[messages.length - 1 - lastUserIdx].content) : '';
@@ -146,7 +156,8 @@ export async function handlePreTurnIntercept(
             injectedModules.push(`sex_pace(${state.intimacyTurnCount}/${minTurns})`);
           }
 
-          if (config.features.surpriseRoller && Math.random() < (state.weftVars.surprise_chance ?? 0.35)) {
+          // Zero-conflict: skip extension surprise roll if preset's static surprise is enabled
+          if (!presetHandlesSurprise && config.features.surpriseRoller && Math.random() < (state.weftVars.surprise_chance ?? 0.35)) {
             const enabledSources = (Object.keys(config.surpriseSources) as SurpriseSource[]).filter(
               (k) => config.surpriseSources[k]
             );
@@ -168,8 +179,8 @@ export async function handlePreTurnIntercept(
         }
       }
 
-      // Smart Dice Arbiter
-      if (config.features.diceArbiter && state.weftVars.dice_mode !== 'off') {
+      // Smart Dice Arbiter (zero-conflict: skip if preset already handles global dice_mode)
+      if (!presetHandlesDice && config.features.diceArbiter && state.weftVars.dice_mode !== 'off') {
         const risk = readChoice(pre, 'risk_category');
         if (risk.choice && risk.choice !== 'none' && risk.confidence >= config.thresholds.diceTrigger) {
           const mod = DICE_MODIFIERS[risk.choice] ?? 0;
@@ -210,9 +221,12 @@ export async function handlePreTurnIntercept(
     }
   }
 
-  const compactState = store.formatCompactState(state);
-  if (compactState) {
-    directives.unshift(`[Weft State Snapshot]\n${compactState}`);
+  // Zero-conflict: skip injecting duplicate state snapshot if preset's tracker_mode is already active
+  if (!presetHandlesTracker) {
+    const compactState = store.formatCompactState(state);
+    if (compactState) {
+      directives.unshift(`[Weft State Snapshot]\n${compactState}`);
+    }
   }
 
   if (directives.length === 0) return messages;

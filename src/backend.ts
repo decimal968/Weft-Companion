@@ -3,6 +3,12 @@ import type { ExtensionConfig, StoryArc, StoryPhase, WeftVars } from './shared/t
 import { clampMeter, healWeftXml, pickNpcColor } from './backend/deterministic';
 import { handlePostTurn } from './backend/postTurn';
 import { handlePreTurnIntercept } from './backend/preTurn';
+import {
+  optimizePresetForCompanion,
+  pushVarsToActivePreset,
+  restorePresetBackup,
+  syncFromActivePreset
+} from './backend/presetSync';
 import { DynamicModulesMap, WeftStore } from './backend/store';
 
 declare const spindle: SpindleBackendAPI;
@@ -59,6 +65,14 @@ subscribeEvent('GENERATION_ENDED', async (payload: any) => {
   });
 });
 
+// Live two-way sync whenever user switches or edits their preset in Lumiverse
+subscribeEvent('PRESET_CHANGED', async (payload: any) => {
+  const state = await store.getChatState(activeChatId);
+  await syncFromActivePreset(spindle, state, store.getConfig(), payload?.presetId);
+  await store.saveChatState(state);
+  spindle.sendToFrontend({ type: 'state_updated', chatId: activeChatId, state });
+});
+
 spindle.onFrontendMessage(async (payload: any, userId?: string) => {
   if (!payload || typeof payload !== 'object') return;
   const chatId: string = payload.chatId || activeChatId;
@@ -67,6 +81,8 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
   switch (payload.type) {
     case 'get_state': {
       const state = await store.getChatState(chatId);
+      await syncFromActivePreset(spindle, state, store.getConfig());
+      await store.saveChatState(state);
       spindle.sendToFrontend(
         {
           type: 'init_state',
@@ -81,10 +97,49 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
       break;
     }
 
+    case 'sync_preset': {
+      const state = await store.getChatState(chatId);
+      await syncFromActivePreset(spindle, state, store.getConfig());
+      await store.saveChatState(state);
+      spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      spindle.toast?.('Synced with active Weft preset', 'success', userId);
+      break;
+    }
+
+    case 'optimize_preset': {
+      const state = await store.getChatState(chatId);
+      const res = await optimizePresetForCompanion(spindle, state, store.getConfig());
+      await store.saveChatState(state);
+      spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      if (res.ok) {
+        spindle.toast?.(
+          res.applied.length ? `Merged preset (${res.applied.join(', ')})` : 'Preset already conflict-free!',
+          'success',
+          userId
+        );
+      } else {
+        spindle.toast?.(`Preset sync error: ${res.error}`, 'error', userId);
+      }
+      break;
+    }
+
+    case 'restore_preset': {
+      const state = await store.getChatState(chatId);
+      const res = await restorePresetBackup(spindle, state, store.getConfig());
+      await store.saveChatState(state);
+      spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
+      spindle.toast?.(res.ok ? 'Restored original Weft preset settings' : `Restore failed: ${res.error}`, res.ok ? 'success' : 'error', userId);
+      break;
+    }
+
     case 'update_config': {
       const next = payload.config as ExtensionConfig;
       await store.saveConfig(next);
+      const state = await store.getChatState(chatId);
+      await syncFromActivePreset(spindle, state, next);
+      await store.saveChatState(state);
       spindle.sendToFrontend({ type: 'config_updated', config: next }, userId);
+      spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
       break;
     }
 
@@ -92,15 +147,20 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
       const next = payload.modules as DynamicModulesMap;
       await store.saveModules(next);
       spindle.sendToFrontend({ type: 'modules_updated', modules: store.getModules() }, userId);
+      spindle.toast?.('Saved dynamic modules', 'success', userId);
       break;
     }
 
     case 'set_weft_vars': {
       const state = await store.getChatState(chatId);
-      state.weftVars = { ...state.weftVars, ...(payload.vars as Partial<WeftVars>) };
+      const patch = (payload.vars ?? {}) as Partial<WeftVars>;
+      state.weftVars = { ...state.weftVars, ...patch };
+      // Two-way sync directly to the active Lumiverse preset's promptVariables
+      await pushVarsToActivePreset(spindle, state, patch as Record<string, unknown>);
+      await syncFromActivePreset(spindle, state, store.getConfig());
       await store.saveChatState(state);
       if (spindle.variables?.setLocal) {
-        for (const [k, v] of Object.entries(payload.vars ?? {})) {
+        for (const [k, v] of Object.entries(patch)) {
           try {
             await spindle.variables.setLocal(chatId, k, v);
           } catch {
@@ -118,12 +178,15 @@ spindle.onFrontendMessage(async (payload: any, userId?: string) => {
       cfg.defaultWeftVars = { ...state.weftVars };
       await store.saveConfig(cfg);
       spindle.sendToFrontend({ type: 'config_updated', config: cfg }, userId);
+      spindle.toast?.('Saved current Weft vars as default', 'success', userId);
       break;
     }
 
     case 'reset_chat_vars': {
       const state = await store.getChatState(chatId);
       state.weftVars = { ...store.getConfig().defaultWeftVars };
+      await pushVarsToActivePreset(spindle, state, state.weftVars as unknown as Record<string, unknown>);
+      await syncFromActivePreset(spindle, state, store.getConfig());
       await store.saveChatState(state);
       spindle.sendToFrontend({ type: 'state_updated', chatId, state }, userId);
       break;

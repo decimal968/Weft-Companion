@@ -1,6 +1,3 @@
-// Ambient minimal declarations so the extension builds cleanly even if
-// `lumiverse-spindle-types` is not installed in a local checkout.
-
 export interface LlmMessageDTO {
   role: 'system' | 'user' | 'assistant';
   content: string | Array<{ type: string; text?: string; [key: string]: unknown }>;
@@ -29,6 +26,28 @@ export interface InterceptorContext {
   presetId?: string | null;
   presetMetadata?: unknown;
   signal?: AbortSignal;
+}
+
+export interface UserPresetDTO {
+  id: string;
+  name: string;
+  provider?: string;
+  cache_revision?: string | number;
+  metadata?: {
+    promptVariables?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
+  prompts?: Record<string, unknown>;
+  prompt_order?: unknown[];
+}
+
+export interface ActivePresetDTO {
+  preset?: UserPresetDTO;
+  id?: string;
+  presetId?: string;
+  name?: string;
+  source?: string;
+  block_states?: Record<string, boolean>;
 }
 
 export type DecisionQuestion =
@@ -84,6 +103,15 @@ export interface SpindleBackendAPI {
     setLocal?: (chatId: string, key: string, value: unknown) => Promise<void>;
     getGlobal?: (key: string) => Promise<unknown>;
     setGlobal?: (key: string, value: unknown) => Promise<void>;
+  };
+  presets?: {
+    getActive?: (chatId?: string) => Promise<ActivePresetDTO | UserPresetDTO | null>;
+    get?: (presetId: string) => Promise<UserPresetDTO | null>;
+    list?: (opts?: Record<string, unknown>) => Promise<{ data?: UserPresetDTO[] } | UserPresetDTO[]>;
+    update?: (
+      presetId: string,
+      input: { expected_cache_revision?: string | number; metadata?: Record<string, unknown>; [key: string]: unknown }
+    ) => Promise<UserPresetDTO>;
   };
   decisions?: {
     evaluate: (req: {

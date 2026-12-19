@@ -181,6 +181,24 @@ export interface DecisionLogEntry {
   timestamp: string;
 }
 
+
+export interface PresetConflict {
+  key: string;
+  presetValue: string;
+  recommendedValue: string;
+  reason: string;
+}
+
+export interface PresetSyncInfo {
+  connected: boolean;
+  presetId: string | null;
+  presetName: string;
+  isWeftPreset: boolean;
+  hasBackup: boolean;
+  presetVars: Record<string, unknown>;
+  conflicts: PresetConflict[];
+}
+
 export interface ChatState {
   chatId: string;
   turnCount: number;
@@ -203,4 +221,5 @@ export interface ChatState {
   decisionLog: DecisionLogEntry[];
   weftVars: WeftVars;
   lastTelemetry: TurnTelemetry | null;
+  presetSync?: PresetSyncInfo;
 }
