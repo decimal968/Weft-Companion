@@ -21,6 +21,7 @@ export function setup(ctx: SpindleFrontendContext): () => void {
   const mountRoot = tab?.root ?? tab?.element ?? null;
   if (mountRoot) {
     controller = new WeftDrawerController(ctx, mountRoot);
+    cleanupFns.push(() => controller?.destroy());
     if (tab?.destroy) cleanupFns.push(() => tab.destroy?.());
   }
 

@@ -149,6 +149,7 @@ export interface SpindleFrontendContext {
     };
   };
   dom?: {
+    addStyle?: (css: string) => () => void;
     injectCss?: (css: string, id?: string) => void;
     injectHtml?: (target: string | HTMLElement, html: string) => HTMLElement | null;
     query?: (selector: string) => HTMLElement | null;

@@ -5,6 +5,19 @@ import { buildWeftStyles } from './styles';
 
 type TabKey = 'cast' | 'threads' | 'codex' | 'deck';
 
+const FEATURE_LABELS: Record<keyof ExtensionConfig['features'], string> = {
+  preTurnDirector: 'Pre-Turn Decision Director',
+  dynamicModuleRouter: 'Cache-Safe Module Router',
+  slowBurnGatekeeper: 'Slow-Burn & Intimacy Gate',
+  surpriseRoller: 'Intimate Surprise Roller',
+  diceArbiter: 'Smart 1d20 Dice Arbiter',
+  postTurnStateEngine: 'Post-Turn Meter Engine',
+  semanticAuditor: 'Semantic Guardrail Auditor',
+  clockValidator: '24h Clock Rollover Fixer',
+  xmlAutoHealer: 'XML Tag Auto-Healer',
+  slopTelemetry: 'Length & Anti-Slop Linter'
+};
+
 function esc(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -19,6 +32,8 @@ export class WeftDrawerController {
   private state: ChatState | null = null;
   private config: ExtensionConfig | null = null;
   private decisionsSupported = false;
+  private removeStyleFn: (() => void) | null = null;
+  private currentTheme = '';
 
   constructor(
     private readonly ctx: SpindleFrontendContext,
@@ -27,13 +42,44 @@ export class WeftDrawerController {
     this.root.addEventListener('click', (ev) => this.handleClick(ev));
     this.root.addEventListener('change', (ev) => this.handleChange(ev));
     this.root.addEventListener('input', (ev) => this.handleInput(ev));
+    this.applyTheme('crimson');
+  }
+
+  private applyTheme(themeName: string): void {
+    if (this.currentTheme === themeName && this.removeStyleFn) return;
+    this.currentTheme = themeName;
+    try {
+      this.removeStyleFn?.();
+    } catch {
+      // ignore
+    }
+    const css = buildWeftStyles(themeName);
+    if (typeof this.ctx.dom?.addStyle === 'function') {
+      this.removeStyleFn = this.ctx.dom.addStyle(css) ?? null;
+    } else {
+      // Fallback inline style tag if host DOM helper differs
+      const styleEl = document.createElement('style');
+      styleEl.setAttribute('data-weft-companion-style', '1');
+      styleEl.textContent = css;
+      document.head.appendChild(styleEl);
+      this.removeStyleFn = () => styleEl.remove();
+    }
+  }
+
+  destroy(): void {
+    try {
+      this.removeStyleFn?.();
+    } catch {
+      // ignore
+    }
+    this.removeStyleFn = null;
   }
 
   update(state: ChatState, config?: ExtensionConfig, decisionsSupported?: boolean): void {
     this.state = state;
     if (config) this.config = config;
     if (typeof decisionsSupported === 'boolean') this.decisionsSupported = decisionsSupported;
-    this.ctx.dom?.injectCss?.(buildWeftStyles(state.weftVars.card_theme), 'weft_companion_styles');
+    this.applyTheme(state.weftVars.card_theme || 'crimson');
     this.render();
   }
 
@@ -67,7 +113,7 @@ export class WeftDrawerController {
     if (action === 'insert-skip') {
       const spanEl = this.root.querySelector<HTMLInputElement>('#wc-skip-span');
       const actEl = this.root.querySelector<HTMLInputElement>('#wc-skip-activity');
-      const span = (spanEl?.value || target.dataset.preset || 'Next morning').trim();
+      const span = (target.dataset.preset || spanEl?.value || 'Next morning').trim();
       const act = (actEl?.value || '').trim();
       this.insertIntoComposer(act ? `[Skip: ${span} | ${act}]` : `[Skip: ${span}]`);
       return;
@@ -90,11 +136,17 @@ export class WeftDrawerController {
     }
 
     if (action === 'add-npc') {
-      const name = this.root.querySelector<HTMLInputElement>('#wc-npc-name')?.value.trim();
-      const role = this.root.querySelector<HTMLInputElement>('#wc-npc-role')?.value.trim() || 'Cast';
-      const address = this.root.querySelector<HTMLInputElement>('#wc-npc-address')?.value.trim() || name || '';
+      const nameEl = this.root.querySelector<HTMLInputElement>('#wc-npc-name');
+      const roleEl = this.root.querySelector<HTMLInputElement>('#wc-npc-role');
+      const addrEl = this.root.querySelector<HTMLInputElement>('#wc-npc-address');
+      const name = nameEl?.value.trim();
+      const role = roleEl?.value.trim() || 'Cast';
+      const address = addrEl?.value.trim() || name || '';
       if (name) {
         this.ctx.sendToBackend({ type: 'upsert_npc', chatId: this.state.chatId, name, role, address });
+        if (nameEl) nameEl.value = '';
+        if (roleEl) roleEl.value = '';
+        if (addrEl) addrEl.value = '';
       }
       return;
     }
@@ -149,24 +201,32 @@ export class WeftDrawerController {
 
   render(): void {
     if (!this.state) {
-      this.root.innerHTML = `<div class="wc-root"><div class="wc-body"><div class="wc-muted">Loading Weft Companion…</div></div></div>`;
+      this.root.innerHTML = `<div class="wc-root"><div class="wc-body"><div class="wc-empty">Loading Weft Companion…</div></div></div>`;
       return;
     }
 
     const st = this.state;
-    const statusLabel = this.decisionsSupported ? 'Decisions Ready' : 'Deterministic Mode';
+    const statusLabel = this.decisionsSupported ? 'Decisions Ready' : 'Deterministic';
 
     this.root.innerHTML = `
       <div class="wc-root">
-        <div class="wc-header">
-          <span class="wc-title">Weft Companion</span>
-          <span class="wc-pill">${esc(statusLabel)}</span>
+        <div class="wc-topbar">
+          <div class="wc-status-group">
+            <span class="wc-pill">
+              <span class="wc-dot ${this.decisionsSupported ? '' : 'warn'}"></span>
+              ${esc(statusLabel)}
+            </span>
+            <span class="wc-pill wc-pill-neutral">${esc(st.arc)} · ${esc(st.phase)}</span>
+          </div>
+          <span class="wc-muted">Turn ${st.turnCount}</span>
         </div>
-        <div class="wc-tabs">
-          <button class="wc-tab ${this.activeTab === 'cast' ? 'active' : ''}" data-action="tab" data-tab="cast">Cast</button>
-          <button class="wc-tab ${this.activeTab === 'threads' ? 'active' : ''}" data-action="tab" data-tab="threads">Threads</button>
-          <button class="wc-tab ${this.activeTab === 'codex' ? 'active' : ''}" data-action="tab" data-tab="codex">Codex</button>
-          <button class="wc-tab ${this.activeTab === 'deck' ? 'active' : ''}" data-action="tab" data-tab="deck">Control</button>
+        <div class="wc-tabs-wrap">
+          <div class="wc-tabs">
+            <button class="wc-tab ${this.activeTab === 'cast' ? 'active' : ''}" data-action="tab" data-tab="cast">Cast</button>
+            <button class="wc-tab ${this.activeTab === 'threads' ? 'active' : ''}" data-action="tab" data-tab="threads">Threads</button>
+            <button class="wc-tab ${this.activeTab === 'codex' ? 'active' : ''}" data-action="tab" data-tab="codex">Codex</button>
+            <button class="wc-tab ${this.activeTab === 'deck' ? 'active' : ''}" data-action="tab" data-tab="deck">Control</button>
+          </div>
         </div>
         <div class="wc-body">
           ${this.renderTelemetryStrip()}
@@ -196,10 +256,10 @@ export class WeftDrawerController {
       .join('');
 
     return `
-      <div class="wc-card">
+      <div class="wc-card wc-card-accent">
         <div class="wc-row">
-          <span class="wc-muted">Turn ${t.turn}: ${t.words}/${t.wordCap}w · ${t.paragraphs}/${t.paragraphCap}p</span>
-          <span class="wc-muted">Slop hits: ${t.slopHits.length}</span>
+          <span class="wc-muted">Last Turn · <strong>${t.words}</strong>/${t.wordCap}w · <strong>${t.paragraphs}</strong>/${t.paragraphCap}p</span>
+          <span class="wc-pill wc-pill-neutral">Slop: ${t.slopHits.length}</span>
         </div>
         ${flagsHtml}
       </div>
@@ -210,23 +270,24 @@ export class WeftDrawerController {
     const npcs = Object.values(st.npcs);
     const cards =
       npcs.length === 0
-        ? `<div class="wc-card wc-muted">No cast tracked yet. NPCs populate automatically from &lt;Relations&gt; or add one below.</div>`
+        ? `<div class="wc-empty">No cast tracked yet.<br/>NPCs populate automatically from &lt;Relations&gt; or add one below.</div>`
         : npcs
             .map(
               (n) => `
-          <div class="wc-card">
+          <div class="wc-card wc-card-accent">
             <div class="wc-row">
-              <div style="display:flex;align-items:center;gap:6px;">
-                <span class="wc-swatch" style="background:${esc(n.color)}"></span>
-                <strong>${esc(n.name)}</strong>
-                <span class="wc-muted">(${esc(n.role)})</span>
+              <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+                <span class="wc-avatar" style="background:${esc(n.color)}">${esc(n.name.slice(0, 1).toUpperCase())}</span>
+                <div style="min-width:0;">
+                  <div style="font-weight:700;font-size:13.5px;">${esc(n.name)}</div>
+                  <div class="wc-muted">${esc(n.role)} · Address: <strong>${esc(n.address)}</strong></div>
+                </div>
               </div>
-              <input type="color" value="${esc(n.color)}" data-npc-color="1" data-npc-name="${esc(n.name)}" title="Lock dialogue color" />
+              <input class="wc-color-input" type="color" value="${esc(n.color)}" data-npc-color="1" data-npc-name="${esc(n.name)}" title="Lock dialogue color" />
             </div>
-            <div class="wc-muted">Address: <strong>${esc(n.address)}</strong></div>
-            <div class="wc-bar-wrap"><span>Bond</span><div class="wc-bar"><span style="width:${n.bond}%"></span></div><span>${n.bond}</span></div>
-            <div class="wc-bar-wrap"><span>Spark</span><div class="wc-bar"><span style="width:${n.spark}%"></span></div><span>${n.spark}</span></div>
-            <div class="wc-bar-wrap"><span>Heat</span><div class="wc-bar"><span style="width:${n.heat}%"></span></div><span>${n.heat}</span></div>
+            <div class="wc-bar-wrap"><span>Bond</span><div class="wc-bar wc-bar-bond"><span style="width:${n.bond}%"></span></div><span>${n.bond}</span></div>
+            <div class="wc-bar-wrap"><span>Spark</span><div class="wc-bar wc-bar-spark"><span style="width:${n.spark}%"></span></div><span>${n.spark}</span></div>
+            <div class="wc-bar-wrap"><span>Heat</span><div class="wc-bar wc-bar-heat"><span style="width:${n.heat}%"></span></div><span>${n.heat}</span></div>
           </div>`
             )
             .join('');
@@ -234,13 +295,22 @@ export class WeftDrawerController {
     return `
       ${cards}
       <div class="wc-card">
-        <strong>Add / Update Cast Member</strong>
-        <input id="wc-npc-name" class="wc-input" placeholder="Name" />
-        <div class="wc-grid-2">
-          <input id="wc-npc-role" class="wc-input" placeholder="Role (e.g. Rival)" />
-          <input id="wc-npc-address" class="wc-input" placeholder="Form of address" />
+        <div class="wc-section-title">Add / Update Cast</div>
+        <div class="wc-field">
+          <label for="wc-npc-name">Character Name</label>
+          <input id="wc-npc-name" class="wc-input" placeholder="e.g. Aarav" />
         </div>
-        <button class="wc-btn" data-action="add-npc">Save Cast</button>
+        <div class="wc-grid-2">
+          <div class="wc-field">
+            <label for="wc-npc-role">Role</label>
+            <input id="wc-npc-role" class="wc-input" placeholder="e.g. Rival" />
+          </div>
+          <div class="wc-field">
+            <label for="wc-npc-address">Form of Address</label>
+            <input id="wc-npc-address" class="wc-input" placeholder="e.g. yaar / sir" />
+          </div>
+        </div>
+        <button class="wc-btn" data-action="add-npc">Save Cast Member</button>
       </div>
     `;
   }
@@ -248,37 +318,45 @@ export class WeftDrawerController {
   private renderThreads(st: ChatState): string {
     const timersHtml =
       st.timers.length === 0
-        ? `<div class="wc-muted">No active timers, seeds, or threads yet.</div>`
+        ? `<div class="wc-empty">No active timers, seeds, or threads yet.</div>`
         : st.timers
             .map(
               (t) => `
-          <div class="wc-row">
-            <span style="${t.resolved ? 'text-decoration:line-through;opacity:0.55;' : ''}">[${esc(t.kind)}] ${esc(t.label)}</span>
+          <div class="wc-timer-item">
+            <span style="${t.resolved ? 'text-decoration:line-through;opacity:0.5;' : ''}">
+              <span class="wc-pill wc-pill-neutral" style="margin-right:6px;">${esc(t.kind)}</span>${esc(t.label)}
+            </span>
             <button class="wc-btn-ghost" data-action="toggle-timer" data-id="${esc(t.id)}">${t.resolved ? 'Reopen' : 'Done'}</button>
           </div>`
             )
             .join('');
 
     return `
-      <div class="wc-card">
-        <div class="wc-row"><strong>Scene Clock</strong><span class="wc-pill">${esc(st.arc)} · ${esc(st.phase)}</span></div>
-        <div>${esc(st.clock?.raw || 'No <scene> clock parsed yet')}</div>
-        <div class="wc-muted">${esc([st.place, st.weather].filter(Boolean).join(' · ') || 'Location/weather pending')}</div>
+      <div class="wc-card wc-card-accent">
+        <div class="wc-section-title">Scene Clock</div>
+        <div class="wc-clock-big">${esc(st.clock?.raw || 'Waiting for <scene> clock…')}</div>
+        <div class="wc-muted">${esc([st.place, st.weather].filter(Boolean).join(' · ') || 'Location & weather will sync automatically')}</div>
       </div>
       <div class="wc-card">
-        <strong>One-Click Timeskip Builder</strong>
+        <div class="wc-section-title">One-Click Timeskip</div>
         <div class="wc-grid-2">
-          <input id="wc-skip-span" class="wc-input" placeholder="e.g. 2 hours / Next morning" />
-          <input id="wc-skip-activity" class="wc-input" placeholder="Activity (optional)" />
+          <div class="wc-field">
+            <label for="wc-skip-span">Time Span</label>
+            <input id="wc-skip-span" class="wc-input" placeholder="e.g. 2 hours" />
+          </div>
+          <div class="wc-field">
+            <label for="wc-skip-activity">Activity (Optional)</label>
+            <input id="wc-skip-activity" class="wc-input" placeholder="e.g. walking home" />
+          </div>
         </div>
-        <div class="wc-row">
+        <div class="wc-btn-row">
           <button class="wc-btn-ghost" data-action="insert-skip" data-preset="30 mins">+30m</button>
           <button class="wc-btn-ghost" data-action="insert-skip" data-preset="Next morning">Morning</button>
           <button class="wc-btn" data-action="insert-skip">Insert [Skip:]</button>
         </div>
       </div>
       <div class="wc-card">
-        <strong>Threads, Seeds &amp; Timers</strong>
+        <div class="wc-section-title">Threads, Seeds &amp; Timers</div>
         ${timersHtml}
         <div class="wc-grid-2">
           <select id="wc-new-timer-kind" class="wc-select">
@@ -288,7 +366,7 @@ export class WeftDrawerController {
           </select>
           <input id="wc-new-timer" class="wc-input" placeholder="New thread or timer" />
         </div>
-        <button class="wc-btn" data-action="add-timer">Add</button>
+        <button class="wc-btn" data-action="add-timer">Add Thread / Timer</button>
       </div>
     `;
   }
@@ -302,16 +380,16 @@ export class WeftDrawerController {
     return `
       <input id="wc-codex-search" class="wc-input" value="${esc(this.codexQuery)}" placeholder="Search items, clues, lore, or props…" />
       <div class="wc-card">
-        <strong>Inventory &amp; Clues (${items.length})</strong>
-        ${items.length === 0 ? '<div class="wc-muted">No &lt;item&gt; entries captured yet.</div>' : items.map((i) => `<div><span class="wc-pill">${esc(i.kind)}</span> ${esc(i.text)}</div>`).join('')}
+        <div class="wc-section-title">Inventory &amp; Clues (${items.length})</div>
+        ${items.length === 0 ? '<div class="wc-empty">No &lt;item&gt; entries captured yet.</div>' : items.map((i) => `<div class="wc-timer-item"><span><span class="wc-pill" style="margin-right:6px;">${esc(i.kind)}</span>${esc(i.text)}</span></div>`).join('')}
       </div>
       <div class="wc-card">
-        <strong>Lore Glossary (${lore.length})</strong>
-        ${lore.length === 0 ? '<div class="wc-muted">No &lt;lore&gt; terms captured yet.</div>' : lore.map((l) => `<div><strong>${esc(l.term)}</strong>: <span class="wc-muted">${esc(l.definition)}</span></div>`).join('')}
+        <div class="wc-section-title">Lore Glossary (${lore.length})</div>
+        ${lore.length === 0 ? '<div class="wc-empty">No &lt;lore&gt; terms captured yet.</div>' : lore.map((l) => `<div class="wc-timer-item"><div><strong>${esc(l.term)}</strong><div class="wc-muted">${esc(l.definition)}</div></div></div>`).join('')}
       </div>
       <div class="wc-card">
-        <strong>Collected Props &amp; Documents (${props.length})</strong>
-        ${props.length === 0 ? '<div class="wc-muted">No [DOCUMENT]/[LETTER] blocks captured yet.</div>' : props.map((p) => `<div><span class="wc-pill">${esc(p.tag)}</span> <strong>${esc(p.title)}</strong></div>`).join('')}
+        <div class="wc-section-title">Collected Props &amp; Docs (${props.length})</div>
+        ${props.length === 0 ? '<div class="wc-empty">No [DOCUMENT]/[LETTER] blocks captured yet.</div>' : props.map((p) => `<div class="wc-timer-item"><span><span class="wc-pill wc-pill-neutral" style="margin-right:6px;">${esc(p.tag)}</span><strong>${esc(p.title)}</strong></span></div>`).join('')}
       </div>
     `;
   }
@@ -323,21 +401,21 @@ export class WeftDrawerController {
       .join('');
 
     const selectRow = (label: string, key: keyof WeftVars, options: string[]) => `
-      <label>
-        <div class="wc-muted">${label}</div>
+      <div class="wc-field">
+        <label>${label}</label>
         <select class="wc-select" data-weft-var="${key}">
           ${options.map((o) => `<option value="${o}" ${String(v[key]) === o ? 'selected' : ''}>${o}</option>`).join('')}
         </select>
-      </label>
+      </div>
     `;
 
     const featuresHtml = this.config
-      ? Object.entries(this.config.features)
+      ? (Object.keys(this.config.features) as Array<keyof ExtensionConfig['features']>)
           .map(
-            ([k, enabled]) => `
-        <label class="wc-row">
-          <span>${esc(k)}</span>
-          <input type="checkbox" data-feature-toggle="${esc(k)}" ${enabled ? 'checked' : ''} />
+            (k) => `
+        <label class="wc-toggle-row">
+          <span>${esc(FEATURE_LABELS[k] ?? k)}</span>
+          <input class="wc-switch" type="checkbox" data-feature-toggle="${esc(k)}" ${this.config!.features[k] ? 'checked' : ''} />
         </label>`
           )
           .join('')
@@ -345,7 +423,7 @@ export class WeftDrawerController {
 
     return `
       <div class="wc-card">
-        <strong>Weft Control Deck (Per-Chat)</strong>
+        <div class="wc-section-title">Weft Control Deck (Per-Chat)</div>
         <div class="wc-grid-2">
           ${selectRow('Pace', 'pace', ['slow', 'steady', 'brisk'])}
           ${selectRow('Reply Length', 'reply_length', ['brief', 'short', 'medium', 'long'])}
@@ -354,15 +432,15 @@ export class WeftDrawerController {
           ${selectRow('Sex Pace', 'sex_pace', ['quick', 'normal', 'linger', 'drawn'])}
           ${selectRow('Dice Mode', 'dice_mode', ['off', 'choices', 'player', 'everyone'])}
           ${selectRow('Bubble Style', 'bubble_style', ['off', 'card', 'rail', 'novel', 'letter'])}
-          <label>
-            <div class="wc-muted">Card Theme</div>
+          <div class="wc-field">
+            <label>Card Theme</label>
             <select class="wc-select" data-weft-var="card_theme">${themes}</select>
-          </label>
+          </div>
         </div>
       </div>
       <div class="wc-card">
-        <strong>Decision &amp; Guardrail Modules</strong>
-        ${featuresHtml}
+        <div class="wc-section-title">Decision &amp; Guardrail Modules</div>
+        <div>${featuresHtml}</div>
       </div>
     `;
   }
