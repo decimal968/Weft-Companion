@@ -7,7 +7,7 @@ export function setup(ctx: SpindleFrontendContext): () => void {
   ctx.deferReady?.();
   cleanupFns = [];
 
-  // No chat yet (composer not mounted) means no request; the composer listener below asks once a chat is known.
+  // May be null if the host doesn't expose a chat id yet; we still ask the backend so the drawer always draws.
   let activeChatId: string | null = ctx.composer?.getState?.().chatId ?? null;
   let controller: WeftDrawerController | null = null;
 
@@ -30,7 +30,7 @@ export function setup(ctx: SpindleFrontendContext): () => void {
     if (!payload || typeof payload !== 'object') return;
     if (payload.type === 'init_state' && payload.state) {
       // A slow reply for a chat we've since left must not overwrite the current one.
-      if (payload.chatId && activeChatId && payload.chatId !== activeChatId) return;
+      if (payload.chatId && activeChatId && payload.chatId !== 'default' && payload.chatId !== activeChatId) return;
       controller?.update(payload.state, payload.config, Boolean(payload.decisionsSupported), payload.modules);
     } else if (payload.type === 'state_updated' && payload.state) {
       if (!activeChatId && payload.chatId) {
@@ -60,7 +60,21 @@ export function setup(ctx: SpindleFrontendContext): () => void {
   }
 
   ctx.ready?.();
-  if (activeChatId) ctx.sendToBackend({ type: 'get_state', chatId: activeChatId });
+  ctx.sendToBackend({ type: 'get_state', chatId: activeChatId ?? undefined });
+
+  // Chat id often becomes known a moment after setup (or only once the composer mounts): keep looking briefly.
+  if (!activeChatId && ctx.composer?.getState) {
+    let tries = 0;
+    const timer = setInterval(() => {
+      const id = ctx.composer?.getState?.().chatId ?? null;
+      if (id) {
+        activeChatId = id;
+        ctx.sendToBackend({ type: 'get_state', chatId: id });
+      }
+      if (id || ++tries >= 40) clearInterval(timer);
+    }, 1500);
+    cleanupFns.push(() => clearInterval(timer));
+  }
 
   return () => {
     teardown(ctx);

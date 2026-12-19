@@ -103,6 +103,7 @@ export class WeftDrawerController {
     this.root.addEventListener('change', (ev) => this.handleChange(ev));
     this.root.addEventListener('input', (ev) => this.handleInput(ev));
     this.applyTheme('crimson');
+    this.render(); // show the "Connecting…" tile immediately instead of an empty panel
   }
 
   private applyTheme(themeName: string): void {

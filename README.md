@@ -1,4 +1,4 @@
-# Weft Companion (Lumiverse Spindle Extension) v3.1.0
+# Weft Companion (Lumiverse Spindle Extension) v3.1.1
 
 Decision-driven slow-burn director, cache-safe module router, deterministic guardrails and a theme-synced live codex for **Weft Slow Burn**.
 
@@ -19,6 +19,9 @@ Decision-driven slow-burn director, cache-safe module router, deterministic guar
 Optional macro: `{{weft_state}}` returns the compact cast/clock snapshot.
 
 ## Changelog
+### 3.1.1
+- Fixed a blank drawer when the host reports no chat id at startup: the drawer now always requests state, shows "Connecting…" immediately, and keeps looking for the chat id.
+
 ### 3.1.0
 **Fixed**
 - `npm test` crashed on import resolution; tests now run under Bun. `tsc` error in preset sync fixed. `package.json` / `spindle.json` versions aligned; unused, uninstallable devDependency removed.

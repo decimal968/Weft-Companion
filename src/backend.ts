@@ -94,17 +94,19 @@ subscribeEvent('PRESET_CHANGED', async (payload: any) => {
 spindle.onFrontendMessage(async (payload: any, userId?: string) => {
   if (!payload || typeof payload !== 'object') return;
   await store.ready;
-  const chatId: string = payload.chatId || activeChatId;
+  // get_state may arrive before any chat id is known: answer with a throwaway in-memory state so the drawer can draw.
+  const placeholder = payload.type === 'get_state' && !payload.chatId && !activeChatId;
+  const chatId: string = payload.chatId || activeChatId || (placeholder ? 'default' : '');
   // Config/module edits don't need a chat; everything else does.
   const chatless = payload.type === 'update_config' || payload.type === 'save_modules';
   if (!chatId && !chatless) return;
-  if (chatId) activeChatId = chatId;
+  if (chatId && !placeholder) activeChatId = chatId;
 
   switch (payload.type) {
     case 'get_state': {
       const state = await store.getChatState(chatId);
       await syncFromActivePreset(spindle, state, store.getConfig());
-      await store.saveChatState(state);
+      if (!placeholder) await store.saveChatState(state);
       spindle.sendToFrontend(
         {
           type: 'init_state',

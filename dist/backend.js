@@ -1700,17 +1700,19 @@ spindle.onFrontendMessage(async (payload, userId) => {
   if (!payload || typeof payload !== "object")
     return;
   await store.ready;
-  const chatId = payload.chatId || activeChatId;
+  const placeholder = payload.type === "get_state" && !payload.chatId && !activeChatId;
+  const chatId = payload.chatId || activeChatId || (placeholder ? "default" : "");
   const chatless = payload.type === "update_config" || payload.type === "save_modules";
   if (!chatId && !chatless)
     return;
-  if (chatId)
+  if (chatId && !placeholder)
     activeChatId = chatId;
   switch (payload.type) {
     case "get_state": {
       const state = await store.getChatState(chatId);
       await syncFromActivePreset(spindle, state, store.getConfig());
-      await store.saveChatState(state);
+      if (!placeholder)
+        await store.saveChatState(state);
       spindle.sendToFrontend({
         type: "init_state",
         chatId,

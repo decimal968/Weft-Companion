@@ -746,6 +746,7 @@ class WeftDrawerController {
     this.root.addEventListener("change", (ev) => this.handleChange(ev));
     this.root.addEventListener("input", (ev) => this.handleInput(ev));
     this.applyTheme("crimson");
+    this.render();
   }
   applyTheme(themeName) {
     if (this.currentTheme === themeName && this.removeStyleFn)
@@ -1581,7 +1582,7 @@ function setup(ctx) {
     if (!payload || typeof payload !== "object")
       return;
     if (payload.type === "init_state" && payload.state) {
-      if (payload.chatId && activeChatId && payload.chatId !== activeChatId)
+      if (payload.chatId && activeChatId && payload.chatId !== "default" && payload.chatId !== activeChatId)
         return;
       controller?.update(payload.state, payload.config, Boolean(payload.decisionsSupported), payload.modules);
     } else if (payload.type === "state_updated" && payload.state) {
@@ -1609,8 +1610,20 @@ function setup(ctx) {
     cleanupFns.push(unsubComposer);
   }
   ctx.ready?.();
-  if (activeChatId)
-    ctx.sendToBackend({ type: "get_state", chatId: activeChatId });
+  ctx.sendToBackend({ type: "get_state", chatId: activeChatId ?? undefined });
+  if (!activeChatId && ctx.composer?.getState) {
+    let tries = 0;
+    const timer = setInterval(() => {
+      const id = ctx.composer?.getState?.().chatId ?? null;
+      if (id) {
+        activeChatId = id;
+        ctx.sendToBackend({ type: "get_state", chatId: id });
+      }
+      if (id || ++tries >= 40)
+        clearInterval(timer);
+    }, 1500);
+    cleanupFns.push(() => clearInterval(timer));
+  }
   return () => {
     teardown(ctx);
   };
