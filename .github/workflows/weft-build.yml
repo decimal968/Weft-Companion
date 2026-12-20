@@ -1,0 +1,45 @@
+name: Weft Companion - Build and Test
+
+on:
+  push:
+    branches: [main, v4-development]
+  pull_request:
+    branches: [main, v4-development]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build bundles
+        run: npm run build
+
+      - name: Run regression tests
+        run: npm test
+
+      - name: Package installable ZIP
+        run: |
+          mkdir -p release/weft-companion
+          cp spindle.json README.md package.json tsconfig.json release/weft-companion/
+          cp -r dist defaults src release/weft-companion/
+          cd release && zip -r ../Weft-Companion-v4.0.0.zip weft-companion
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Weft-Companion-v4.0.0
+          path: Weft-Companion-v4.0.0.zip

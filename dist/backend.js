@@ -1,1933 +1,2546 @@
-// @bun
 // src/shared/constants.ts
-var FALL_SPEED_MAX_DELTA = {
-  realistic: 2,
-  slow: 3,
-  moderate: 6,
-  fast: 10
+var SCHEMA_VERSION = 4;
+var RPC_METHODS = {
+  GET_STATE: "weft.getState",
+  GET_CONFIG: "weft.getConfig",
+  SAVE_CONFIG: "weft.saveConfig",
+  GET_MODULES: "weft.getModules",
+  SAVE_MODULES: "weft.saveModules",
+  REBUILD_CHAT: "weft.rebuildChat",
+  QUEUE_ROLL: "weft.queueRoll",
+  QUEUE_TIMESKIP: "weft.queueTimeskip",
+  CLEAR_PENDING: "weft.clearPending",
+  GET_PRESET_SNAPSHOT: "weft.getPresetSnapshot",
+  SET_PRESET_VARIABLE: "weft.setPresetVariable",
+  LIST_DECISION_CONNECTIONS: "weft.listDecisionConnections",
+  LIST_DECISION_MODELS: "weft.listDecisionModels",
+  TEST_DECISION_MODEL: "weft.testDecisionModel"
 };
-var SEX_PACE_MIN_TURNS = {
-  quick: 1,
-  normal: 4,
-  linger: 6,
-  drawn: 10
-};
-var DICE_MODIFIERS = {
-  careful: 2,
-  investigate: 1,
-  social: 0,
-  action: -1,
-  direct: -2,
-  wild: -3
-};
-var DICE_DC = 12;
-var STATE_CAPS = { items: 200, lore: 200, props: 60, timers: 60, timeskips: 20, decisionLog: 16 };
-var REPLY_LENGTH_WORD_CAPS = {
-  brief: 150,
-  short: 250,
-  medium: 420,
-  long: 650
-};
-var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var MONTH_DAYS = {
-  Jan: 31,
-  Feb: 28,
-  Mar: 31,
-  Apr: 30,
-  May: 31,
-  Jun: 30,
-  Jul: 31,
-  Aug: 31,
-  Sep: 30,
-  Oct: 31,
-  Nov: 30,
-  Dec: 31
-};
-var NPC_COLOR_POOL = [
-  "#e06c75",
-  "#61afef",
-  "#e5c07b",
-  "#98c379",
-  "#c678dd",
-  "#56b6c2",
-  "#d19a66",
-  "#f08a9d",
-  "#7ec8e3",
-  "#b8a9f5"
-];
-var ANTI_SLOP_PATTERNS = [
-  { label: "contrastive-negation", strictOnly: true, regex: /\bnot\s+[a-z]+(?:\s+[a-z]+){0,3},\s*(?:but|just|only)\s+[a-z]+/i },
-  { label: "ozone-cliche", regex: /\b(?:smell|scent)\s+of\s+ozone\b/i },
-  { label: "breath-didnt-know", regex: /\bbreath\s+(?:he|she|they|you)\s+didn['\u2019]t\s+(?:know|realize)\b/i },
-  { label: "shiver-spine", regex: /\bsends?\s+a\s+shiver\s+down\b/i },
-  { label: "testament-to", regex: /\ba\s+testament\s+to\b/i },
-  { label: "unspoken-understanding", regex: /\bunspoken\s+(?:understanding|agreement|promise)\b/i },
-  { label: "electricity-air", regex: /\belectricity\s+(?:crackl|hum|arc)/i },
-  { label: "ministry-of-cliche", regex: /\b(?:moth\s+to\s+a\s+flame|cat\s+that\s+got\s+the\s+cream|predatory\s+grin)\b/i }
-];
-var DEFAULT_WEFT_VARS = {
-  content_mode: "explicit",
-  card_theme: "crimson",
-  bubble_style: "card",
-  pace: "slow",
-  reply_length: "short",
-  paragraph_cap: 3,
-  fall_speed: "slow",
-  intimacy_gate: "earned",
-  sex_pace: "linger",
-  surprise_chance: 0.35,
-  dice_mode: "off",
-  interrupt_rate: "normal",
-  backbone: "strong",
-  address_culture: "auto",
-  language: "english",
-  system_mode: "off",
-  anti_slop: "strict"
+var RPC_EVENTS = {
+  STATE_UPDATED: "weft.stateUpdated",
+  CONFIG_UPDATED: "weft.configUpdated",
+  PRESET_UPDATED: "weft.presetUpdated"
 };
 var DEFAULT_CONFIG = {
-  enabled: true,
-  decisionConnectionId: "",
-  decisionModel: "",
-  defaultsSaved: false,
-  features: {
-    preTurnDirector: true,
-    dynamicModuleRouter: true,
-    slowBurnGatekeeper: true,
-    surpriseRoller: true,
-    diceArbiter: true,
-    postTurnStateEngine: true,
-    semanticAuditor: true,
-    clockValidator: true,
-    xmlAutoHealer: true,
-    slopTelemetry: true
+  schemaVersion: 4,
+  ownership: {
+    sceneClock: "assisted",
+    worldState: "assisted",
+    relations: "assisted",
+    status: "assisted",
+    choices: "assisted",
+    dice: "assisted",
+    timeskip: "assisted"
   },
-  surpriseSources: {
-    anatomy: true,
-    powers: true,
-    personality: true,
-    initiative: true,
-    setting: true,
-    mishap: true
+  decisionDirector: {
+    enabled: true,
+    preTurnEnabled: true,
+    postTurnEnabled: false,
+    connectionId: "",
+    model: "",
+    timeoutMs: 12e3,
+    confidenceThreshold: 0.55,
+    maxInjectedModules: 2
   },
-  thresholds: {
-    ooc: 0.75,
-    moduleRoute: 0.65,
-    intimacyGate: 0.7,
-    diceTrigger: 0.7,
-    timerTrigger: 0.72,
-    interruptTrigger: 0.72,
-    milestone: 0.78,
-    auditFlag: 0.8
+  guardrails: {
+    healUnclosedTags: true,
+    enforceClockContinuity: true,
+    preserveLoreDefinitions: true,
+    stripRollTagsFromHistory: true,
+    cacheSafeInjection: true
   },
-  intimacyThresholds: {
-    minBond: 45,
-    minSpark: 40
-  },
-  defaultWeftVars: { ...DEFAULT_WEFT_VARS }
-};
-
-// src/backend/deterministic.ts
-var uidSeq = 0;
-function uid(prefix) {
-  return `${prefix}_${Date.now().toString(36)}${(uidSeq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-}
-function pickNpcColor(name) {
-  let hash = 0;
-  for (let i = 0;i < name.length; i++) {
-    hash = hash * 31 + name.charCodeAt(i) >>> 0;
+  ui: {
+    theme: "crimson",
+    compactCards: true,
+    showDiagnostics: false,
+    showSecretsByDefault: false
   }
-  return NPC_COLOR_POOL[hash % NPC_COLOR_POOL.length];
+};
+var DEFAULT_MODULES = [
+  {
+    id: "slow_burn_tension",
+    name: "Slow-Burn Tension",
+    category: "pacing",
+    enabled: true,
+    threshold: 0.6,
+    question: "Is there unresolved interpersonal tension, subtext, or emotional restraint in this scene?",
+    directive: "Hold the tension rather than resolving it early; favor physical subtext, pauses, and unfinished thoughts over overt declarations."
+  },
+  {
+    id: "offscreen_ripple",
+    name: "Offscreen World Ripple",
+    category: "world",
+    enabled: true,
+    threshold: 0.65,
+    question: "Has enough narrative time passed or a faction/NPC agenda escalated enough to warrant an offscreen development?",
+    directive: "Advance one offscreen thread or NPC agenda subtly through an environmental cue, message, or rumor rather than an info-dump."
+  },
+  {
+    id: "investigation_clue",
+    name: "Clue & Evidence Discipline",
+    category: "mystery",
+    enabled: true,
+    threshold: 0.6,
+    question: "Is the player actively investigating, inspecting, or questioning something that could yield concrete evidence?",
+    directive: "Reward concrete observation with specific, grounded physical details or an <item> clue; keep red herrings plausible and avoid handing out full answers."
+  },
+  {
+    id: "friction_and_cost",
+    name: "Friction & Consequence",
+    category: "realism",
+    enabled: true,
+    threshold: 0.62,
+    question: "Is the player attempting a risky, socially delicate, or resource-constrained action?",
+    directive: "Introduce natural friction, partial success, or a tangible cost; NPCs protect their own interests and remember slights."
+  },
+  {
+    id: "sensory_grounding",
+    name: "Sensory Grounding",
+    category: "craft",
+    enabled: true,
+    threshold: 0.58,
+    question: "Has the scene shifted location, time of day, or emotional register?",
+    directive: "Anchor the transition in two crisp sensory details (sound, humidity, light, or posture) without stalling momentum."
+  }
+];
+var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+function createEmptyChatState(chatId) {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    chatId,
+    turnCount: 0,
+    scene: {
+      location: "",
+      mood: "",
+      style: "slim",
+      theme: "crimson",
+      raw: "",
+      clock: {
+        weekday: "",
+        day: null,
+        month: "",
+        time24: "",
+        minutesOfDay: null,
+        rawDateLabel: "",
+        dayIndex: 0
+      },
+      updatedAtTurn: 0
+    },
+    player: {
+      name: "",
+      level: null,
+      hp: "",
+      mp: "",
+      sp: "",
+      xp: "",
+      stats: {},
+      points: null,
+      cash: "",
+      weapons: [],
+      bag: [],
+      effects: [],
+      quests: [],
+      location: "",
+      appearance: "",
+      extraFields: {}
+    },
+    cast: {},
+    world: {
+      arc: "",
+      phase: "",
+      threads: [],
+      seeds: [],
+      timers: [],
+      timeskips: []
+    },
+    codex: {
+      lore: {},
+      items: [],
+      notices: [],
+      artifacts: [],
+      comms: [],
+      diceLog: [],
+      chatter: []
+    },
+    choices: [],
+    processedMessages: {},
+    pendingRoll: null,
+    pendingTimeskip: null,
+    diagnostics: {
+      lastPreTurnAt: null,
+      lastPostTurnAt: null,
+      lastGenerationType: "",
+      decisionCapabilityAvailable: false,
+      lastDecisionLatencyMs: null,
+      lastDecisionMode: "skipped",
+      lastDecisionError: null,
+      lastInjectedModules: [],
+      lastPresetId: null,
+      lastPresetSyncError: null,
+      healedTagCount: 0,
+      clockRolloverWarnings: []
+    },
+    updatedAt: Date.now()
+  };
 }
-function mkClock(weekday, day, month, hour, minute) {
+
+// src/backend/runtime/spindleAdapters.ts
+function hasDecisionsCapability(spindle) {
+  const cap = spindle.host?.capabilities?.["decisions-v1"];
+  if (typeof cap === "number") {
+    return cap >= 1 && Boolean(spindle.decisions?.evaluate);
+  }
+  return Boolean(spindle.decisions?.evaluate);
+}
+function extractMessageText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((part) => part && typeof part.text === "string" ? part.text : "").filter(Boolean).join("\n");
+}
+function setMessageText(msg, nextText) {
+  if (typeof msg.content === "string") {
+    return { ...msg, content: nextText };
+  }
+  if (Array.isArray(msg.content)) {
+    let replaced = false;
+    const parts = msg.content.map((part) => {
+      if (!replaced && part.type === "text") {
+        replaced = true;
+        return { ...part, text: nextText };
+      }
+      return part;
+    });
+    if (!replaced) {
+      parts.push({ type: "text", text: nextText });
+    }
+    return { ...msg, content: parts };
+  }
+  return { ...msg, content: nextText };
+}
+function findLatestPlayerMessageIndex(messages) {
+  const hasHistoryFlag = messages.some((m) => m.__isChatHistory === true);
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "user") continue;
+    if (hasHistoryFlag && m.__isChatHistory !== true) continue;
+    return i;
+  }
+  return -1;
+}
+function extractNoulScore(answer) {
+  if (!answer || typeof answer !== "object") {
+    return { probability: 0, confidence: 0 };
+  }
+  const rawNoul = answer.noul;
+  const rawConf = answer.confidence;
+  const probability = typeof rawNoul === "number" && Number.isFinite(rawNoul) ? Math.max(0, Math.min(1, rawNoul)) : 0;
+  const confidence = typeof rawConf === "number" && Number.isFinite(rawConf) ? Math.max(0, Math.min(1, rawConf)) : 0;
+  return { probability, confidence };
+}
+function extractChoiceAnswer(answer) {
+  if (!answer || typeof answer !== "object") {
+    return { choice: null, confidence: 0 };
+  }
+  const rawChoice = answer.choice;
+  const rawConf = answer.confidence;
+  return {
+    choice: typeof rawChoice === "string" && rawChoice.trim() ? rawChoice.trim() : null,
+    confidence: typeof rawConf === "number" && Number.isFinite(rawConf) ? Math.max(0, Math.min(1, rawConf)) : 0
+  };
+}
+function extractScoreAnswer(answer) {
+  if (!answer || typeof answer !== "object") {
+    return { score: null, confidence: 0 };
+  }
+  const rawScore = answer.score;
+  const rawConf = answer.confidence;
+  return {
+    score: typeof rawScore === "number" && Number.isFinite(rawScore) ? rawScore : null,
+    confidence: typeof rawConf === "number" && Number.isFinite(rawConf) ? Math.max(0, Math.min(1, rawConf)) : 0
+  };
+}
+function computeContentHash(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+// src/backend/director/decisionDirector.ts
+function buildDeterministicFallback(playerText, state, modules, maxModules, latencyMs, error) {
+  const lower = playerText.toLowerCase();
+  const enabled = modules.filter((m) => m.enabled);
+  const scored = [];
+  for (const mod of enabled) {
+    let score = 0.35;
+    if (mod.id === "investigation_clue" && /\b(inspect|check|look|search|examine|read|ask|question|clue)\b/.test(lower)) {
+      score = 0.78;
+    } else if (mod.id === "friction_and_cost" && /\b(lie|bluff|threaten|force|steal|sneak|bribe|attack|confront)\b/.test(lower)) {
+      score = 0.75;
+    } else if (mod.id === "offscreen_ripple" && state.world.timers.some((t) => !t.expired && t.remaining <= 2)) {
+      score = 0.72;
+    } else if (mod.id === "slow_burn_tension" && Object.keys(state.cast).length > 0) {
+      score = 0.62;
+    }
+    if (score >= mod.threshold) {
+      scored.push({ mod, score });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return {
+    mode: "fallback",
+    latencyMs,
+    activatedModules: scored.slice(0, maxModules).map((s) => s.mod),
+    pacingCue: "",
+    tensionScore: null,
+    error
+  };
+}
+async function runPreTurnDecisionDirector(spindle, state, config, modules, playerText, parentSignal) {
+  const start = Date.now();
+  const dd = config.decisionDirector;
+  if (!dd.enabled || !dd.preTurnEnabled) {
+    return {
+      mode: "skipped",
+      latencyMs: 0,
+      activatedModules: [],
+      pacingCue: "",
+      tensionScore: null
+    };
+  }
+  const capable = hasDecisionsCapability(spindle);
+  if (!capable || !spindle.decisions?.evaluate) {
+    return buildDeterministicFallback(
+      playerText,
+      state,
+      modules,
+      dd.maxInjectedModules,
+      Date.now() - start,
+      "decisions-v1 capability unavailable"
+    );
+  }
+  const enabledModules = modules.filter((m) => m.enabled);
+  const questions = {
+    pacing_mode: {
+      type: "choice",
+      question: "What narrative pacing best fits the upcoming turn?",
+      criteria: {
+        linger: "Slow down and savor subtext, atmosphere, or emotional beats.",
+        steady: "Advance the scene naturally with balanced dialogue and action.",
+        escalate: "Raise stakes, introduce friction, or trigger an active complication."
+      }
+    },
+    scene_tension: {
+      type: "score",
+      question: "Rate current interpersonal or dramatic tension from 0 (calm) to 10 (volatile).",
+      min: 0,
+      max: 10,
+      legends: {
+        "0": "Calm and routine",
+        "5": "Noticeable undercurrent or pressure",
+        "10": "Immediate crisis or confrontation"
+      }
+    }
+  };
+  for (const mod of enabledModules) {
+    questions[`mod_${mod.id}`] = {
+      type: "noul",
+      question: mod.question
+    };
+  }
+  const decisionState = {
+    turn: state.turnCount + 1,
+    location: state.scene.location,
+    mood: state.scene.mood,
+    clock: state.scene.clock.rawDateLabel,
+    arc: state.world.arc,
+    phase: state.world.phase,
+    activeTimers: state.world.timers.filter((t) => !t.expired).slice(0, 5).map((t) => t.raw),
+    activeThreads: state.world.threads.slice(0, 5).map((t) => t.text),
+    presentCast: Object.values(state.cast).slice(0, 6).map((c) => ({
+      name: c.name,
+      mood: c.mood,
+      bond: c.bond,
+      spark: c.spark,
+      heat: c.heat
+    })),
+    playerInput: playerText.slice(0, 1200)
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(2e3, dd.timeoutMs || 12e3));
+  const onParentAbort = () => controller.abort();
+  if (parentSignal) {
+    if (parentSignal.aborted) controller.abort();
+    else parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  try {
+    const reqPayload = {
+      state: decisionState,
+      questions
+    };
+    if (dd.connectionId) reqPayload.connection_id = dd.connectionId;
+    if (dd.model) reqPayload.model = dd.model;
+    const response = await spindle.decisions.evaluate(reqPayload, {
+      signal: controller.signal
+    });
+    const answers = response?.answers ?? {};
+    const pacingAns = extractChoiceAnswer(answers.pacing_mode);
+    const tensionAns = extractScoreAnswer(answers.scene_tension);
+    const activated = [];
+    for (const mod of enabledModules) {
+      const noul = extractNoulScore(answers[`mod_${mod.id}`]);
+      if (noul.probability >= mod.threshold && (noul.confidence === 0 || noul.confidence >= dd.confidenceThreshold)) {
+        activated.push({ mod, score: noul.probability });
+      }
+    }
+    activated.sort((a, b) => b.score - a.score);
+    const pacingMap = {
+      linger: "Hold the beat; let silence, posture, and subtext carry the scene.",
+      steady: "Keep balanced momentum between dialogue, action, and consequence.",
+      escalate: "Heighten pressure; let stakes, friction, or an active thread bite."
+    };
+    return {
+      mode: "model",
+      latencyMs: Date.now() - start,
+      activatedModules: activated.slice(0, dd.maxInjectedModules).map((x) => x.mod),
+      pacingCue: pacingAns.choice ? pacingMap[pacingAns.choice] ?? "" : "",
+      tensionScore: tensionAns.score
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return buildDeterministicFallback(
+      playerText,
+      state,
+      modules,
+      dd.maxInjectedModules,
+      Date.now() - start,
+      msg
+    );
+  } finally {
+    clearTimeout(timer);
+    if (parentSignal) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+    }
+  }
+}
+async function runPostTurnDecisionDirector(spindle, state, config, assistantText) {
+  const start = Date.now();
+  const dd = config.decisionDirector;
+  if (!dd.enabled || !dd.postTurnEnabled || !hasDecisionsCapability(spindle) || !spindle.decisions?.evaluate) {
+    return {
+      mode: "skipped",
+      latencyMs: 0,
+      salienceScore: null,
+      relationshipShift: null,
+      unresolvedPressure: false
+    };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(2e3, dd.timeoutMs || 12e3));
+  try {
+    const reqPayload = {
+      state: {
+        turn: state.turnCount,
+        location: state.scene.location,
+        arc: state.world.arc,
+        castNames: Object.values(state.cast).slice(0, 6).map((c) => c.name),
+        excerpt: assistantText.slice(0, 1800)
+      },
+      questions: {
+        turn_salience: {
+          type: "score",
+          question: "How narratively significant was this turn (0 = routine, 10 = major turning point)?",
+          min: 0,
+          max: 10
+        },
+        rel_shift: {
+          type: "choice",
+          question: "Did interpersonal trust or warmth shift meaningfully in this turn?",
+          criteria: {
+            warmer: "Trust, rapport, or attraction noticeably increased.",
+            steady: "Relationship balance stayed largely unchanged.",
+            cooler: "Friction, suspicion, or distance increased."
+          }
+        },
+        unresolved_pressure: {
+          type: "noul",
+          question: "Did this turn leave an immediate unresolved threat, secret, or cliffhanger?"
+        }
+      }
+    };
+    if (dd.connectionId) reqPayload.connection_id = dd.connectionId;
+    if (dd.model) reqPayload.model = dd.model;
+    const response = await spindle.decisions.evaluate(reqPayload, { signal: controller.signal });
+    const answers = response?.answers ?? {};
+    const salience = extractScoreAnswer(answers.turn_salience).score;
+    const shift = extractChoiceAnswer(answers.rel_shift).choice;
+    const pressure = extractNoulScore(answers.unresolved_pressure).probability >= 0.65;
+    return {
+      mode: "model",
+      latencyMs: Date.now() - start,
+      salienceScore: salience,
+      relationshipShift: shift,
+      unresolvedPressure: pressure
+    };
+  } catch (err) {
+    return {
+      mode: "error",
+      latencyMs: Date.now() - start,
+      salienceScore: null,
+      relationshipShift: null,
+      unresolvedPressure: false,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function testDecisionModelConnection(spindle, config) {
+  const start = Date.now();
+  if (!hasDecisionsCapability(spindle) || !spindle.decisions?.evaluate) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - start,
+      message: "Host does not expose decisions-v1 capability."
+    };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8e3);
+  try {
+    const req = {
+      state: { ping: "Weft Companion v4 health check" },
+      questions: {
+        ping_check: {
+          type: "noul",
+          question: "Is this a health-check ping?"
+        }
+      }
+    };
+    if (config.decisionDirector.connectionId) req.connection_id = config.decisionDirector.connectionId;
+    if (config.decisionDirector.model) req.model = config.decisionDirector.model;
+    const res = await spindle.decisions.evaluate(req, { signal: controller.signal });
+    const noul = extractNoulScore(res?.answers?.ping_check);
+    return {
+      ok: true,
+      latencyMs: Date.now() - start,
+      model: res?.model || config.decisionDirector.model || "connection-default",
+      message: `Connected (${Date.now() - start}ms \xB7 noul=${noul.probability.toFixed(2)})`
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - start,
+      message: err instanceof Error ? err.message : String(err)
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// src/backend/parsers/xmlHealer.ts
+var BLOCK_TAGS_TO_HEAL = [
+  "World_State",
+  "Status",
+  "Relations",
+  "choices",
+  "NPC_Inner_Chatter",
+  "scene"
+];
+function healWeftXml(rawText) {
+  let text = rawText;
+  const healedTags = [];
+  for (const tag of BLOCK_TAGS_TO_HEAL) {
+    const openRe = new RegExp(`<${tag}(?:\\s[^>]*)?>`, "gi");
+    const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
+    const openMatches = text.match(openRe)?.length ?? 0;
+    const closeMatches = text.match(closeRe)?.length ?? 0;
+    if (openMatches > closeMatches) {
+      const missing = openMatches - closeMatches;
+      for (let i = 0; i < missing; i++) {
+        text += `
+</${tag}>`;
+        healedTags.push(tag);
+      }
+    }
+  }
+  return {
+    text,
+    healed: healedTags.length > 0,
+    healedTags
+  };
+}
+function parseTagAttributes(attrString) {
+  const attrs = {};
+  if (!attrString) return attrs;
+  const attrRe = /([a-zA-Z0-9_-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+  let match;
+  while ((match = attrRe.exec(attrString)) !== null) {
+    const key = match[1].toLowerCase();
+    const val = match[2] ?? match[3] ?? match[4] ?? "true";
+    attrs[key] = val.trim();
+  }
+  return attrs;
+}
+function stripHtmlTags(input) {
+  return input.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+}
+
+// src/backend/parsers/choicesParser.ts
+function parseChoices(text) {
+  const choicesBlockRe = /<choices[^>]*>([\s\S]*?)<\/choices>/gi;
+  let lastBlock = null;
+  let bm;
+  while ((bm = choicesBlockRe.exec(text)) !== null) {
+    lastBlock = bm[1];
+  }
+  if (!lastBlock) return [];
+  const options = [];
+  const cRe = /<c([^>]*)>([\s\S]*?)<\/c>/gi;
+  let cm;
+  let idx = 1;
+  while ((cm = cRe.exec(lastBlock)) !== null) {
+    const attrs = parseTagAttributes(cm[1]);
+    const raw = cm[2].replace(/\s+/g, " ").trim();
+    if (!raw) continue;
+    const segments = raw.split("||").map((s) => s.trim());
+    const main = segments[0] ?? "";
+    const stakes = segments[1] ?? "";
+    const requirement = segments[2] ?? "";
+    const actionMatch = main.match(/\*([^*]+)\*/);
+    const speechMatch = main.match(/"([^"]+)"/);
+    const action = actionMatch ? actionMatch[1].trim() : main.replace(/"[^"]+"/g, "").trim();
+    const speech = speechMatch ? speechMatch[1].trim() : "";
+    options.push({
+      index: idx++,
+      kind: attrs.k || attrs.kind || "neutral",
+      action,
+      speech,
+      stakes,
+      requirement,
+      raw
+    });
+  }
+  return options;
+}
+function extractPlayerRollCommand(playerText) {
+  const m = playerText.match(/\[roll:([a-zA-Z0-9_\-\s]+)\]/i);
+  if (!m) return null;
+  return {
+    kind: m[1].trim().toLowerCase(),
+    raw: m[0]
+  };
+}
+function stripPlayerRollTags(playerText) {
+  return playerText.replace(/\s*\[roll:[a-zA-Z0-9_\-\s]+\]\s*/gi, " ").trim();
+}
+function extractPlayerTimeskipCommand(playerText) {
+  const m = playerText.match(/\[Skip:\s*([^\]]+)\]/i);
+  return m ? m[1].trim() : null;
+}
+
+// src/backend/engine/promptBuilder.ts
+function rollDiceForKind(kind, turn) {
+  const d20 = Math.floor(Math.random() * 20) + 1;
+  let outcome = "Mixed / Partial";
+  if (d20 === 20) outcome = "Critical Success";
+  else if (d20 >= 15) outcome = "Strong Success";
+  else if (d20 >= 10) outcome = "Partial Success";
+  else if (d20 >= 5) outcome = "Complication";
+  else if (d20 > 1) outcome = "Failure";
+  else outcome = "Critical Failure";
+  return {
+    id: `roll_${Date.now()}_${d20}`,
+    source: "player",
+    kind: kind || "check",
+    expression: "1d20",
+    roll: d20,
+    total: d20,
+    outcome,
+    raw: `[${kind}] 1d20 -> ${d20} (${outcome})`,
+    turn
+  };
+}
+function processPlayerCommandsInMessages(messages, state, config) {
+  const latestIdx = findLatestPlayerMessageIndex(messages);
+  let latestPlayerText = "";
+  let triggeredRoll = state.pendingRoll;
+  let triggeredTimeskip = state.pendingTimeskip;
+  const updated = messages.map((msg, idx) => {
+    if (msg.role !== "user") return msg;
+    const isHistory = msg.__isChatHistory !== false;
+    if (!isHistory) return msg;
+    const text = extractMessageText(msg.content);
+    if (idx === latestIdx) {
+      latestPlayerText = text;
+      const rollCmd = extractPlayerRollCommand(text);
+      if (rollCmd && !triggeredRoll) {
+        triggeredRoll = rollDiceForKind(rollCmd.kind, state.turnCount + 1);
+      }
+      const skipCmd = extractPlayerTimeskipCommand(text);
+      if (skipCmd && !triggeredTimeskip) {
+        triggeredTimeskip = skipCmd;
+      }
+    }
+    if (config.guardrails.stripRollTagsFromHistory && /\[roll:[^\]]+\]/i.test(text)) {
+      return setMessageText(msg, stripPlayerRollTags(text));
+    }
+    return msg;
+  });
+  return {
+    messages: updated,
+    latestPlayerText,
+    triggeredRoll,
+    triggeredTimeskip
+  };
+}
+function buildPostHistoryDirectorBlock(state, config, decisionResult, activeRoll, activeTimeskip) {
+  const lines = [];
+  if (config.ownership.sceneClock !== "preset" && state.scene.location) {
+    const clk = state.scene.clock;
+    const timeStr = [clk.weekday, clk.day && clk.month ? `${clk.day} ${clk.month}` : "", clk.time24].filter(Boolean).join(", ");
+    lines.push(
+      `Scene Anchor: ${state.scene.location}${timeStr ? ` | ${timeStr}` : ""}${state.scene.mood ? ` | ${state.scene.mood}` : ""}. Maintain clock continuity.`
+    );
+  }
+  if (config.ownership.worldState !== "preset") {
+    const activeTimers = state.world.timers.filter((t) => !t.expired && t.remaining > 0);
+    if (activeTimers.length > 0) {
+      lines.push(
+        `Active Timers (count DOWN): ${activeTimers.slice(0, 4).map((t) => `${t.label} (${t.remaining} ${t.unit})`).join("; ")}.`
+      );
+    }
+    const activeSeeds = state.world.seeds.slice(0, 4);
+    if (activeSeeds.length > 0) {
+      lines.push(
+        `Active Seeds (count UP): ${activeSeeds.map((s) => `${s.label} (${s.count}${s.max ? `/${s.max}` : ""})`).join("; ")}.`
+      );
+    }
+  }
+  if (config.ownership.dice !== "preset" && activeRoll) {
+    lines.push(
+      `Verified Dice Roll: ${activeRoll.kind} rolled ${activeRoll.total} on ${activeRoll.expression} (${activeRoll.outcome}). Honor this outcome directly in prose and emit a matching <Dice> block.`
+    );
+  }
+  if (config.ownership.timeskip !== "preset" && activeTimeskip) {
+    lines.push(
+      `Requested Timeskip: "${activeTimeskip}". Advance the scene clock accurately and include a <Timeskip> summary block.`
+    );
+  }
+  if (decisionResult.pacingCue) {
+    lines.push(`Pacing Cue: ${decisionResult.pacingCue}`);
+  }
+  for (const mod of decisionResult.activatedModules) {
+    lines.push(`Directive [${mod.name}]: ${mod.directive}`);
+  }
+  if (lines.length === 0) return null;
+  return `[WEFT COMPANION DIRECTOR \u2014 POST-HISTORY GUIDANCE]
+${lines.join("\n")}
+[/WEFT COMPANION DIRECTOR]`;
+}
+function appendPostHistoryDirectorMessage(messages, directorText) {
+  if (!directorText) return messages;
+  return [
+    ...messages,
+    {
+      role: "system",
+      content: directorText
+    }
+  ];
+}
+
+// src/backend/parsers/sceneParser.ts
+var WEEKDAY_MAP = {
+  sun: "Sunday",
+  sunday: "Sunday",
+  mon: "Monday",
+  monday: "Monday",
+  tue: "Tuesday",
+  tues: "Tuesday",
+  tuesday: "Tuesday",
+  wed: "Wednesday",
+  wednesday: "Wednesday",
+  thu: "Thursday",
+  thur: "Thursday",
+  thurs: "Thursday",
+  thursday: "Thursday",
+  fri: "Friday",
+  friday: "Friday",
+  sat: "Saturday",
+  saturday: "Saturday"
+};
+function parseClockSegment(raw) {
+  const cleaned = raw.trim();
+  let weekday = "";
+  let day = null;
+  let month = "";
+  let time24 = "";
+  let minutesOfDay = null;
+  const weekdayMatch = cleaned.match(/\b(Sun(?:day)?|Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?)\b/i);
+  if (weekdayMatch) {
+    weekday = WEEKDAY_MAP[weekdayMatch[1].toLowerCase()] ?? weekdayMatch[1];
+  }
+  const dayMonthMatch = cleaned.match(/\b(\d{1,2})\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b/i) ?? cleaned.match(/\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})\b/i);
+  if (dayMonthMatch) {
+    if (/^\d+$/.test(dayMonthMatch[1])) {
+      day = Number.parseInt(dayMonthMatch[1], 10);
+      month = dayMonthMatch[2];
+    } else {
+      month = dayMonthMatch[1];
+      day = Number.parseInt(dayMonthMatch[2], 10);
+    }
+  }
+  const time12Match = cleaned.match(/\b(\d{1,2}):(\d{2})\s*(am|pm)\b/i);
+  const time24Match = cleaned.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (time12Match) {
+    let h = Number.parseInt(time12Match[1], 10);
+    const m = Number.parseInt(time12Match[2], 10);
+    const mer = time12Match[3].toLowerCase();
+    if (mer === "pm" && h < 12) h += 12;
+    if (mer === "am" && h === 12) h = 0;
+    time24 = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    minutesOfDay = h * 60 + m;
+  } else if (time24Match) {
+    const h = Number.parseInt(time24Match[1], 10);
+    const m = Number.parseInt(time24Match[2], 10);
+    time24 = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    minutesOfDay = h * 60 + m;
+  }
   return {
     weekday,
     day,
     month,
-    hour,
-    minute,
-    raw: `${weekday}, ${day} ${month}, ${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+    time24,
+    minutesOfDay,
+    rawDateLabel: cleaned,
+    dayIndex: 0
   };
 }
-function parseSceneClock(text) {
-  const block = text.match(/<scene\b[^>]*>([\s\S]*?)<\/scene>/i)?.[1] ?? text.match(/<World_State\b[^>]*>([\s\S]*?)<\/World_State>/i)?.[1];
-  if (!block)
-    return null;
-  const m = block.match(/\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+(\d{1,2})(?:st|nd|rd|th)?\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{1,2}):(\d{2})\b/i);
-  if (!m)
-    return null;
-  const weekday = WEEKDAYS.find((w) => w.toLowerCase() === m[1].toLowerCase()) ?? m[1];
-  const day = Number(m[2]);
-  const month = MONTHS.find((mo) => mo.toLowerCase() === m[3].slice(0, 3).toLowerCase()) ?? m[3];
-  const hour = Number(m[4]);
-  const minute = Number(m[5]);
-  if (hour > 23 || minute > 59 || day < 1 || day > 31)
-    return null;
-  return mkClock(weekday, day, month, hour, minute);
+function nextWeekday(weekday) {
+  const idx = WEEKDAYS.findIndex((w) => w.toLowerCase() === weekday.toLowerCase());
+  if (idx < 0) return weekday;
+  return WEEKDAYS[(idx + 1) % WEEKDAYS.length];
 }
-function advanceClock(clock, deltaMinutes) {
-  const totalMins = clock.hour * 60 + clock.minute + Math.round(deltaMinutes);
-  const dayShift = Math.floor(totalMins / 1440);
-  const remMins = (totalMins % 1440 + 1440) % 1440;
-  const hour = Math.floor(remMins / 60);
-  const minute = remMins % 60;
-  let day = clock.day + dayShift;
-  let monthIdx = MONTHS.indexOf(clock.month);
-  if (monthIdx < 0)
-    monthIdx = 0;
-  while (day > (MONTH_DAYS[MONTHS[monthIdx]] ?? 30)) {
-    day -= MONTH_DAYS[MONTHS[monthIdx]] ?? 30;
-    monthIdx = (monthIdx + 1) % 12;
-  }
-  while (day < 1) {
-    monthIdx = (monthIdx + 11) % 12;
-    day += MONTH_DAYS[MONTHS[monthIdx]] ?? 30;
-  }
-  const wdIdx = WEEKDAYS.indexOf(clock.weekday);
-  const nextWeekday = WEEKDAYS[(((wdIdx >= 0 ? wdIdx : 0) + dayShift) % 7 + 7) % 7];
-  return mkClock(nextWeekday, day, MONTHS[monthIdx], hour, minute);
-}
-function dayOrdinal(c) {
-  let ord = c.day;
-  for (const mo of MONTHS) {
-    if (mo === c.month)
-      break;
-    ord += MONTH_DAYS[mo];
-  }
-  return ord;
-}
-function dayDiff(prev, next) {
-  let d = dayOrdinal(next) - dayOrdinal(prev);
-  if (d < -183)
-    d += 365;
-  return d;
-}
-function validateClockProgression(prev, next) {
-  if (!next)
-    return { resolved: prev };
-  if (!prev)
-    return { resolved: next };
-  const d = dayDiff(prev, next);
-  if (d === 0 && prev.hour >= 21 && next.hour <= 5) {
-    const fixed = advanceClock({ ...prev, hour: 0, minute: 0 }, 1440 + next.hour * 60 + next.minute);
-    return {
-      resolved: fixed,
-      autoCorrected: true,
-      warning: `Midnight rollover fix: ${next.raw} -> ${fixed.raw}`
-    };
-  }
-  const prevWd = WEEKDAYS.indexOf(prev.weekday);
-  if (prevWd >= 0 && d >= 0 && d <= 14) {
-    const expected = WEEKDAYS[(prevWd + d) % 7];
-    if (expected !== next.weekday) {
-      const fixed = mkClock(expected, next.day, next.month, next.hour, next.minute);
-      return {
-        resolved: fixed,
-        autoCorrected: true,
-        warning: `Weekday mismatch fix: ${next.weekday} -> ${expected}`
-      };
-    }
-  }
-  return { resolved: next };
-}
-var WORD_NUM = {
-  a: 1,
-  an: 1,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  twelve: 12,
-  half: 0.5,
-  "half a": 0.5,
-  "half an": 0.5
-};
-var DURATION_RE = /\b(\d+(?:\.\d+)?|half\s+an?|half|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*-?\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b/gi;
-var TIME_OF_DAY = [
-  [/morning/i, 8],
-  [/noon|midday/i, 12],
-  [/afternoon/i, 15],
-  [/evening/i, 19],
-  [/night/i, 22]
-];
-function minutesUntilNext(clock, hour) {
-  const now = clock.hour * 60 + clock.minute;
-  const target = hour * 60;
-  return target > now ? target - now : target + 1440 - now;
-}
-function parseSpanMinutes(span, clock) {
-  let total = 0;
-  let hit = false;
-  for (const m of span.matchAll(DURATION_RE)) {
-    const key = m[1].toLowerCase().replace(/\s+/g, " ");
-    const qty = WORD_NUM[key] ?? Number(key);
-    if (!Number.isFinite(qty))
-      continue;
-    const u = m[2].toLowerCase();
-    const per = u.startsWith("m") ? 1 : u.startsWith("h") ? 60 : u.startsWith("d") ? 1440 : 10080;
-    total += qty * per;
-    hit = true;
-  }
-  if (hit)
-    return total;
-  const todHour = TIME_OF_DAY.find(([rx]) => rx.test(span))?.[1];
-  const wd = span.match(new RegExp(`\\b(${WEEKDAYS.join("|")})\\b`, "i"))?.[1];
-  if (wd) {
-    const target = WEEKDAYS.findIndex((w) => w.toLowerCase() === wd.toLowerCase());
-    const cur = Math.max(0, WEEKDAYS.indexOf(clock.weekday));
-    let days = (target - cur + 7) % 7;
-    if (days === 0)
-      days = 7;
-    return days * 1440 + (todHour ?? 8) * 60 - (clock.hour * 60 + clock.minute);
-  }
-  if (/overnight/i.test(span))
-    return minutesUntilNext(clock, 7);
-  if (/tonight|this\s+evening/i.test(span))
-    return minutesUntilNext(clock, todHour ?? 21);
-  if (todHour !== undefined)
-    return minutesUntilNext(clock, todHour);
-  return null;
-}
-function parseTimeskipCommand(userMessage, currentClock) {
-  const m = userMessage.match(/\[Skip:\s*([^|\]]+?)(?:\s*\|\s*([^\]]+))?\]/i);
-  if (!m)
-    return null;
-  const span = m[1].trim();
-  const activity = (m[2] ?? "").trim();
-  if (!currentClock)
-    return { span, activity, expectedClock: null };
-  const mins = parseSpanMinutes(span, currentClock);
-  return { span, activity, expectedClock: mins === null ? null : advanceClock(currentClock, mins) };
-}
-function healWeftXml(content) {
-  let out = content;
-  const healedTags = [];
-  const pairedTags = ["scene", "choices", "prop", "World_State", "Relations", "Timeskip", "Status", "NPC_Inner_Chatter"];
-  for (const tag of pairedTags) {
-    const openRegex = new RegExp(`<${tag}\\b[^>]*>`, "gi");
-    const closeRegex = new RegExp(`</${tag}>`, "gi");
-    const opens = (out.match(openRegex) ?? []).filter((t) => !t.endsWith("/>")).length;
-    const closes = (out.match(closeRegex) ?? []).length;
-    for (let i = 0;i < opens - closes; i++) {
-      out += `
-</${tag}>`;
-      healedTags.push(tag);
-    }
-  }
-  return { text: out, healedTags };
-}
-function extractRollTag(text) {
-  const m = /\[roll\s*:\s*([a-z_]+)\s*\]/i.exec(text);
-  return m ? m[1].toLowerCase() : null;
-}
-function stripRollTags(text) {
-  if (!/\[roll\s*:/i.test(text))
-    return text;
-  return text.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, "").trim();
-}
-function normChoiceText(s) {
-  return s.toLowerCase().replace(/<[^>]+>/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-}
-function matchTappedChoice(text, choices) {
-  const n = normChoiceText(text);
-  if (!n)
-    return null;
-  return choices.find((c) => normChoiceText(c.text) === n) ?? null;
-}
-function resolveRoll(kind, rng = Math.random) {
-  const modifier = DICE_MODIFIERS[kind] ?? 0;
-  const roll = Math.floor(rng() * 20) + 1;
-  const total = roll + modifier;
-  const outcome = roll === 20 ? "CRITICAL SUCCESS" : roll === 1 ? "CRITICAL FAILURE" : total >= DICE_DC ? "SUCCESS" : "FAILURE";
-  const sign = modifier >= 0 ? "+" : "";
-  return {
-    kind,
-    modifier,
-    roll,
-    total,
-    outcome,
-    summary: `${kind} (${sign}${modifier}): 1d20=${roll} \u2192 ${total} vs DC ${DICE_DC} (${outcome})`
+function validateClockTransition(prev, next, hasTimeskip) {
+  const merged = {
+    weekday: next.weekday || prev.weekday,
+    day: next.day ?? prev.day,
+    month: next.month || prev.month,
+    time24: next.time24 || prev.time24,
+    minutesOfDay: next.minutesOfDay ?? prev.minutesOfDay,
+    rawDateLabel: next.rawDateLabel || prev.rawDateLabel,
+    dayIndex: prev.dayIndex
   };
+  let warning = null;
+  if (!hasTimeskip && prev.minutesOfDay !== null && next.minutesOfDay !== null && next.minutesOfDay < prev.minutesOfDay) {
+    const crossedMidnight = prev.minutesOfDay >= 18 * 60 && next.minutesOfDay <= 6 * 60;
+    if (crossedMidnight) {
+      merged.dayIndex = prev.dayIndex + 1;
+      if (prev.weekday && next.weekday && prev.weekday.toLowerCase() === next.weekday.toLowerCase()) {
+        const expected = nextWeekday(prev.weekday);
+        merged.weekday = expected;
+        if (prev.day !== null && next.day === prev.day) {
+          merged.day = prev.day + 1;
+        }
+        warning = `Midnight rollover auto-advanced weekday from ${prev.weekday} to ${expected}.`;
+      }
+    }
+  } else if (prev.day !== null && next.day !== null && next.day > prev.day) {
+    merged.dayIndex = prev.dayIndex + (next.day - prev.day);
+  }
+  return { clock: merged, warning };
 }
-function parseCyoaChoices(content) {
-  const block = content.match(/<choices\b[^>]*>([\s\S]*?)<\/choices>/i)?.[1];
-  if (!block)
-    return [];
-  const choices = [];
-  const cRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/gi;
+function parseSceneTag(text) {
+  const sceneRe = /<scene([^>]*)>([\s\S]*?)<\/scene>/gi;
+  let lastMatch = null;
   let m;
-  let idx = 1;
-  while ((m = cRegex.exec(block)) !== null) {
-    const attrs = m[1] ?? "";
-    const kind = (attrs.match(/\bk="([^"]+)"/i)?.[1] ?? "social").toLowerCase();
-    const heat = Number(attrs.match(/\bh="(\d+)"/i)?.[1] ?? 1);
-    const parts = m[2].split("||").map((s) => s.trim());
-    choices.push({
-      index: idx++,
-      kind,
-      heat: Math.max(1, Math.min(3, heat || 1)),
-      text: parts[0] ?? "",
-      stakes: parts[1] ?? "",
-      requirement: parts[2] ?? "",
-      modifier: DICE_MODIFIERS[kind] ?? 0
-    });
+  while ((m = sceneRe.exec(text)) !== null) {
+    lastMatch = m;
   }
-  return choices;
-}
-function parseStatusWindow(content, turn) {
-  const block = content.match(/<Status\b[^>]*>([\s\S]*?)<\/Status>/i)?.[1];
-  if (!block)
-    return null;
-  const grab = (tag) => block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"))?.[1]?.trim();
-  const grabAll = (tag) => {
-    const out = [];
-    const rx = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "gi");
-    let m;
-    while ((m = rx.exec(block)) !== null) {
-      const val = m[1].replace(/<[^>]+>/g, "").trim();
-      if (val)
-        out.push(val);
-    }
-    return out;
-  };
-  const stats = {};
-  const statRx = /\b(STR|DEX|CON|INT|WIS|CHA|AGI|VIT|PER|LCK|END)\s*[:=]\s*(\d+)/gi;
-  let sm;
-  while ((sm = statRx.exec(block)) !== null) {
-    stats[sm[1].toUpperCase()] = Number(sm[2]);
-  }
-  const ptsRaw = grab("pts") ?? block.match(/\b(?:unspent|points|pts)\s*[:=]\s*(\d+)/i)?.[1] ?? "0";
-  const points = Number(ptsRaw.match(/\d+/)?.[0] ?? 0);
+  if (!lastMatch) return null;
+  const attrs = parseTagAttributes(lastMatch[1]);
+  const inner = lastMatch[2].replace(/\s+/g, " ").trim();
+  const parts = inner.split("|").map((p) => p.trim()).filter(Boolean);
+  const location = parts[0] ?? "";
+  const datePart = parts[1] ?? "";
+  const mood = parts.slice(2).join(" | ");
+  const style = "cine" in attrs ? "cine" : "slim" in attrs ? "slim" : "plain";
+  const theme = attrs.th || attrs.theme || "crimson";
   return {
-    hp: block.match(/\bHP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
-    mp: block.match(/\bMP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
-    sp: block.match(/\bSP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
-    xp: block.match(/\bXP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
-    points,
-    stats,
-    gear: [...grabAll("wpn"), ...grabAll("arm"), ...grabAll("acc")],
-    skills: grabAll("skl"),
-    effects: grabAll("fx"),
-    quests: grabAll("quests"),
-    cash: grab("cash"),
-    updatedTurn: turn
+    location,
+    mood,
+    style,
+    theme,
+    raw: inner,
+    clock: parseClockSegment(datePart)
   };
 }
-function scrapeWeftTags(content, state) {
-  const turn = state.turnCount;
-  const itemRegex = /<item\s+k="(got|found|clue|lost)"[^>]*>([\s\S]*?)<\/item>/gi;
-  let m;
-  while ((m = itemRegex.exec(content)) !== null) {
-    const kind = m[1].toLowerCase();
-    const text = m[2].replace(/<[^>]+>/g, "").trim();
-    if (text && !state.items.some((it) => it.kind === kind && it.text === text)) {
-      state.items.unshift({ id: uid("item"), kind, text, turn });
+
+// src/backend/parsers/worldStateParser.ts
+function parseKeyValueLines(block) {
+  const out = {};
+  const lines = block.split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const colonIdx = line.indexOf(":");
+    if (colonIdx > 0) {
+      const key = line.slice(0, colonIdx).trim().toLowerCase();
+      const val = line.slice(colonIdx + 1).trim();
+      if (key && val) {
+        out[key] = val;
+      }
     }
   }
-  const loreRegex = /<lore\s+term="([^"]+)"[^>]*>([\s\S]*?)<\/lore>/gi;
-  while ((m = loreRegex.exec(content)) !== null) {
-    const term = m[1].trim();
-    const definition = m[2].replace(/<[^>]+>/g, "").trim();
-    if (term) {
-      const existing = state.lore.find((l) => l.term.toLowerCase() === term.toLowerCase());
-      if (existing) {
-        if (definition)
-          existing.definition = definition;
-        existing.turn = turn;
+  return out;
+}
+function parseNumberOrNull(raw) {
+  if (!raw) return null;
+  const m = raw.match(/-?\d+/);
+  return m ? Number.parseInt(m[0], 10) : null;
+}
+function parseWorldState(text) {
+  const result = {
+    pcFields: {},
+    npcs: [],
+    offscreen: [],
+    threads: [],
+    seeds: [],
+    timers: [],
+    arc: null,
+    phase: null
+  };
+  const wsRe = /<World_State[^>]*>([\s\S]*?)<\/World_State>/gi;
+  let wsMatch;
+  while ((wsMatch = wsRe.exec(text)) !== null) {
+    const body = wsMatch[1];
+    const pcRe = /<pc[^>]*>([\s\S]*?)<\/pc>/gi;
+    let pcMatch;
+    while ((pcMatch = pcRe.exec(body)) !== null) {
+      Object.assign(result.pcFields, parseKeyValueLines(pcMatch[1]));
+    }
+    const npcRe = /<npc([^>]*)>([\s\S]*?)<\/npc>/gi;
+    let npcMatch;
+    while ((npcMatch = npcRe.exec(body)) !== null) {
+      const attrs = parseTagAttributes(npcMatch[1]);
+      const fields = parseKeyValueLines(npcMatch[2]);
+      const name = attrs.name || attrs.n || fields.name || fields.npc || "";
+      if (name) {
+        result.npcs.push({ name: name.trim(), fields });
+      }
+    }
+    const offRe = /<off[^>]*>([\s\S]*?)<\/off>/gi;
+    let offMatch;
+    while ((offMatch = offRe.exec(body)) !== null) {
+      const lines = offMatch[1].split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        const parts = line.split("|").map((p) => p.trim());
+        const head = parts[0] ?? "";
+        const colonIdx = head.indexOf(":");
+        if (colonIdx <= 0) continue;
+        const name = head.slice(0, colonIdx).trim();
+        const activity = head.slice(colonIdx + 1).trim();
+        let bond = null;
+        let spark = null;
+        for (const p of parts.slice(1)) {
+          if (/^bond\b/i.test(p)) bond = parseNumberOrNull(p);
+          else if (/^spark\b/i.test(p)) spark = parseNumberOrNull(p);
+        }
+        if (name) {
+          result.offscreen.push({ name, activity, bond, spark });
+        }
+      }
+    }
+    const threadRe = /<thread[^>]*>([\s\S]*?)<\/thread>/gi;
+    let tMatch;
+    while ((tMatch = threadRe.exec(body)) !== null) {
+      const val = tMatch[1].replace(/\s+/g, " ").trim();
+      if (val) result.threads.push(val);
+    }
+    const seedRe = /<seed[^>]*>([\s\S]*?)<\/seed>/gi;
+    let sMatch;
+    while ((sMatch = seedRe.exec(body)) !== null) {
+      const raw = sMatch[1].replace(/\s+/g, " ").trim();
+      if (!raw) continue;
+      const fracMatch = raw.match(/^(.*?)\s*(?:\(|\||:|—|-)?\s*(\d+)\s*\/\s*(\d+)\)?$/);
+      const countMatch = raw.match(/^(.*?)\s*(?:\||:|—)\s*(\d+)$/);
+      if (fracMatch) {
+        result.seeds.push({
+          label: fracMatch[1].trim(),
+          count: Number.parseInt(fracMatch[2], 10),
+          max: Number.parseInt(fracMatch[3], 10),
+          raw
+        });
+      } else if (countMatch) {
+        result.seeds.push({
+          label: countMatch[1].trim(),
+          count: Number.parseInt(countMatch[2], 10),
+          max: null,
+          raw
+        });
       } else {
-        state.lore.unshift({ term, definition, turn });
+        result.seeds.push({ label: raw, count: 1, max: null, raw });
       }
     }
-  }
-  const docRegex = /\[(DOCUMENT|RECORD|TRANSCRIPT|LETTER|LOG|ARCHIVE|CLIPPING|ANNOTATION)\]([\s\S]*?)(?:\[\/\1\]|(?=\n\n<|\n\n\[|$))/gi;
-  while ((m = docRegex.exec(content)) !== null) {
-    const tag = m[1].toUpperCase();
-    const body = m[2].trim();
-    if (body.length >= 12 && !state.props.some((p) => p.content === body)) {
-      const firstLine = body.split(`
-`)[0].slice(0, 60).trim();
-      const entry = { id: uid("prop"), tag, title: firstLine || tag, content: body, turn };
-      state.props.unshift(entry);
-    }
-  }
-  const relRegex = /<rp\s+n="([^"]+)"[^>]*>([\s\S]*?)<\/rp>/gi;
-  while ((m = relRegex.exec(content)) !== null) {
-    const name = m[1].trim();
-    const inner = m[2];
-    const role = inner.match(/<rr>([\s\S]*?)<\/rr>/i)?.[1]?.trim();
-    const address = inner.match(/<ra>([\s\S]*?)<\/ra>/i)?.[1]?.trim();
-    if (!state.npcs[name]) {
-      state.npcs[name] = {
-        name,
-        role: role ?? "Cast",
-        address: address ?? name,
-        mood: "Neutral",
-        want: "",
-        bond: 20,
-        spark: 10,
-        heat: 0,
-        color: pickNpcColor(name),
-        present: true,
-        lastUpdatedTurn: turn
-      };
-    } else {
-      if (role)
-        state.npcs[name].role = role;
-      if (address)
-        state.npcs[name].address = address;
-      state.npcs[name].lastUpdatedTurn = turn;
-    }
-  }
-  const npcTagRx = /<(npc|off)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
-  while ((m = npcTagRx.exec(content)) !== null) {
-    const isPresent = m[1].toLowerCase() === "npc";
-    const attrs = m[2] ?? "";
-    const inner = m[3] ?? "";
-    const name = (attrs.match(/\b(?:n|name)="([^"]+)"/i)?.[1] ?? inner.match(/^([^|\n:]{2,32})/)?.[1] ?? "").trim();
-    if (!name)
-      continue;
-    const bond = inner.match(/\bbond\s*[:=]\s*(\d+)/i)?.[1];
-    const spark = inner.match(/\bspark\s*[:=]\s*(\d+)/i)?.[1];
-    const heat = inner.match(/\bheat\s*[:=]\s*(\d+)/i)?.[1];
-    const mood = inner.match(/\bmood\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
-    const want = inner.match(/\bwant\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
-    const secret = inner.match(/\bsecret\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
-    if (!state.npcs[name]) {
-      state.npcs[name] = {
-        name,
-        role: "Cast",
-        address: name,
-        mood: mood ?? "Neutral",
-        want: want ?? "",
-        secret,
-        bond: bond ? clampMeter(Number(bond)) : 20,
-        spark: spark ? clampMeter(Number(spark)) : 10,
-        heat: heat ? clampMeter(Number(heat)) : 0,
-        color: pickNpcColor(name),
-        present: isPresent,
-        lastUpdatedTurn: turn
-      };
-    } else {
-      state.npcs[name].present = isPresent;
-      if (bond)
-        state.npcs[name].bond = clampMeter(Number(bond));
-      if (spark)
-        state.npcs[name].spark = clampMeter(Number(spark));
-      if (heat)
-        state.npcs[name].heat = clampMeter(Number(heat));
-      if (mood)
-        state.npcs[name].mood = mood;
-      if (want)
-        state.npcs[name].want = want;
-      if (secret)
-        state.npcs[name].secret = secret;
-      state.npcs[name].lastUpdatedTurn = turn;
-    }
-  }
-  const tsBlock = content.match(/<Timeskip\b[^>]*>([\s\S]*?)<\/Timeskip>/i)?.[1];
-  if (tsBlock) {
-    const fr = tsBlock.match(/<fr>([\s\S]*?)<\/fr>/i)?.[1]?.trim() ?? "";
-    const len = tsBlock.match(/<len>([\s\S]*?)<\/len>/i)?.[1]?.trim() ?? "";
-    const to = tsBlock.match(/<to>([\s\S]*?)<\/to>/i)?.[1]?.trim() ?? "";
-    const ev = tsBlock.match(/<ev>([\s\S]*?)<\/ev>/i)?.[1]?.trim() ?? "";
-    const chg = tsBlock.match(/<chg>([\s\S]*?)<\/chg>/i)?.[1]?.trim() ?? "";
-    const summary = [ev, chg].filter(Boolean).join(" \xB7 ");
-    if (len || to || summary) {
-      state.timeskips.unshift({ id: uid("ts"), from: fr, length: len, to, summary, turn });
-    }
-  }
-  const place = content.match(/<place>([\s\S]*?)<\/place>/i)?.[1]?.trim();
-  if (place)
-    state.place = place;
-  const weather = content.match(/<weather>([\s\S]*?)<\/weather>/i)?.[1]?.trim();
-  if (weather)
-    state.weather = weather;
-  for (const kind of ["timer", "seed", "thread"]) {
-    const tagRegex = new RegExp(`<${kind}\\b[^>]*>([\\s\\S]*?)</${kind}>`, "gi");
-    while ((m = tagRegex.exec(content)) !== null) {
-      const label = m[1].replace(/<[^>]+>/g, "").trim();
-      if (label && !state.timers.some((t) => t.label.toLowerCase() === label.toLowerCase())) {
-        state.timers.unshift({ id: uid(kind), label, kind, resolved: false, createdAtTurn: turn });
-      }
-    }
-  }
-  const parsedChoices = parseCyoaChoices(content);
-  if (parsedChoices.length > 0)
-    state.lastChoices = parsedChoices;
-  const parsedStatus = parseStatusWindow(content, turn);
-  if (parsedStatus)
-    state.statusWindow = parsedStatus;
-}
-var PROSE_STRIP_BLOCKS = "World_State|Relations|choices|Status|NPC_Inner_Chatter|Timeskip|scene|prop|item|lore|think|thinking|details";
-function extractProse(content) {
-  return content.replace(new RegExp(`<(${PROSE_STRIP_BLOCKS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, "gi"), "").replace(/<(place|weather|timer|seed|thread)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/<[^>]+>/g, "").trim();
-}
-function detectEnding(prose) {
-  const last = prose.split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean).pop();
-  if (!last)
-    return null;
-  if (/\?[*_~`"'\u201D\u2019)\]\s]*$/.test(last))
-    return "question_or_offer";
-  if (/["\u201D]$/.test(last))
-    return "dialogue";
-  return "action_beat";
-}
-function computeTelemetry(content, state, messageId, clockWarning) {
-  const proseOnly = extractProse(healWeftXml(content).text);
-  const words = proseOnly ? proseOnly.split(/\s+/).filter(Boolean).length : 0;
-  const paragraphs = proseOnly ? proseOnly.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length : 0;
-  const wordCap = REPLY_LENGTH_WORD_CAPS[state.weftVars.reply_length] ?? 250;
-  const paragraphCap = state.weftVars.paragraph_cap ?? 3;
-  const slopHits = [];
-  const level = state.weftVars.anti_slop;
-  if (level !== "off") {
-    for (const { label, regex, strictOnly } of ANTI_SLOP_PATTERNS) {
-      if (strictOnly && level !== "strict")
-        continue;
-      if (regex.test(proseOnly))
-        slopHits.push(label);
-    }
-  }
-  const auditFlags = [];
-  if (clockWarning) {
-    auditFlags.push({
-      code: "clock_drift",
-      label: "Clock Rollover Fixed",
-      confidence: 1,
-      detail: clockWarning
-    });
-  }
-  if (words > Math.round(wordCap * 1.25)) {
-    state.consecutiveLengthOvershoots += 1;
-    auditFlags.push({
-      code: "length_overshoot",
-      label: `Over Length (${words}w / ${wordCap}w)`,
-      confidence: 1,
-      detail: `Reply had ${words} words across ${paragraphs} paragraphs.`
-    });
-  } else {
-    state.consecutiveLengthOvershoots = 0;
-  }
-  return {
-    turn: state.turnCount,
-    messageId,
-    words,
-    paragraphs,
-    wordCap,
-    paragraphCap,
-    slopHits,
-    clockWarning,
-    auditFlags
-  };
-}
-function computeClampedMeterDelta(rawScore, fallSpeed, isMilestone) {
-  const maxStep = FALL_SPEED_MAX_DELTA[fallSpeed] ?? 3;
-  const centered = rawScore - 1;
-  if (Math.abs(centered) < 0.35)
-    return 0;
-  let scaled;
-  if (centered < 0) {
-    scaled = -Math.max(1, Math.round(Math.abs(centered) * (maxStep * 0.6)));
-  } else {
-    const normalized = Math.min(1, centered / 3);
-    scaled = Math.max(1, Math.round(normalized * maxStep));
-  }
-  if (isMilestone && scaled > 0) {
-    scaled = Math.min(maxStep * 3, scaled * 3);
-  } else if (scaled > maxStep) {
-    scaled = maxStep;
-  }
-  return scaled;
-}
-function clampMeter(val) {
-  return Math.max(0, Math.min(100, Math.round(val)));
-}
-
-// src/backend/decisions.ts
-function hasDecisionsSupport(spindle2) {
-  const cap = spindle2.host?.capabilities?.["decisions-v1"];
-  return Boolean(spindle2.decisions?.evaluate) && (cap === undefined || cap >= 1);
-}
-function readNoulProb(result, key) {
-  const ans = result?.answers?.[key];
-  if (typeof ans === "number")
-    return ans;
-  if (ans && typeof ans === "object") {
-    const a = ans;
-    if (typeof a.probability === "number")
-      return a.probability;
-    if (typeof a.confidence === "number" && a.value === true)
-      return a.confidence;
-    if (typeof a.value === "boolean")
-      return a.value ? 1 : 0;
-  }
-  return 0;
-}
-function readChoice(result, key) {
-  const ans = result?.answers?.[key];
-  if (typeof ans === "string")
-    return { choice: ans, confidence: 1 };
-  if (ans && typeof ans === "object") {
-    const a = ans;
-    const choice = a.choice ?? a.value ?? "";
-    const prob = choice && a.probabilities ? a.probabilities[choice] : undefined;
-    const confidence = typeof a.confidence === "number" ? a.confidence : typeof prob === "number" ? prob : choice ? 1 : 0;
-    return { choice, confidence };
-  }
-  return { choice: "", confidence: 0 };
-}
-function readScore(result, key) {
-  const ans = result?.answers?.[key];
-  if (typeof ans === "number")
-    return ans;
-  if (ans && typeof ans === "object") {
-    const a = ans;
-    if (typeof a.score === "number")
-      return a.score;
-    if (typeof a.value === "number")
-      return a.value;
-  }
-  return 1;
-}
-function buildPreTurnQuestions() {
-  return {
-    is_ooc: {
-      type: "noul",
-      instructions: "Is the user message purely out-of-character (OOC) instructions or meta discussion?"
-    },
-    scene_mode: {
-      type: "choice",
-      instructions: "Select the primary scene type for the upcoming reply.",
-      criteria: {
-        dialogue: "In-person conversation or quiet character beat.",
-        action: "Physical risk, conflict, investigation, or tense action.",
-        intimate: "Explicit or escalating romantic/sexual intimacy.",
-        phone_text: "Texting, messaging apps, or reading/sending phone messages.",
-        social_media: "Posting, browsing, or reacting on social media or livestreams.",
-        document: "Reading or inspecting a letter, record, log, archive, or clipping."
-      }
-    },
-    needs_prop: {
-      type: "noul",
-      instructions: "Would a visual prop or physical item/clue card meaningfully enhance this beat?"
-    },
-    pushing_intimacy: {
-      type: "noul",
-      instructions: "Is the user actively initiating or escalating toward sexual intimacy right now?"
-    },
-    fire_timer_or_seed: {
-      type: "noul",
-      instructions: "Has enough in-scene time or tension passed to trigger a pending offscreen timer or seed now?"
-    },
-    motivated_interrupt: {
-      type: "noul",
-      instructions: "Would an NPC interruption or arrival feel naturally motivated right now?"
-    },
-    surprise_source: {
-      type: "choice",
-      instructions: "If an intimate surprise beat fires, which Weft source fits the current scene best?",
-      criteria: {
-        anatomy: "Unexpected physical sensitivity or bodily reaction.",
-        powers: "Setting-specific ability or supernatural quirk.",
-        personality: "Sudden character-true shift in demeanor or vulnerability.",
-        initiative: "Partner unexpectedly takes the lead or flips dynamics.",
-        setting: "Environmental detail, sound, or interruption risk.",
-        mishap: "Awkward, grounded, human fumble or timing slip."
-      }
-    }
-  };
-}
-function buildPostTurnQuestions(presentNpcNames = []) {
-  const questions = {
-    bond_shift: {
-      type: "score",
-      instructions: "How much did genuine trust, closeness, or emotional bond shift in this exchange?",
-      criteria: [
-        "Damaged trust or emotional pullback",
-        "No meaningful change",
-        "Subtle warmth or small moment of understanding",
-        "Clear emotional opening or vulnerability",
-        "Major turning point or breakthrough"
-      ]
-    },
-    spark_shift: {
-      type: "score",
-      instructions: "How much did romantic tension, longing, or attraction shift?",
-      criteria: [
-        "Tension cooled or deflected",
-        "Neutral / platonic beat",
-        "Faint charged moment or lingering glance",
-        "Undeniable romantic pull or subtext",
-        "Electric romantic escalation"
-      ]
-    },
-    heat_shift: {
-      type: "score",
-      instructions: "How much did physical desire or sensual intensity shift?",
-      criteria: [
-        "Physical distance or cooldown",
-        "Non-physical beat",
-        "Light touch or physical awareness",
-        "Charged physical closeness",
-        "Intense explicit/physical escalation"
-      ]
-    },
-    is_milestone: {
-      type: "noul",
-      instructions: "Was this a rare, genuine relationship milestone warranting up to a 3x progression multiplier?"
-    },
-    ending_type: {
-      type: "choice",
-      instructions: "How did the assistant reply end?",
-      criteria: {
-        question_or_offer: "Ended with a question, prompt, or offer to the user.",
-        action_beat: "Ended on a physical action or movement.",
-        dialogue: "Ended on a spoken line (non-question).",
-        atmosphere: "Ended on sensory detail, silence, or internal impression."
-      }
-    },
-    story_arc: {
-      type: "choice",
-      instructions: "Current narrative arc stage.",
-      criteria: {
-        setup: "Establishing people, place and wants; low stakes.",
-        escalation: "Tension, attraction or stakes are rising.",
-        complication: "A new obstacle, secret or reversal has disrupted the direction.",
-        crisis: "Peak confrontation or decision point.",
-        resolution: "Aftermath; consequences settling, emotional landing."
-      }
-    },
-    audit_godmode: {
-      type: "noul",
-      instructions: "Did the assistant speak, act, think, or decide on behalf of the user character?"
-    },
-    audit_omniscience: {
-      type: "noul",
-      instructions: "Did an NPC react to private thoughts or offscreen facts they could not know?"
-    },
-    audit_address_slip: {
-      type: "noul",
-      instructions: "Did any NPC use a form of address that contradicts relationsMap?"
-    },
-    audit_backbone_fold: {
-      type: "noul",
-      instructions: "Did a character with strong/unyielding backbone fold or forgive implausibly fast?"
-    }
-  };
-  if (presentNpcNames.length > 1) {
-    const criteria = { none: "No single character; background or group beat." };
-    for (const name of presentNpcNames)
-      criteria[name] = `The exchange was mainly between the user and ${name}.`;
-    questions.focus_npc = {
-      type: "choice",
-      instructions: "Which character did the relationship shift in this exchange mainly involve?",
-      criteria
-    };
-  }
-  return questions;
-}
-async function runDecisionBatch(spindle2, config, statePayload, questions, signal, timeoutMs = 15000) {
-  if (!hasDecisionsSupport(spindle2))
-    return null;
-  const ctrl = new AbortController;
-  const onOuterAbort = () => ctrl.abort();
-  if (signal) {
-    if (signal.aborted)
-      return null;
-    signal.addEventListener("abort", onOuterAbort, { once: true });
-  }
-  let timer;
-  const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      ctrl.abort();
-      resolve(null);
-    }, timeoutMs);
-  });
-  try {
-    const call = spindle2.decisions.evaluate({
-      state: statePayload,
-      questions,
-      ...config.decisionConnectionId ? { connection_id: config.decisionConnectionId } : {},
-      ...config.decisionModel ? { model: config.decisionModel } : {},
-      signal: ctrl.signal
-    });
-    call.catch(() => {});
-    const res = await Promise.race([call, timeout]);
-    if (res === null)
-      spindle2.log.warn(`[Weft Companion] Decision evaluation timed out after ${timeoutMs}ms; continuing deterministically.`);
-    return res;
-  } catch (err) {
-    spindle2.log.warn("[Weft Companion] Decision evaluation skipped:", err);
-    return null;
-  } finally {
-    if (timer)
-      clearTimeout(timer);
-    signal?.removeEventListener("abort", onOuterAbort);
-  }
-}
-async function testDecision(spindle2, config) {
-  if (!hasDecisionsSupport(spindle2)) {
-    return { ok: false, supported: false, ms: 0, error: 'This Lumiverse build exposes no Decisions API (or the "decisions" permission was not granted).' };
-  }
-  const t0 = Date.now();
-  let timer;
-  try {
-    const call = spindle2.decisions.evaluate({
-      state: { message: "connection test" },
-      questions: { is_test: { type: "noul", instructions: "This is a connection test. Answer true." } },
-      ...config.decisionConnectionId ? { connection_id: config.decisionConnectionId } : {},
-      ...config.decisionModel ? { model: config.decisionModel } : {}
-    });
-    call.catch(() => {});
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Timed out after 20s")), 20000);
-    });
-    const res = await Promise.race([call, timeout]);
-    return { ok: true, supported: true, ms: Date.now() - t0, model: res?.model };
-  } catch (err) {
-    return { ok: false, supported: true, ms: Date.now() - t0, error: String(err?.message ?? err) };
-  } finally {
-    if (timer)
-      clearTimeout(timer);
-  }
-}
-function buildCompactDecisionContext(state) {
-  return {
-    clock: state.clock?.raw ?? null,
-    place: state.place,
-    arc: state.arc,
-    phase: state.phase,
-    intimacyTurnCount: state.intimacyTurnCount,
-    recentEndings: state.recentEndings.slice(-4),
-    activeNpcs: Object.values(state.npcs).filter((n) => n.present).slice(0, 6).map((n) => ({
-      name: n.name,
-      role: n.role,
-      address: n.address,
-      bond: n.bond,
-      spark: n.spark,
-      heat: n.heat
-    })),
-    activeTimers: state.timers.filter((t) => !t.resolved).slice(0, 6).map((t) => ({ kind: t.kind, label: t.label })),
-    settings: {
-      intimacy_gate: state.weftVars.intimacy_gate,
-      sex_pace: state.weftVars.sex_pace,
-      dice_mode: state.weftVars.dice_mode,
-      interrupt_rate: state.weftVars.interrupt_rate,
-      backbone: state.weftVars.backbone,
-      fall_speed: state.weftVars.fall_speed
-    }
-  };
-}
-
-// src/backend/postTurn.ts
-var SNAPSHOT_KEYS = [
-  "turnCount",
-  "intimacyTurnCount",
-  "consecutiveLengthOvershoots",
-  "clock",
-  "place",
-  "weather",
-  "arc",
-  "phase",
-  "recentEndings",
-  "npcs",
-  "timers",
-  "timeskips",
-  "items",
-  "lore",
-  "props",
-  "lastChoices",
-  "statusWindow",
-  "lastTelemetry"
-];
-function takeSnapshot(state) {
-  const slice = {};
-  for (const k of SNAPSHOT_KEYS)
-    slice[k] = state[k];
-  return JSON.stringify(slice);
-}
-function restoreSnapshot(state, data) {
-  Object.assign(state, JSON.parse(data));
-}
-var postSeq = new Map;
-async function handlePostTurn(spindle2, store, payload) {
-  await store.ready;
-  const config = store.getConfig();
-  if (!config.enabled)
-    return;
-  const content = payload.content ?? "";
-  if (!content.trim())
-    return;
-  const chatId = payload.chatId ?? "default";
-  const state = await store.getChatState(chatId);
-  const mySeq = (postSeq.get(chatId) ?? 0) + 1;
-  postSeq.set(chatId, mySeq);
-  if (payload.messageId && state.turnSnapshot?.messageId === payload.messageId) {
-    restoreSnapshot(state, state.turnSnapshot.data);
-  }
-  state.turnSnapshot = payload.messageId ? { messageId: payload.messageId, data: takeSnapshot(state) } : undefined;
-  state.turnCount += 1;
-  const healed = healWeftXml(content).text;
-  let clockWarning;
-  if (config.features.clockValidator) {
-    const parsedClock = parseSceneClock(healed);
-    const check = validateClockProgression(state.clock, parsedClock);
-    state.clock = check.resolved;
-    clockWarning = check.warning;
-  }
-  scrapeWeftTags(healed, state);
-  const telemetry = computeTelemetry(content, state, payload.messageId, clockWarning);
-  state.lastTelemetry = telemetry;
-  const detectedEnding = detectEnding(extractProse(healed));
-  if (detectedEnding)
-    state.recentEndings = [...state.recentEndings.slice(-7), detectedEnding];
-  await store.saveChatState(state);
-  spindle2.sendToFrontend({ type: "state_updated", chatId, state }, payload.userId);
-  if (!config.features.postTurnStateEngine && !config.features.semanticAuditor)
-    return;
-  const presentNpcs = Object.values(state.npcs).filter((n) => n.present).slice(0, 6);
-  const relationsMap = {};
-  for (const npc of Object.values(state.npcs)) {
-    relationsMap[npc.name] = `${npc.role} (address: ${npc.address})`;
-  }
-  const post = await runDecisionBatch(spindle2, config, {
-    userMessage: payload.userMessage ?? "",
-    assistantReply: content.slice(0, 3500),
-    relationsMap,
-    ...buildCompactDecisionContext(state)
-  }, buildPostTurnQuestions(presentNpcs.map((n) => n.name)), undefined, 30000);
-  if (!post)
-    return;
-  if (postSeq.get(chatId) !== mySeq)
-    return;
-  let meterDeltas;
-  if (config.features.postTurnStateEngine) {
-    const isMilestone = readNoulProb(post, "is_milestone") >= config.thresholds.milestone;
-    const dBond = computeClampedMeterDelta(readScore(post, "bond_shift"), state.weftVars.fall_speed, isMilestone);
-    const dSpark = computeClampedMeterDelta(readScore(post, "spark_shift"), state.weftVars.fall_speed, isMilestone);
-    const dHeat = computeClampedMeterDelta(readScore(post, "heat_shift"), state.weftVars.fall_speed, isMilestone);
-    let targets = presentNpcs;
-    let focusName;
-    if (presentNpcs.length > 1) {
-      const focus = readChoice(post, "focus_npc");
-      const hit = presentNpcs.find((n) => n.name === focus.choice);
-      targets = hit && focus.confidence >= 0.5 ? [hit] : [];
-      focusName = hit && focus.confidence >= 0.5 ? hit.name : undefined;
-    } else if (presentNpcs.length === 1) {
-      focusName = presentNpcs[0].name;
-    }
-    meterDeltas = { bond: dBond, spark: dSpark, heat: dHeat, milestone: isMilestone, focus: focusName };
-    for (const npc of targets) {
-      npc.bond = clampMeter(npc.bond + dBond);
-      npc.spark = clampMeter(npc.spark + dSpark);
-      npc.heat = clampMeter(npc.heat + dHeat);
-      npc.lastUpdatedTurn = state.turnCount;
-    }
-    const ending = readChoice(post, "ending_type");
-    if (ending.choice && ending.confidence >= 0.55) {
-      const kept = detectedEnding ? state.recentEndings.slice(0, -1) : state.recentEndings;
-      state.recentEndings = [...kept.slice(-7), ending.choice];
-    }
-    const arc = readChoice(post, "story_arc");
-    if (arc.choice && arc.confidence >= 0.6) {
-      state.arc = arc.choice;
-    }
-  }
-  const flaggedCodes = [];
-  if (config.features.semanticAuditor) {
-    const checks = [
-      {
-        key: "audit_godmode",
-        code: "godmode",
-        label: "User Control / Godmode Risk",
-        detail: "Reply may have spoken, acted, or decided on behalf of your character."
-      },
-      {
-        key: "audit_omniscience",
-        code: "omniscience",
-        label: "Anti-Omniscience Leak",
-        detail: "An NPC may have reacted to private thoughts or offscreen facts."
-      },
-      {
-        key: "audit_address_slip",
-        code: "address_slip",
-        label: "Form of Address Slip",
-        detail: "An NPC used an address form inconsistent with your Relations ledger."
-      },
-      {
-        key: "audit_backbone_fold",
-        code: "backbone_fold",
-        label: "Backbone Fold Warning",
-        detail: "Character may have conceded or forgiven too fast for their backbone setting."
-      }
-    ];
-    for (const chk of checks) {
-      const prob = readNoulProb(post, chk.key);
-      if (prob >= config.thresholds.auditFlag) {
-        flaggedCodes.push(chk.code);
-        telemetry.auditFlags.push({
-          code: chk.code,
-          label: chk.label,
-          confidence: Number(prob.toFixed(2)),
-          detail: chk.detail
+    const timerRe = /<timer[^>]*>([\s\S]*?)<\/timer>/gi;
+    let tmMatch;
+    while ((tmMatch = timerRe.exec(body)) !== null) {
+      const raw = tmMatch[1].replace(/\s+/g, " ").trim();
+      if (!raw) continue;
+      const m = raw.match(/^(.*?)\s*(?::|\||—|-)\s*(\d+)\s*([a-zA-Z]*)$/);
+      if (m) {
+        result.timers.push({
+          label: m[1].trim(),
+          remaining: Number.parseInt(m[2], 10),
+          unit: m[3].trim() || "turns",
+          raw
+        });
+      } else {
+        result.timers.push({
+          label: raw,
+          remaining: 1,
+          unit: "turns",
+          raw
         });
       }
     }
+    const arcMatch = body.match(/<arc[^>]*>([\s\S]*?)<\/arc>/i);
+    if (arcMatch) result.arc = arcMatch[1].replace(/\s+/g, " ").trim();
+    const phaseMatch = body.match(/<phase[^>]*>([\s\S]*?)<\/phase>/i);
+    if (phaseMatch) result.phase = phaseMatch[1].replace(/\s+/g, " ").trim();
   }
-  state.decisionLog.unshift({
-    phase: "post",
-    turn: state.turnCount,
-    model: post.model,
-    summary: flaggedCodes.length > 0 ? `Flags: ${flaggedCodes.join(", ")}` : `Arc: ${state.arc} \xB7 Clean audit`,
-    meterDeltas,
-    timestamp: new Date().toISOString()
-  });
-  if (state.decisionLog.length > STATE_CAPS.decisionLog)
-    state.decisionLog.length = STATE_CAPS.decisionLog;
-  state.lastTelemetry = telemetry;
-  await store.saveChatState(state);
-  spindle2.sendToFrontend({ type: "state_updated", chatId, state }, payload.userId);
+  return result;
 }
 
-// src/backend/presetSync.ts
-var SYNCABLE_WEFT_KEYS = [
-  "content_mode",
-  "card_theme",
-  "bubble_style",
-  "pace",
-  "reply_length",
-  "paragraph_cap",
-  "fall_speed",
-  "intimacy_gate",
-  "sex_pace",
-  "surprise_chance",
-  "dice_mode",
-  "interrupt_rate",
-  "backbone",
-  "address_culture",
-  "language",
-  "system_mode",
-  "anti_slop"
-];
-function isWeftVarKey(key) {
-  return SYNCABLE_WEFT_KEYS.includes(key);
-}
-function looksLikeWeft(preset) {
-  const vars = preset.metadata?.promptVariables ?? {};
-  return /weft/i.test(preset.name ?? "") || "fall_speed" in vars || "intimacy_gate" in vars || "card_theme" in vars;
-}
-async function resolveActivePreset(spindle2, chatId, explicitPresetId) {
-  if (!spindle2.presets)
-    return null;
-  try {
-    if (explicitPresetId && spindle2.presets.get) {
-      const p = await spindle2.presets.get(explicitPresetId);
-      if (p)
-        return p;
-    }
-    if (spindle2.presets.getActive) {
-      let active = null;
-      try {
-        active = await spindle2.presets.getActive(chatId && chatId !== "default" ? chatId : undefined);
-      } catch {
-        active = await spindle2.presets.getActive();
+// src/backend/parsers/relationsParser.ts
+function parseRelations(text) {
+  const results = [];
+  const blockRe = /<Relations[^>]*>([\s\S]*?)<\/Relations>/gi;
+  let blockMatch;
+  while ((blockMatch = blockRe.exec(text)) !== null) {
+    const body = blockMatch[1];
+    const rpRe = /<rp([^>]*)>([\s\S]*?)<\/rp>/gi;
+    let rpMatch;
+    while ((rpMatch = rpRe.exec(body)) !== null) {
+      const attrs = parseTagAttributes(rpMatch[1]);
+      const name = (attrs.n || attrs.name || "").trim();
+      if (!name) continue;
+      const inner = rpMatch[2];
+      const links = [];
+      const rrRe = /<rr([^>]*)>([\s\S]*?)<\/rr>/gi;
+      let rrMatch;
+      while ((rrMatch = rrRe.exec(inner)) !== null) {
+        const rrAttrs = parseTagAttributes(rrMatch[1]);
+        const raw = rrMatch[2].replace(/\s+/g, " ").trim();
+        if (!raw) continue;
+        const parts = raw.split("|").map((p) => p.trim()).filter(Boolean);
+        let target = rrAttrs.to || rrAttrs.t || "";
+        let label = "";
+        let attitude = "";
+        if (!target && parts.length > 0) {
+          const arrowParts = parts[0].split(/->|→|:/).map((p) => p.trim());
+          if (arrowParts.length >= 2) {
+            target = arrowParts[0];
+            label = arrowParts.slice(1).join(": ");
+          } else {
+            target = parts[0];
+          }
+        }
+        if (parts.length >= 2 && !label) {
+          label = parts[1];
+        } else if (parts.length >= 2) {
+          attitude = parts.slice(1).join(" | ");
+        }
+        if (parts.length >= 3 && !attitude) {
+          attitude = parts.slice(2).join(" | ");
+        }
+        if (target) {
+          links.push({ target, label, attitude, raw });
+        }
       }
-      if (!active)
-        return null;
-      const presetId = active.preset?.id ?? active.presetId ?? active.id;
-      if (presetId && spindle2.presets.get) {
-        const full = await spindle2.presets.get(presetId);
-        if (full)
-          return full;
+      const attributes = [];
+      const raRe = /<ra[^>]*>([\s\S]*?)<\/ra>/gi;
+      let raMatch;
+      while ((raMatch = raRe.exec(inner)) !== null) {
+        const pieces = raMatch[1].split("|").map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
+        attributes.push(...pieces);
       }
-      if (active.preset)
-        return active.preset;
-      if (active.id && active.name)
-        return active;
-    }
-  } catch (err) {
-    spindle2.log.warn("[Weft Companion] Could not resolve active preset:", err);
-  }
-  return null;
-}
-function describePresetOverlaps(presetVars, config) {
-  const notes = [];
-  const v = (k) => String(presetVars[k] ?? "off").toLowerCase();
-  if (v("tracker_mode") !== "off" && v("tracker_mode") !== "") {
-    notes.push("tracker_mode is on: cast and clock are read from the reply, and the companion skips its own state snapshot.");
-  } else if (config.features.postTurnStateEngine) {
-    notes.push("tracker_mode is off: the cast only fills from <Relations> or manual entry, so add characters in the Cast tab.");
-  }
-  if (v("surprise") === "on" || v("surprise") === "true") {
-    notes.push("Preset surprise is on: the companion does not roll its own Surprise Elements.");
-  }
-  if (v("dice_mode") === "player" || v("dice_mode") === "everyone") {
-    notes.push(`Preset dice_mode=${v("dice_mode")}: the preset owns dice; the companion rolls nothing.`);
-  } else if (v("dice_mode") === "choices" && config.features.diceArbiter) {
-    notes.push('dice_mode=choices: the companion rolls 1d20 when you tap a CYOA choice. If the preset already rolls for choices, turn off "Dice on tapped choices" in Director.');
-  }
-  return notes;
-}
-async function syncFromActivePreset(spindle2, state, config, explicitPresetId) {
-  const preset = await resolveActivePreset(spindle2, state.chatId, explicitPresetId);
-  if (!preset) {
-    const info = {
-      connected: false,
-      presetId: null,
-      presetName: "No active preset detected",
-      isWeftPreset: false,
-      presetVars: {},
-      notes: []
-    };
-    state.presetSync = info;
-    return info;
-  }
-  const rawVars = preset.metadata?.promptVariables ?? {};
-  const isWeftPreset = looksLikeWeft(preset);
-  if (isWeftPreset) {
-    const target = state.weftVars;
-    for (const key of SYNCABLE_WEFT_KEYS) {
-      const val = rawVars[key];
-      if (val === undefined || val === null || val === "")
-        continue;
-      if (key === "paragraph_cap") {
-        const n = Number(val);
-        if (Number.isFinite(n) && n > 0)
-          target[key] = n;
-      } else if (key === "surprise_chance") {
-        const n = Number(val);
-        if (Number.isFinite(n))
-          target[key] = n > 1 ? n / 100 : n;
-      } else {
-        target[key] = String(val);
-      }
+      results.push({ name, links, attributes });
     }
   }
-  const info = {
-    connected: true,
-    presetId: preset.id,
-    presetName: preset.name,
-    isWeftPreset,
-    presetVars: rawVars,
-    notes: isWeftPreset ? describePresetOverlaps(rawVars, config) : []
-  };
-  state.presetSync = info;
-  return info;
+  return results;
 }
-async function pushVarsToActivePreset(spindle2, state, patch) {
-  if (!spindle2.presets?.update)
-    return { ok: false, error: "Presets update API unavailable" };
-  const safePatch = {};
-  for (const [k, v] of Object.entries(patch))
-    if (isWeftVarKey(k))
-      safePatch[k] = v;
-  if (Object.keys(safePatch).length === 0)
-    return { ok: true };
-  let lastErr = "unknown error";
-  for (let attempt = 0;attempt < 2; attempt++) {
-    const preset = await resolveActivePreset(spindle2, state.chatId, state.presetSync?.presetId);
-    if (!preset)
-      return { ok: false, error: "Active preset not found" };
-    if (!looksLikeWeft(preset))
-      return { ok: false, error: "Active preset is not a Weft preset" };
-    const currentMeta = preset.metadata ?? {};
-    const currentVars = { ...currentMeta.promptVariables ?? {} };
-    const nextVars = { ...currentVars };
-    for (const [k, v] of Object.entries(safePatch)) {
-      if (k === "surprise_chance" && typeof v === "number" && Number(currentVars[k]) > 1) {
-        nextVars[k] = Math.round(v * 100);
-      } else {
-        nextVars[k] = v;
-      }
+
+// src/backend/parsers/statusParser.ts
+function extractTagValue(body, tag) {
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i");
+  const m = body.match(re);
+  return m ? m[1].replace(/\s+/g, " ").trim() : null;
+}
+function extractAllTagValues(body, tag) {
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "gi");
+  const out = [];
+  let m;
+  while ((m = re.exec(body)) !== null) {
+    const val = m[1].replace(/\s+/g, " ").trim();
+    if (val) out.push(val);
+  }
+  return out;
+}
+function slugify(s) {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+var STAT_TAGS = ["str", "dex", "agi", "con", "vit", "int", "wis", "cha", "lck", "per", "end"];
+function parseStatusBlock(text) {
+  const statusRe = /<Status[^>]*>([\s\S]*?)<\/Status>/gi;
+  let lastMatch = null;
+  let m;
+  while ((m = statusRe.exec(text)) !== null) {
+    lastMatch = m;
+  }
+  if (!lastMatch) return null;
+  const body = lastMatch[1];
+  const parsed = {};
+  const nm = extractTagValue(body, "nm") ?? extractTagValue(body, "name");
+  if (nm !== null) parsed.name = nm;
+  const lv = extractTagValue(body, "lv") ?? extractTagValue(body, "level");
+  if (lv !== null) {
+    const num = Number.parseInt(lv.replace(/[^\d-]/g, ""), 10);
+    if (Number.isFinite(num)) parsed.level = num;
+  }
+  const hp = extractTagValue(body, "hp");
+  if (hp !== null) parsed.hp = hp;
+  const mp = extractTagValue(body, "mp");
+  if (mp !== null) parsed.mp = mp;
+  const sp = extractTagValue(body, "sp");
+  if (sp !== null) parsed.sp = sp;
+  const xp = extractTagValue(body, "xp");
+  if (xp !== null) parsed.xp = xp;
+  const pts = extractTagValue(body, "pts");
+  if (pts !== null) {
+    const num = Number.parseInt(pts.replace(/[^\d-]/g, ""), 10);
+    if (Number.isFinite(num)) parsed.points = num;
+  }
+  const cash = extractTagValue(body, "cash");
+  if (cash !== null) parsed.cash = cash;
+  const stats = {};
+  for (const st of STAT_TAGS) {
+    const val = extractTagValue(body, st);
+    if (val !== null) {
+      stats[st.toUpperCase()] = val;
     }
-    try {
-      await spindle2.presets.update(preset.id, {
-        expected_cache_revision: preset.cache_revision,
-        metadata: { ...currentMeta, promptVariables: nextVars }
+  }
+  if (Object.keys(stats).length > 0) {
+    parsed.stats = stats;
+  }
+  const wpnBlock = extractTagValue(body, "wpn");
+  if (wpnBlock !== null) {
+    const items = extractAllTagValues(body.match(/<wpn[^>]*>([\s\S]*?)<\/wpn>/i)?.[1] ?? "", "it");
+    parsed.weapons = items.length > 0 ? items : wpnBlock ? [wpnBlock] : [];
+  }
+  const bagBlockMatch = body.match(/<bag[^>]*>([\s\S]*?)<\/bag>/i);
+  if (bagBlockMatch) {
+    const items = extractAllTagValues(bagBlockMatch[1], "itm");
+    const altItems = items.length > 0 ? items : extractAllTagValues(bagBlockMatch[1], "it");
+    parsed.bag = altItems;
+  }
+  const fxList = extractAllTagValues(body, "fx");
+  if (fxList.length > 0) {
+    parsed.effects = fxList.map((raw) => {
+      const turnMatch = raw.match(/\((\d+)\s*(?:t|turn|turns)\)/i);
+      const remainingTurns = turnMatch ? Number.parseInt(turnMatch[1], 10) : null;
+      const name = raw.replace(/\(\d+\s*(?:t|turn|turns)\)/i, "").trim();
+      return { name: name || raw, remainingTurns, raw };
+    });
+  }
+  const questsBlockMatch = body.match(/<quests[^>]*>([\s\S]*?)<\/quests>/i);
+  if (questsBlockMatch) {
+    const quests = [];
+    const qRe = /<quest([^>]*)>([\s\S]*?)<\/quest>/gi;
+    let qm;
+    while ((qm = qRe.exec(questsBlockMatch[1])) !== null) {
+      const qAttrs = parseTagAttributes(qm[1]);
+      const qBody = qm[2];
+      const title = extractTagValue(qBody, "qt") ?? qAttrs.title ?? qAttrs.n ?? "";
+      if (!title) continue;
+      const objectives = [];
+      const obRe = /<ob([^>]*)>([\s\S]*?)<\/ob>/gi;
+      let obm;
+      while ((obm = obRe.exec(qBody)) !== null) {
+        const obAttrs = parseTagAttributes(obm[1]);
+        const done = obAttrs.x === "1" || obAttrs.done === "true" || obAttrs.checked === "1";
+        const obText = obm[2].replace(/\s+/g, " ").trim();
+        if (obText) objectives.push({ text: obText, done });
+      }
+      const reward = extractTagValue(qBody, "rw") ?? "";
+      const penalty = extractTagValue(qBody, "pn") ?? "";
+      const allDone = objectives.length > 0 && objectives.every((o) => o.done);
+      const status = qAttrs.status === "failed" ? "failed" : qAttrs.status === "completed" || allDone ? "completed" : "active";
+      quests.push({
+        id: slugify(title),
+        title,
+        objectives,
+        reward,
+        penalty,
+        status,
+        updatedAtTurn: 0
       });
-      return { ok: true };
-    } catch (err) {
-      lastErr = String(err?.message ?? err);
-      spindle2.log.warn("[Weft Companion] Failed to update preset variables:", err);
     }
+    parsed.quests = quests;
   }
-  return { ok: false, error: lastErr };
+  return parsed;
 }
 
-// src/backend/preTurn.ts
-var INTERRUPT_RATE_SHIFT = { rare: 0.1, normal: 0, often: -0.1 };
-var TIMER_REFIRE_GAP_TURNS = 3;
-function extractText(content) {
-  if (typeof content === "string")
-    return content;
-  return content.map((part) => typeof part.text === "string" ? part.text : "").filter(Boolean).join(`
-`);
-}
-function withoutRollTag(m) {
-  if (typeof m.content === "string") {
-    const next = stripRollTags(m.content);
-    return next === m.content ? m : { ...m, content: next };
-  }
-  let changed = false;
-  const parts = m.content.map((p) => {
-    if (typeof p.text !== "string")
-      return p;
-    const next = stripRollTags(p.text);
-    if (next === p.text)
-      return p;
-    changed = true;
-    return { ...p, text: next };
-  });
-  return changed ? { ...m, content: parts } : m;
-}
-function isOocHeuristic(text) {
-  const trimmed = text.trim();
-  return /^\(\([\s\S]*\)\)$/.test(trimmed) || /^[\(\[]\s*OOC\b/i.test(trimmed);
-}
-async function handlePreTurnIntercept(spindle2, store, rawMessages, context) {
-  await store.ready;
-  const config = store.getConfig();
-  if (!config.enabled)
-    return rawMessages;
-  if (context.generationType === "quiet")
-    return rawMessages;
-  const lastUserIdxRaw = rawMessages.map((m) => m.role).lastIndexOf("user");
-  const rollTag = lastUserIdxRaw >= 0 ? extractRollTag(extractText(rawMessages[lastUserIdxRaw].content)) : null;
-  const messages = rawMessages.map((m) => m.role === "user" ? withoutRollTag(m) : m);
-  const chatId = context.chatId ?? "default";
-  const state = await store.getChatState(chatId);
-  const syncInfo = await syncFromActivePreset(spindle2, state, config, context.presetId);
-  const pVars = syncInfo.presetVars ?? {};
-  const presetHandlesTracker = String(pVars.tracker_mode ?? "off").toLowerCase() !== "off";
-  const presetHandlesSurprise = String(pVars.surprise ?? "off").toLowerCase() === "on";
-  const lastUserIdx = messages.map((m) => m.role).lastIndexOf("user");
-  const latestUserMsg = lastUserIdx >= 0 ? extractText(messages[lastUserIdx].content) : "";
-  if (!latestUserMsg || isOocHeuristic(latestUserMsg))
-    return messages;
-  const directives = [];
-  const injectedModules = [];
-  let diceSummary;
-  const skipCmd = parseTimeskipCommand(latestUserMsg, state.clock);
-  if (skipCmd) {
-    const landing = skipCmd.expectedClock ? ` Expected landing clock: ${skipCmd.expectedClock.raw}.` : "";
-    const openTimers = state.timers.filter((t) => !t.resolved).map((t) => t.label);
-    const timerNote = openTimers.length > 0 ? ` Evaluate pending timers during this skip: ${openTimers.join("; ")}.` : "";
-    directives.push(`[Timeskip Guidance] Span="${skipCmd.span}" Activity="${skipCmd.activity || "unspecified"}".${landing}${timerNote}`);
-    injectedModules.push("timeskip_math");
-  }
-  if (config.features.diceArbiter && state.weftVars.dice_mode === "choices") {
-    let kind = null;
-    if (rollTag) {
-      kind = rollTag === "none" ? null : rollTag;
-    } else {
-      kind = matchTappedChoice(latestUserMsg, state.lastChoices)?.kind ?? null;
-    }
-    if (kind) {
-      const r = resolveRoll(kind);
-      diceSummary = r.summary;
-      directives.push(`[Weft Dice Roll] Approach=${r.kind} (${r.modifier >= 0 ? "+" : ""}${r.modifier}) | 1d20=${r.roll} -> Total ${r.total} vs DC 12 => ${r.outcome}. Reflect this outcome naturally in the prose; do not mention dice or numbers.`);
-      injectedModules.push("dice_roll");
-    }
-  }
-  const recentQuestions = state.recentEndings.slice(-3).filter((e) => e === "question_or_offer").length;
-  if (recentQuestions >= 1) {
-    directives.push("[Ending Variety] A recent reply already ended with a question or offer. End this reply on an action beat, dialogue line, or atmospheric image instead.");
-    injectedModules.push("ending_variety");
-  }
-  if (config.features.slopTelemetry && state.consecutiveLengthOvershoots >= 2) {
-    directives.push(`[Length Guard] Recent replies exceeded reply_length="${state.weftVars.reply_length}" / paragraph_cap=${state.weftVars.paragraph_cap}. Keep this reply crisp and within cap.`);
-    injectedModules.push("length_guard");
-  }
-  let model;
-  let sceneSummary = "Deterministic only";
-  if (config.features.preTurnDirector) {
-    const recentTurns = messages.filter((m) => m.role !== "system").slice(-6).map((m) => ({ role: m.role, text: extractText(m.content).slice(0, 600) }));
-    const pre = await runDecisionBatch(spindle2, config, { userMessage: latestUserMsg, recentTurns, ...buildCompactDecisionContext(state) }, buildPreTurnQuestions(), context.signal);
-    if (pre) {
-      if (readNoulProb(pre, "is_ooc") >= config.thresholds.ooc) {
-        return messages;
-      }
-      model = pre.model;
-      const modules = store.getModules();
-      const sceneMode = readChoice(pre, "scene_mode");
-      sceneSummary = `Scene: ${sceneMode.choice || "dialogue"} (${Math.round(sceneMode.confidence * 100)}%)`;
-      if (config.features.dynamicModuleRouter && sceneMode.confidence >= config.thresholds.moduleRoute) {
-        const routed = {
-          phone_text: "phone_text",
-          social_media: "social_media",
-          document: "document",
-          intimate: "intimate_guide"
-        };
-        const key = routed[sceneMode.choice];
-        if (key && modules[key]) {
-          directives.push(modules[key]);
-          injectedModules.push(key);
-        }
-      }
-      if (config.features.dynamicModuleRouter && readNoulProb(pre, "needs_prop") >= config.thresholds.moduleRoute && modules.prop) {
-        directives.push(modules.prop);
-        injectedModules.push("prop");
-      }
-      if (config.features.slowBurnGatekeeper) {
-        const presentNpcs = Object.values(state.npcs).filter((n) => n.present);
-        const pushing = readNoulProb(pre, "pushing_intimacy") >= config.thresholds.intimacyGate;
-        if (pushing && state.weftVars.intimacy_gate === "earned" && presentNpcs.length > 0) {
-          const gated = presentNpcs.filter((n) => n.bond < config.intimacyThresholds.minBond || n.spark < config.intimacyThresholds.minSpark);
-          if (gated.length > 0) {
-            directives.push(`[Intimacy Gate \xB7 Earned] ${gated.map((n) => n.name).join(", ")} has not yet crossed earned intimacy thresholds (backbone=${state.weftVars.backbone}). Hold realistic emotional boundaries, deflect or slow escalation in character.`);
-            injectedModules.push("intimacy_gate");
-          }
-        }
-        if (sceneMode.choice === "intimate" && sceneMode.confidence >= config.thresholds.moduleRoute) {
-          state.intimacyTurnCount += 1;
-          const minTurns = SEX_PACE_MIN_TURNS[state.weftVars.sex_pace] ?? 4;
-          if (state.intimacyTurnCount < minTurns) {
-            directives.push(`[Sex Pace \xB7 ${state.weftVars.sex_pace}] Intimate turn ${state.intimacyTurnCount}/${minTurns}. Savor buildup, tactile detail, and character reactions; do not rush to climax yet.`);
-            injectedModules.push(`sex_pace(${state.intimacyTurnCount}/${minTurns})`);
-          }
-          if (!presetHandlesSurprise && config.features.surpriseRoller && Math.random() < (state.weftVars.surprise_chance ?? 0.35)) {
-            const enabledSources = Object.keys(config.surpriseSources).filter((k) => config.surpriseSources[k]);
-            const surprise = readChoice(pre, "surprise_source");
-            const chosenSource = surprise.choice && enabledSources.includes(surprise.choice) ? surprise.choice : enabledSources[Math.floor(Math.random() * enabledSources.length)];
-            if (chosenSource) {
-              directives.push(`[Surprise Element \xB7 ${chosenSource}] Weave one grounded, character-true surprise beat from the "${chosenSource}" category naturally into this turn.`);
-              injectedModules.push(`surprise:${chosenSource}`);
-            }
-          }
-        } else {
-          state.intimacyTurnCount = 0;
-        }
-      }
-      const dueTimer = state.timers.find((t) => !t.resolved && state.turnCount - (t.lastFiredTurn ?? -99) >= TIMER_REFIRE_GAP_TURNS);
-      if (dueTimer && readNoulProb(pre, "fire_timer_or_seed") >= config.thresholds.timerTrigger) {
-        directives.push(`[World Moves] Advance or trigger this pending thread/timer naturally now: "${dueTimer.label}".`);
-        dueTimer.lastFiredTurn = state.turnCount;
-        injectedModules.push("world_moves");
-      }
-      const rate = state.weftVars.interrupt_rate;
-      if (rate !== "never") {
-        const floor = Math.min(0.98, Math.max(0.3, config.thresholds.interruptTrigger + (INTERRUPT_RATE_SHIFT[rate] ?? 0)));
-        if (readNoulProb(pre, "motivated_interrupt") >= floor) {
-          directives.push("[Interrupt Cue] A motivated interruption, arrival, message ping, or environmental shift fits this beat.");
-          injectedModules.push("interrupt_cue");
-        }
-      }
-    }
-  }
-  if (injectedModules.length > 0) {
-    state.decisionLog.unshift({
-      phase: "pre",
-      turn: state.turnCount + 1,
-      model,
-      summary: sceneSummary,
-      injectedModules,
-      diceRoll: diceSummary,
-      timestamp: new Date().toISOString()
+// src/backend/parsers/codexParser.ts
+function parseCodexElements(text) {
+  const out = {
+    lore: [],
+    items: [],
+    notices: [],
+    artifacts: [],
+    dice: [],
+    timeskips: [],
+    chatter: []
+  };
+  const itemRe = /<item([^>]*)>([\s\S]*?)<\/item>/gi;
+  let im;
+  while ((im = itemRe.exec(text)) !== null) {
+    const attrs = parseTagAttributes(im[1]);
+    const inner = stripHtmlTags(im[2]);
+    const parts = inner.split("|").map((p) => p.trim());
+    const title = parts[0] ?? "";
+    if (!title) continue;
+    out.items.push({
+      title,
+      kind: attrs.k || attrs.kind || "item",
+      theme: attrs.th || attrs.theme || "crimson",
+      description: parts[1] ?? "",
+      detail: parts.slice(2).join(" | ")
     });
-    if (state.decisionLog.length > STATE_CAPS.decisionLog)
-      state.decisionLog.length = STATE_CAPS.decisionLog;
   }
-  await store.saveChatState(state);
-  if (!presetHandlesTracker) {
-    const compactState = store.formatCompactState(state);
-    if (compactState) {
-      directives.unshift(`[Weft State Snapshot]
-${compactState}`);
+  const noticeRe = /<Notice([^>]*)>([\s\S]*?)<\/Notice>/gi;
+  let nm;
+  while ((nm = noticeRe.exec(text)) !== null) {
+    const attrs = parseTagAttributes(nm[1]);
+    const body = stripHtmlTags(nm[2]);
+    if (body) {
+      out.notices.push({
+        kind: attrs.k || attrs.kind || "info",
+        text: body
+      });
     }
   }
-  if (directives.length === 0)
-    return messages;
-  const injected = {
-    role: "system",
-    content: directives.join(`
-
-`)
-  };
-  const nextMessages = [...messages];
-  const insertAt = nextMessages.length > 0 && nextMessages[nextMessages.length - 1].role === "assistant" ? nextMessages.length - 1 : nextMessages.length;
-  nextMessages.splice(insertAt, 0, injected);
-  return {
-    messages: nextMessages,
-    breakdown: [{ messageIndex: insertAt, name: "Weft Companion Director (Post-History)" }]
-  };
-}
-
-// src/backend/store.ts
-var DEFAULT_MODULES = {
-  phone_text: "[Weft Dynamic Module \xB7 Texting] Render phone messages using [imsg]/[imreplies]. Keep texts short and authentic to each character.",
-  social_media: "[Weft Dynamic Module \xB7 Social Media] Format social posts/comments with the matching Weft platform template.",
-  document: "[Weft Dynamic Module \xB7 Textual Forms] Use the matching Weft block tag ([DOCUMENT], [LETTER], [RECORD], [TRANSCRIPT], [LOG], [ARCHIVE], [CLIPPING], [ANNOTATION]).",
-  prop: '[Weft Dynamic Module \xB7 Visual Prop] Include a compact <prop> or <item k="got|found|clue|lost"> tag when a focal object appears.',
-  intimate_guide: "[Weft Dynamic Module \xB7 Intimacy Register] Honor sex_pace, explicit_vocab, partner_agency, <vox>, and <sfx> without rushing escalation."
-};
-function normalizeConfig(raw) {
-  const p = raw && typeof raw === "object" ? raw : {};
-  const d = structuredClone(DEFAULT_CONFIG);
-  const obj = (v) => v && typeof v === "object" ? v : {};
-  const thresholds = { ...d.thresholds, ...obj(p.thresholds) };
-  for (const k of Object.keys(thresholds)) {
-    const n = Number(thresholds[k]);
-    thresholds[k] = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : d.thresholds[k];
-  }
-  const intimacy = { ...d.intimacyThresholds, ...obj(p.intimacyThresholds) };
-  for (const k of Object.keys(intimacy)) {
-    const n = Number(intimacy[k]);
-    intimacy[k] = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : d.intimacyThresholds[k];
-  }
-  return {
-    enabled: typeof p.enabled === "boolean" ? p.enabled : d.enabled,
-    decisionConnectionId: typeof p.decisionConnectionId === "string" ? p.decisionConnectionId : "",
-    decisionModel: typeof p.decisionModel === "string" ? p.decisionModel : "",
-    defaultsSaved: p.defaultsSaved === true,
-    features: { ...d.features, ...obj(p.features) },
-    surpriseSources: { ...d.surpriseSources, ...obj(p.surpriseSources) },
-    thresholds,
-    intimacyThresholds: intimacy,
-    defaultWeftVars: { ...DEFAULT_WEFT_VARS, ...obj(p.defaultWeftVars) }
-  };
-}
-function safeChatKey(chatId) {
-  return chatId.replace(/[^a-zA-Z0-9_-]/g, "_");
-}
-
-class WeftStore {
-  spindle;
-  config = structuredClone(DEFAULT_CONFIG);
-  modules = { ...DEFAULT_MODULES };
-  chats = new Map;
-  writeChain = Promise.resolve();
-  ready;
-  constructor(spindle2) {
-    this.spindle = spindle2;
-    this.ready = this.init();
-  }
-  async init() {
-    try {
-      this.config = normalizeConfig(JSON.parse(await this.spindle.storage.read("config.json")));
-    } catch {
-      await this.saveConfig(this.config);
-    }
-    try {
-      const rawMods = JSON.parse(await this.spindle.storage.read("modules.json"));
-      const clean = {};
-      for (const [k, v] of Object.entries(rawMods ?? {}))
-        if (typeof v === "string")
-          clean[k] = v;
-      this.modules = { ...DEFAULT_MODULES, ...clean };
-    } catch {
-      await this.saveModules(this.modules);
+  const loreRe = /<lore([^>]*)>([\s\S]*?)<\/lore>/gi;
+  let lm;
+  while ((lm = loreRe.exec(text)) !== null) {
+    const attrs = parseTagAttributes(lm[1]);
+    const term = (attrs.term || attrs.t || "").trim();
+    const def = stripHtmlTags(lm[2]);
+    if (term) {
+      out.lore.push({ term, definition: def });
     }
   }
-  getConfig() {
-    return this.config;
+  const noteRe = /<note([^>]*)>([\s\S]*?)<\/note>/gi;
+  let noteM;
+  while ((noteM = noteRe.exec(text)) !== null) {
+    const attrs = parseTagAttributes(noteM[1]);
+    const body = noteM[2].trim();
+    if (body) {
+      out.artifacts.push({
+        kind: "note",
+        title: attrs.title || (attrs.from ? `Note from ${attrs.from}` : "Note"),
+        from: attrs.from,
+        theme: attrs.th || attrs.theme,
+        body
+      });
+    }
   }
-  async saveConfig(next) {
-    this.config = normalizeConfig(next);
-    await this.enqueueWrite("config.json", JSON.stringify(this.config, null, 2));
+  const signRe = /<sign([^>]*)>([\s\S]*?)<\/sign>/gi;
+  let signM;
+  while ((signM = signRe.exec(text)) !== null) {
+    const attrs = parseTagAttributes(signM[1]);
+    const body = signM[2].trim();
+    if (body) {
+      out.artifacts.push({
+        kind: "sign",
+        title: attrs.title || "Sign",
+        theme: attrs.th || attrs.theme,
+        body
+      });
+    }
   }
-  getModules() {
-    return this.modules;
+  const screenRe = /<screen([^>]*)>([\s\S]*?)<\/screen>/gi;
+  let scrM;
+  while ((scrM = screenRe.exec(text)) !== null) {
+    const attrs = parseTagAttributes(scrM[1]);
+    const body = scrM[2].trim();
+    if (body) {
+      out.artifacts.push({
+        kind: "screen",
+        title: attrs.title || "Screen",
+        theme: attrs.th || attrs.theme,
+        body
+      });
+    }
   }
-  async saveModules(next) {
-    const clean = {};
-    for (const [k, v] of Object.entries(next ?? {}))
-      if (typeof v === "string")
-        clean[k] = v;
-    this.modules = clean;
-    await this.enqueueWrite("modules.json", JSON.stringify(this.modules, null, 2));
+  const recRe = /\[RECORD:\s*([^\]]+)\]([\s\S]*?)\[\/RECORD\]/gi;
+  let recM;
+  while ((recM = recRe.exec(text)) !== null) {
+    const title = recM[1].trim();
+    const body = recM[2].trim();
+    if (title || body) {
+      out.artifacts.push({
+        kind: "record",
+        title: title || "Record",
+        body
+      });
+    }
   }
-  enqueueWrite(path, body) {
-    this.writeChain = this.writeChain.catch(() => {}).then(() => this.spindle.storage.write(path, body)).catch((err) => {
-      this.spindle.log.warn(`[Weft Companion] Could not write ${path}:`, err);
+  const diceRe = /<Dice([^>]*)>([\s\S]*?)<\/Dice>/gi;
+  let dm;
+  while ((dm = diceRe.exec(text)) !== null) {
+    const attrs = parseTagAttributes(dm[1]);
+    const raw = stripHtmlTags(dm[2]);
+    if (!raw) continue;
+    const exprMatch = raw.match(/\b(\d*d\d+(?:\s*[+-]\s*\d+)?)\b/i);
+    const totalMatch = raw.match(/(?:=|total[:\s]*|->|→)\s*(\d+)/i);
+    const rollMatch = raw.match(/\[(\d+)\]|\((\d+)\)/);
+    const parts = raw.split("|").map((p) => p.trim());
+    out.dice.push({
+      source: "model",
+      kind: attrs.k || attrs.kind || parts[0] || "check",
+      expression: exprMatch ? exprMatch[1] : "",
+      roll: rollMatch ? Number.parseInt(rollMatch[1] ?? rollMatch[2], 10) : null,
+      total: totalMatch ? Number.parseInt(totalMatch[1], 10) : null,
+      outcome: parts.length > 1 ? parts[parts.length - 1] : raw,
+      raw
     });
-    return this.writeChain;
   }
-  createEmptyChatState(chatId) {
-    return {
-      chatId,
-      turnCount: 0,
-      intimacyTurnCount: 0,
-      consecutiveLengthOvershoots: 0,
-      clock: null,
-      place: "",
-      weather: "",
-      arc: "setup",
-      phase: "Early Simmer",
-      recentEndings: [],
-      npcs: {},
-      timers: [],
-      timeskips: [],
-      items: [],
-      lore: [],
-      props: [],
-      lastChoices: [],
-      statusWindow: null,
-      decisionLog: [],
-      weftVars: { ...this.config.defaultWeftVars },
-      lastTelemetry: null
+  const tsRe = /<Timeskip([^>]*)>([\s\S]*?)<\/Timeskip>/gi;
+  let tsm;
+  while ((tsm = tsRe.exec(text)) !== null) {
+    const attrs = parseTagAttributes(tsm[1]);
+    const raw = stripHtmlTags(tsm[2]);
+    if (!raw) continue;
+    const parts = raw.split("|").map((p) => p.trim());
+    out.timeskips.push({
+      duration: attrs.d || attrs.duration || parts[0] || "Timeskip",
+      summary: parts.length > 1 ? parts.slice(1).join(" | ") : raw,
+      raw
+    });
+  }
+  const chatterRe = /<NPC_Inner_Chatter[^>]*>([\s\S]*?)<\/NPC_Inner_Chatter>/gi;
+  let chm;
+  while ((chm = chatterRe.exec(text)) !== null) {
+    const lines = chm[1].split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    for (const line of lines) {
+      const clean = stripHtmlTags(line);
+      const colonIdx = clean.indexOf(":");
+      if (colonIdx > 0) {
+        out.chatter.push({
+          speaker: clean.slice(0, colonIdx).trim(),
+          text: clean.slice(colonIdx + 1).trim()
+        });
+      } else if (clean) {
+        out.chatter.push({ speaker: "Overheard", text: clean });
+      }
+    }
+  }
+  return out;
+}
+
+// src/backend/parsers/commsParser.ts
+function extractBlocks(text, startMarker, endMarker) {
+  const escapedStart = startMarker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedEnd = endMarker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`${escapedStart}([\\s\\S]*?)${escapedEnd}`, "gi");
+  const blocks = [];
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    blocks.push(m[1]);
+  }
+  return blocks;
+}
+function parseCommsBlocks(text) {
+  const threads = [];
+  const phoneBlocks = extractBlocks(text, "<!-- PHONE_MESSAGES_START -->", "<!-- PHONE_MESSAGES_END -->");
+  for (const block of phoneBlocks) {
+    let title = "Phone Messages";
+    const messages = [];
+    const replies = [];
+    const participants = /* @__PURE__ */ new Set();
+    const phoneMatch = block.match(/\[phone\]([\s\S]*?)\[\/phone\]/i);
+    if (phoneMatch) {
+      title = phoneMatch[1].split("|")[0].trim() || title;
+    }
+    const msgRe = /\[imsg([^\]]*)\]([\s\S]*?)\[\/imsg\]/gi;
+    let mm;
+    while ((mm = msgRe.exec(block)) !== null) {
+      const meta = mm[1].trim();
+      const body = mm[2].trim();
+      const parts = body.split("|").map((p) => p.trim());
+      let sender = meta.replace(/^[:=\s]+/, "") || "";
+      let msgText = body;
+      let timestamp;
+      if (!sender && parts.length >= 2) {
+        sender = parts[0];
+        msgText = parts[1];
+        timestamp = parts[2];
+      } else if (parts.length >= 2 && sender) {
+        msgText = parts[0];
+        timestamp = parts[1];
+      }
+      const isSelf = /^(me|you|self|pc|sent)$/i.test(sender);
+      if (sender) participants.add(sender);
+      if (msgText) {
+        messages.push({ sender: sender || "Contact", text: msgText, timestamp, isSelf });
+      }
+    }
+    const repMatch = block.match(/\[imreplies\]([\s\S]*?)\[\/imreplies\]/i);
+    if (repMatch) {
+      replies.push(
+        ...repMatch[1].split(/\||\r?\n/).map((r) => r.trim()).filter(Boolean)
+      );
+    }
+    if (messages.length > 0 || replies.length > 0) {
+      threads.push({
+        platform: "phone",
+        title,
+        participants: Array.from(participants),
+        messages,
+        replies
+      });
+    }
+  }
+  const dcBlocks = extractBlocks(text, "<!-- DC_START -->", "<!-- DC_END -->");
+  for (const block of dcBlocks) {
+    let title = "#general";
+    const participants = [];
+    const messages = [];
+    const replies = [];
+    const chMatch = block.match(/\[dcchannel\]([\s\S]*?)\[\/dcchannel\]/i);
+    if (chMatch) title = chMatch[1].trim();
+    const memMatch = block.match(/\[dcmembers\]([\s\S]*?)\[\/dcmembers\]/i);
+    if (memMatch) {
+      participants.push(
+        ...memMatch[1].split(/[,|]/).map((s) => s.trim()).filter(Boolean)
+      );
+    }
+    const msgRe = /\[dcmsg\]([\s\S]*?)\[\/dcmsg\]/gi;
+    let mm;
+    while ((mm = msgRe.exec(block)) !== null) {
+      const parts = mm[1].split("|").map((p) => p.trim());
+      const sender = parts[0] || "User";
+      const msgText = parts[1] ?? parts[0] ?? "";
+      const timestamp = parts[2];
+      if (msgText) messages.push({ sender, text: msgText, timestamp });
+    }
+    const repMatch = block.match(/\[dcreplies\]([\s\S]*?)\[\/dcreplies\]/i);
+    if (repMatch) {
+      replies.push(
+        ...repMatch[1].split(/\||\r?\n/).map((r) => r.trim()).filter(Boolean)
+      );
+    }
+    if (messages.length > 0 || replies.length > 0) {
+      threads.push({ platform: "discord", title, participants, messages, replies });
+    }
+  }
+  const twBlocks = extractBlocks(text, "<!-- TW_START -->", "<!-- TW_END -->");
+  for (const block of twBlocks) {
+    let title = "Social Feed";
+    const participants = /* @__PURE__ */ new Set();
+    const messages = [];
+    const replies = [];
+    const postRe = /\[twpost\]([\s\S]*?)\[\/twpost\]/gi;
+    let pm;
+    while ((pm = postRe.exec(block)) !== null) {
+      const parts = pm[1].split("|").map((p) => p.trim());
+      const sender = parts[0] || "@user";
+      const msgText = parts[1] ?? parts[0] ?? "";
+      const timestamp = parts[2];
+      participants.add(sender);
+      title = sender;
+      if (msgText) messages.push({ sender, text: msgText, timestamp });
+    }
+    const repRe = /\[twreply\]([\s\S]*?)\[\/twreply\]/gi;
+    let rm;
+    while ((rm = repRe.exec(block)) !== null) {
+      const parts = rm[1].split("|").map((p) => p.trim());
+      const sender = parts[0] || "@reply";
+      const msgText = parts[1] ?? parts[0] ?? "";
+      participants.add(sender);
+      if (msgText) messages.push({ sender, text: msgText });
+    }
+    const actMatch = block.match(/\[twactions\]([\s\S]*?)\[\/twactions\]/i);
+    if (actMatch) {
+      replies.push(
+        ...actMatch[1].split(/\||\r?\n/).map((r) => r.trim()).filter(Boolean)
+      );
+    }
+    if (messages.length > 0 || replies.length > 0) {
+      threads.push({
+        platform: "twitter",
+        title,
+        participants: Array.from(participants),
+        messages,
+        replies
+      });
+    }
+  }
+  return threads;
+}
+
+// src/backend/parsers/index.ts
+function parseTurnOutput(rawText, healUnclosed = true) {
+  const healed = healUnclosed ? healWeftXml(rawText) : { text: rawText, healed: false, healedTags: [] };
+  const text = healed.text;
+  const scene = parseSceneTag(text);
+  const ws = parseWorldState(text);
+  const relations = parseRelations(text);
+  const status = parseStatusBlock(text);
+  const choices = parseChoices(text);
+  const codex = parseCodexElements(text);
+  const comms = parseCommsBlocks(text);
+  return {
+    healed: healed.healed,
+    healedTags: healed.healedTags,
+    scene,
+    pcFields: ws.pcFields,
+    npcs: ws.npcs,
+    offscreen: ws.offscreen,
+    relations,
+    status,
+    threads: ws.threads,
+    seeds: ws.seeds,
+    timers: ws.timers,
+    arc: ws.arc,
+    phase: ws.phase,
+    timeskips: codex.timeskips,
+    choices,
+    lore: codex.lore,
+    items: codex.items,
+    notices: codex.notices,
+    artifacts: codex.artifacts,
+    comms,
+    dice: codex.dice,
+    chatter: codex.chatter
+  };
+}
+
+// src/backend/engine/reconciler.ts
+function normalizeKey(input) {
+  return input.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+}
+function parseIntField(val) {
+  if (!val) return null;
+  const m = val.match(/-?\d+/);
+  return m ? Number.parseInt(m[0], 10) : null;
+}
+function ensureCastMember(state, name, turn) {
+  const key = normalizeKey(name);
+  let member = state.cast[key];
+  if (!member) {
+    member = {
+      id: key,
+      name: name.trim(),
+      isPc: false,
+      location: "",
+      mood: "",
+      bond: null,
+      spark: null,
+      heat: null,
+      thinking: "",
+      want: "",
+      secret: "",
+      offscreen: "",
+      relations: [],
+      attributes: [],
+      extraFields: {},
+      lastSeenTurn: turn
     };
+    state.cast[key] = member;
+  } else {
+    member.lastSeenTurn = turn;
+  }
+  return member;
+}
+function reconcileTurn(state, opts) {
+  const swipeId = opts.swipeId || "default";
+  const contentHash = computeContentHash(opts.rawContent);
+  const existing = state.processedMessages[opts.messageId];
+  if (existing && existing.swipeId === swipeId && existing.contentHash === contentHash) {
+    return { applied: false, reason: "duplicate", turnNumber: existing.turnNumber };
+  }
+  const isReplacement = Boolean(existing);
+  const turnNumber = existing ? existing.turnNumber : state.turnCount + 1;
+  if (!existing) {
+    state.turnCount = turnNumber;
+  }
+  state.processedMessages[opts.messageId] = {
+    messageId: opts.messageId,
+    swipeId,
+    contentHash,
+    turnNumber,
+    processedAt: Date.now()
+  };
+  const { parsed, config } = opts;
+  if (parsed.healed) {
+    state.diagnostics.healedTagCount += parsed.healedTags.length;
+  }
+  if (parsed.scene) {
+    const hasTimeskip = parsed.timeskips.length > 0;
+    const { clock, warning } = config.guardrails.enforceClockContinuity ? validateClockTransition(state.scene.clock, parsed.scene.clock, hasTimeskip) : { clock: parsed.scene.clock, warning: null };
+    if (warning) {
+      state.diagnostics.clockRolloverWarnings = [
+        ...state.diagnostics.clockRolloverWarnings.slice(-9),
+        `Turn ${turnNumber}: ${warning}`
+      ];
+    }
+    state.scene = {
+      location: parsed.scene.location || state.scene.location,
+      mood: parsed.scene.mood || state.scene.mood,
+      style: parsed.scene.style,
+      theme: parsed.scene.theme || state.scene.theme,
+      raw: parsed.scene.raw || state.scene.raw,
+      clock,
+      updatedAtTurn: turnNumber
+    };
+  }
+  if (Object.keys(parsed.pcFields).length > 0) {
+    const pf = parsed.pcFields;
+    if (pf.name) state.player.name = pf.name;
+    if (pf.location || pf.loc) state.player.location = pf.location || pf.loc;
+    if (pf.appearance || pf.look) state.player.appearance = pf.appearance || pf.look;
+    for (const [k, v] of Object.entries(pf)) {
+      if (!["name", "location", "loc", "appearance", "look"].includes(k)) {
+        state.player.extraFields[k] = v;
+      }
+    }
+  }
+  if (parsed.status) {
+    const st = parsed.status;
+    if (st.name) state.player.name = st.name;
+    if (st.level !== void 0 && st.level !== null) state.player.level = st.level;
+    if (st.hp) state.player.hp = st.hp;
+    if (st.mp) state.player.mp = st.mp;
+    if (st.sp) state.player.sp = st.sp;
+    if (st.xp) state.player.xp = st.xp;
+    if (st.points !== void 0 && st.points !== null) state.player.points = st.points;
+    if (st.cash) state.player.cash = st.cash;
+    if (st.stats) state.player.stats = { ...state.player.stats, ...st.stats };
+    if (st.weapons) state.player.weapons = st.weapons;
+    if (st.bag) state.player.bag = st.bag;
+    if (st.effects) {
+      state.player.effects = st.effects.filter(
+        (fx) => fx.remainingTurns === null || fx.remainingTurns > 0
+      );
+    } else if (!isReplacement && state.player.effects.length > 0) {
+      state.player.effects = state.player.effects.map(
+        (fx) => fx.remainingTurns !== null ? { ...fx, remainingTurns: fx.remainingTurns - 1 } : fx
+      ).filter((fx) => fx.remainingTurns === null || fx.remainingTurns > 0);
+    }
+    if (st.quests) {
+      for (const q of st.quests) {
+        const idx = state.player.quests.findIndex((existingQ) => existingQ.id === q.id);
+        const updatedQ = { ...q, updatedAtTurn: turnNumber };
+        if (idx >= 0) {
+          state.player.quests[idx] = updatedQ;
+        } else {
+          state.player.quests.push(updatedQ);
+        }
+      }
+    }
+  }
+  for (const npc of parsed.npcs) {
+    const member = ensureCastMember(state, npc.name, turnNumber);
+    const f = npc.fields;
+    if (f.location || f.loc) member.location = f.location || f.loc;
+    if (f.mood || f.state) member.mood = f.mood || f.state;
+    const bond = parseIntField(f.bond);
+    if (bond !== null) member.bond = bond;
+    const spark = parseIntField(f.spark);
+    if (spark !== null) member.spark = spark;
+    const heat = parseIntField(f.heat);
+    if (heat !== null) member.heat = heat;
+    if (f.thinking || f.think) member.thinking = f.thinking || f.think;
+    if (f.want || f.wants) member.want = f.want || f.wants;
+    if (f.secret) member.secret = f.secret;
+    for (const [k, v] of Object.entries(f)) {
+      if (![
+        "name",
+        "npc",
+        "location",
+        "loc",
+        "mood",
+        "state",
+        "bond",
+        "spark",
+        "heat",
+        "thinking",
+        "think",
+        "want",
+        "wants",
+        "secret"
+      ].includes(k)) {
+        member.extraFields[k] = v;
+      }
+    }
+  }
+  for (const off of parsed.offscreen) {
+    const member = ensureCastMember(state, off.name, turnNumber);
+    if (off.activity) member.offscreen = off.activity;
+    if (off.bond !== null) member.bond = off.bond;
+    if (off.spark !== null) member.spark = off.spark;
+  }
+  for (const rel of parsed.relations) {
+    const member = ensureCastMember(state, rel.name, turnNumber);
+    if (state.player.name && normalizeKey(rel.name) === normalizeKey(state.player.name)) {
+      member.isPc = true;
+    }
+    if (rel.links.length > 0) {
+      for (const link of rel.links) {
+        const idx = member.relations.findIndex(
+          (r) => normalizeKey(r.target) === normalizeKey(link.target)
+        );
+        if (idx >= 0) {
+          member.relations[idx] = link;
+        } else {
+          member.relations.push(link);
+        }
+      }
+    }
+    if (rel.attributes.length > 0) {
+      const merged = /* @__PURE__ */ new Set([...member.attributes, ...rel.attributes]);
+      member.attributes = Array.from(merged);
+    }
+  }
+  if (parsed.arc) state.world.arc = parsed.arc;
+  if (parsed.phase) state.world.phase = parsed.phase;
+  for (const tText of parsed.threads) {
+    const id = normalizeKey(tText.slice(0, 48));
+    const idx = state.world.threads.findIndex((t) => t.id === id);
+    if (idx >= 0) {
+      state.world.threads[idx] = { id, text: tText, status: "active", updatedAtTurn: turnNumber };
+    } else {
+      state.world.threads.push({ id, text: tText, status: "active", updatedAtTurn: turnNumber });
+    }
+  }
+  for (const s of parsed.seeds) {
+    const id = normalizeKey(s.label);
+    const idx = state.world.seeds.findIndex((e) => e.id === id);
+    if (idx >= 0) {
+      const prev = state.world.seeds[idx];
+      state.world.seeds[idx] = {
+        id,
+        label: s.label,
+        count: Math.max(prev.count, s.count),
+        max: s.max ?? prev.max,
+        raw: s.raw,
+        updatedAtTurn: turnNumber
+      };
+    } else {
+      state.world.seeds.push({
+        id,
+        label: s.label,
+        count: s.count,
+        max: s.max,
+        raw: s.raw,
+        updatedAtTurn: turnNumber
+      });
+    }
+  }
+  for (const tm of parsed.timers) {
+    const id = normalizeKey(tm.label);
+    const idx = state.world.timers.findIndex((e) => e.id === id);
+    const entry = {
+      id,
+      label: tm.label,
+      remaining: tm.remaining,
+      unit: tm.unit,
+      expired: tm.remaining <= 0,
+      raw: tm.raw,
+      updatedAtTurn: turnNumber
+    };
+    if (idx >= 0) {
+      state.world.timers[idx] = entry;
+    } else {
+      state.world.timers.push(entry);
+    }
+  }
+  for (const ts of parsed.timeskips) {
+    const dup = state.world.timeskips.some(
+      (e) => e.turn === turnNumber && e.raw === ts.raw
+    );
+    if (!dup) {
+      state.world.timeskips.push({
+        turn: turnNumber,
+        duration: ts.duration,
+        summary: ts.summary,
+        raw: ts.raw
+      });
+    }
+  }
+  for (const l of parsed.lore) {
+    const key = normalizeKey(l.term);
+    const existingLore = state.codex.lore[key];
+    const isStub = !l.definition || l.definition.trim().toLowerCase() === l.term.trim().toLowerCase();
+    if (!existingLore) {
+      state.codex.lore[key] = {
+        term: l.term,
+        definition: isStub ? "" : l.definition,
+        firstSeenTurn: turnNumber,
+        lastSeenTurn: turnNumber
+      };
+    } else {
+      existingLore.lastSeenTurn = turnNumber;
+      if (!isStub && (!config.guardrails.preserveLoreDefinitions || !existingLore.definition || l.definition.length > existingLore.definition.length)) {
+        existingLore.definition = l.definition;
+      }
+    }
+  }
+  for (const item of parsed.items) {
+    const id = `${turnNumber}_${normalizeKey(item.title)}`;
+    if (!state.codex.items.some((e) => e.id === id)) {
+      state.codex.items.push({ ...item, id, turn: turnNumber });
+    }
+  }
+  for (const notice of parsed.notices) {
+    const id = `${turnNumber}_${computeContentHash(`${notice.kind}:${notice.text}`)}`;
+    if (!state.codex.notices.some((e) => e.id === id)) {
+      state.codex.notices.push({ id, kind: notice.kind, text: notice.text, turn: turnNumber });
+    }
+  }
+  for (const art of parsed.artifacts) {
+    const id = `${turnNumber}_${art.kind}_${computeContentHash(`${art.title}:${art.body}`)}`;
+    if (!state.codex.artifacts.some((e) => e.id === id)) {
+      state.codex.artifacts.push({ ...art, id, turn: turnNumber });
+    }
+  }
+  for (const thread of parsed.comms) {
+    const id = `${turnNumber}_${thread.platform}_${computeContentHash(
+      `${thread.title}:${thread.messages.length}`
+    )}`;
+    if (!state.codex.comms.some((e) => e.id === id)) {
+      state.codex.comms.push({ ...thread, id, turn: turnNumber });
+    }
+  }
+  for (const d of parsed.dice) {
+    const id = `${turnNumber}_dice_${computeContentHash(d.raw)}`;
+    if (!state.codex.diceLog.some((e) => e.id === id)) {
+      state.codex.diceLog.push({ ...d, id, turn: turnNumber });
+    }
+  }
+  for (const ch of parsed.chatter) {
+    const id = `${turnNumber}_ch_${computeContentHash(`${ch.speaker}:${ch.text}`)}`;
+    if (!state.codex.chatter.some((e) => e.id === id)) {
+      state.codex.chatter.push({ id, speaker: ch.speaker, text: ch.text, turn: turnNumber });
+    }
+  }
+  if (parsed.choices.length > 0) {
+    state.choices = parsed.choices;
+  }
+  state.pendingRoll = null;
+  state.pendingTimeskip = null;
+  state.diagnostics.lastPostTurnAt = Date.now();
+  state.updatedAt = Date.now();
+  return {
+    applied: true,
+    reason: isReplacement ? "replaced_swipe" : "applied",
+    turnNumber
+  };
+}
+
+// src/backend/engine/rebuild.ts
+function getActiveMessageContent(msg) {
+  if (Array.isArray(msg.swipes) && msg.swipes.length > 0 && typeof msg.activeSwipeIndex === "number" && msg.swipes[msg.activeSwipeIndex]) {
+    const active = msg.swipes[msg.activeSwipeIndex];
+    return {
+      content: active.content ?? msg.content ?? "",
+      swipeId: active.id ?? msg.swipeId ?? `swipe_${msg.activeSwipeIndex}`
+    };
+  }
+  return {
+    content: msg.content ?? "",
+    swipeId: msg.swipeId ?? "default"
+  };
+}
+function rebuildStateFromMessages(chatId, messages, config) {
+  const fresh = createEmptyChatState(chatId);
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    if (!msg || msg.isHidden || msg.role !== "assistant") continue;
+    const { content, swipeId } = getActiveMessageContent(msg);
+    if (!content.trim()) continue;
+    const parsed = parseTurnOutput(content, config.guardrails.healUnclosedTags);
+    reconcileTurn(fresh, {
+      messageId: msg.id || `msg_${i}`,
+      swipeId,
+      rawContent: content,
+      parsed,
+      config
+    });
+  }
+  return fresh;
+}
+
+// src/backend/preset/schema.ts
+function coercePresetVariableValue(def, rawValue) {
+  switch (def.type) {
+    case "switch": {
+      if (typeof rawValue === "boolean") return rawValue ? 1 : 0;
+      if (typeof rawValue === "number") return rawValue > 0 ? 1 : 0;
+      if (typeof rawValue === "string") {
+        const lower = rawValue.trim().toLowerCase();
+        return lower === "1" || lower === "true" || lower === "on" ? 1 : 0;
+      }
+      return 0;
+    }
+    case "slider": {
+      let num = typeof rawValue === "number" ? rawValue : Number(rawValue);
+      if (!Number.isFinite(num)) {
+        num = typeof def.default === "number" ? def.default : def.min ?? 0;
+      }
+      if (typeof def.min === "number") num = Math.max(def.min, num);
+      if (typeof def.max === "number") num = Math.min(def.max, num);
+      if (typeof def.step === "number" && def.step > 0) {
+        const base = typeof def.min === "number" ? def.min : 0;
+        num = base + Math.round((num - base) / def.step) * def.step;
+      }
+      return num;
+    }
+    case "select": {
+      const str = String(rawValue ?? "");
+      if (Array.isArray(def.options) && def.options.length > 0) {
+        const exact = def.options.find((o) => o.id === str);
+        if (exact) return exact.id;
+        return def.options[0].id;
+      }
+      return str;
+    }
+    case "text":
+    case "textarea":
+    default:
+      return rawValue === null || rawValue === void 0 ? "" : String(rawValue);
+  }
+}
+function extractPresetVariables(preset) {
+  const out = [];
+  const pv = preset.metadata?.promptVariables ?? {};
+  const blocks = Array.isArray(preset.prompt_order) ? preset.prompt_order : [];
+  for (const block of blocks) {
+    if (!Array.isArray(block.variables) || block.variables.length === 0) continue;
+    const blockVals = pv[block.id] ?? {};
+    for (const def of block.variables) {
+      const rawVal = def.name in blockVals ? blockVals[def.name] : def.default ?? (def.type === "switch" ? 0 : def.type === "slider" ? def.min ?? 0 : "");
+      out.push({
+        blockId: block.id,
+        blockName: block.name,
+        name: def.name,
+        label: def.label || def.name.replace(/_/g, " "),
+        type: def.type,
+        value: coercePresetVariableValue(def, rawVal),
+        options: def.options,
+        min: def.min,
+        max: def.max,
+        step: def.step
+      });
+    }
+  }
+  return out;
+}
+
+// src/backend/preset/bridge.ts
+async function getActivePresetSnapshot(spindle, chatId) {
+  if (!spindle.presets?.getActive || !spindle.presets?.get) {
+    return {
+      presetId: null,
+      presetName: "",
+      source: "none",
+      cacheRevision: null,
+      variables: [],
+      error: "presets permission or API unavailable"
+    };
+  }
+  try {
+    const active = await spindle.presets.getActive(chatId);
+    const presetId = active?.preset_id ?? null;
+    if (!presetId) {
+      return {
+        presetId: null,
+        presetName: "",
+        source: active?.source ?? "none",
+        cacheRevision: null,
+        variables: []
+      };
+    }
+    const preset = await spindle.presets.get(presetId);
+    if (!preset) {
+      return {
+        presetId,
+        presetName: "",
+        source: active?.source ?? "none",
+        cacheRevision: null,
+        variables: [],
+        error: `Preset ${presetId} not found`
+      };
+    }
+    return {
+      presetId: preset.id,
+      presetName: preset.name,
+      source: active?.source ?? "chat",
+      cacheRevision: preset.cache_revision,
+      variables: extractPresetVariables(preset)
+    };
+  } catch (err) {
+    return {
+      presetId: null,
+      presetName: "",
+      source: "none",
+      cacheRevision: null,
+      variables: [],
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+async function updatePresetVariable(spindle, presetId, blockId, varName, rawValue) {
+  if (!spindle.presets?.get || !spindle.presets?.update) {
+    return { ok: false, error: "presets API unavailable" };
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const preset = await spindle.presets.get(presetId);
+    if (!preset) return { ok: false, error: `Preset ${presetId} not found` };
+    const block = preset.prompt_order?.find((b) => b.id === blockId);
+    const varDef = block?.variables?.find((v) => v.name === varName);
+    if (!block || !varDef) {
+      return { ok: false, error: `Variable ${varName} not found on block ${blockId}` };
+    }
+    const coerced = coercePresetVariableValue(varDef, rawValue);
+    const prevPv = preset.metadata?.promptVariables ?? {};
+    const nextPv = {
+      ...prevPv,
+      [blockId]: {
+        ...prevPv[blockId] ?? {},
+        [varName]: coerced
+      }
+    };
+    try {
+      const updated = await spindle.presets.update(presetId, {
+        expected_cache_revision: preset.cache_revision,
+        metadata: {
+          ...preset.metadata ?? {},
+          promptVariables: nextPv
+        }
+      });
+      return { ok: true, preset: updated };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isRevisionConflict = /revision|conflict|409/i.test(msg);
+      if (isRevisionConflict && attempt === 0) {
+        continue;
+      }
+      return { ok: false, error: msg };
+    }
+  }
+  return { ok: false, error: "Failed to update preset after retry" };
+}
+
+// src/backend/runtime/correlation.ts
+var DEFAULT_TTL_MS = 9e4;
+var GenerationCoordinator = class {
+  pendingByChat = /* @__PURE__ */ new Map();
+  activeByGenId = /* @__PURE__ */ new Map();
+  ttlMs;
+  constructor(ttlMs = DEFAULT_TTL_MS) {
+    this.ttlMs = ttlMs;
+  }
+  registerInterception(entry, signal) {
+    this.pruneExpired();
+    const record = {
+      ...entry,
+      startedAt: Date.now()
+    };
+    this.pendingByChat.set(entry.chatId, record);
+    if (signal) {
+      const onAbort = () => {
+        const current = this.pendingByChat.get(entry.chatId);
+        if (current === record) {
+          this.pendingByChat.delete(entry.chatId);
+        }
+        if (record.generationId) {
+          this.activeByGenId.delete(record.generationId);
+        }
+      };
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+    }
+    return record;
+  }
+  bindGenerationStarted(chatId, generationId) {
+    this.pruneExpired();
+    const pending = this.pendingByChat.get(chatId);
+    if (!pending) return null;
+    pending.generationId = generationId;
+    this.activeByGenId.set(generationId, pending);
+    return pending;
+  }
+  consumeGenerationEnded(chatId, generationId) {
+    this.pruneExpired();
+    if (generationId && this.activeByGenId.has(generationId)) {
+      const rec = this.activeByGenId.get(generationId);
+      this.activeByGenId.delete(generationId);
+      if (this.pendingByChat.get(chatId) === rec) {
+        this.pendingByChat.delete(chatId);
+      }
+      return rec;
+    }
+    const pending = this.pendingByChat.get(chatId) ?? null;
+    if (pending) {
+      this.pendingByChat.delete(chatId);
+      if (pending.generationId) {
+        this.activeByGenId.delete(pending.generationId);
+      }
+    }
+    return pending;
+  }
+  clearStopped(chatId, generationId) {
+    this.consumeGenerationEnded(chatId, generationId);
+  }
+  peek(chatId) {
+    this.pruneExpired();
+    return this.pendingByChat.get(chatId) ?? null;
+  }
+  pruneExpired() {
+    const now = Date.now();
+    for (const [chatId, rec] of this.pendingByChat.entries()) {
+      if (now - rec.startedAt > this.ttlMs) {
+        this.pendingByChat.delete(chatId);
+        if (rec.generationId) {
+          this.activeByGenId.delete(rec.generationId);
+        }
+      }
+    }
+    for (const [genId, rec] of this.activeByGenId.entries()) {
+      if (now - rec.startedAt > this.ttlMs) {
+        this.activeByGenId.delete(genId);
+      }
+    }
+  }
+};
+
+// src/backend/storage/store.ts
+var CONFIG_PATH = "config.json";
+var MODULES_PATH = "modules.json";
+function statePath(chatId) {
+  const safe = chatId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return `states/chat_${safe}.json`;
+}
+function mergeConfig(raw) {
+  if (!raw || typeof raw !== "object") {
+    return structuredClone(DEFAULT_CONFIG);
+  }
+  const r = raw;
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    ownership: { ...DEFAULT_CONFIG.ownership, ...r.ownership ?? {} },
+    decisionDirector: { ...DEFAULT_CONFIG.decisionDirector, ...r.decisionDirector ?? {} },
+    guardrails: { ...DEFAULT_CONFIG.guardrails, ...r.guardrails ?? {} },
+    ui: { ...DEFAULT_CONFIG.ui, ...r.ui ?? {} }
+  };
+}
+function migrateChatState(chatId, raw) {
+  const base = createEmptyChatState(chatId);
+  if (!raw || typeof raw !== "object") return base;
+  const r = raw;
+  if (r.schemaVersion === SCHEMA_VERSION) {
+    return {
+      ...base,
+      ...r,
+      scene: { ...base.scene, ...r.scene ?? {}, clock: { ...base.scene.clock, ...r.scene?.clock ?? {} } },
+      player: { ...base.player, ...r.player ?? {} },
+      world: { ...base.world, ...r.world ?? {} },
+      codex: { ...base.codex, ...r.codex ?? {} },
+      diagnostics: { ...base.diagnostics, ...r.diagnostics ?? {} },
+      processedMessages: r.processedMessages ?? {},
+      cast: r.cast ?? {},
+      choices: Array.isArray(r.choices) ? r.choices : []
+    };
+  }
+  base.turnCount = typeof r.turnCount === "number" ? r.turnCount : 0;
+  if (r.scene && typeof r.scene === "object") {
+    base.scene.location = String(r.scene.location ?? "");
+    base.scene.mood = String(r.scene.mood ?? "");
+  }
+  return base;
+}
+var WeftStore = class {
+  spindle;
+  configCache = null;
+  modulesCache = null;
+  stateCache = /* @__PURE__ */ new Map();
+  constructor(spindle) {
+    this.spindle = spindle;
+  }
+  async getConfig() {
+    if (this.configCache) return this.configCache;
+    try {
+      const raw = await this.spindle.storage.read(CONFIG_PATH);
+      this.configCache = raw ? mergeConfig(JSON.parse(raw)) : structuredClone(DEFAULT_CONFIG);
+    } catch {
+      this.configCache = structuredClone(DEFAULT_CONFIG);
+    }
+    return this.configCache;
+  }
+  async saveConfig(patch) {
+    const current = await this.getConfig();
+    const next = mergeConfig({
+      ...current,
+      ...patch,
+      ownership: { ...current.ownership, ...patch.ownership ?? {} },
+      decisionDirector: { ...current.decisionDirector, ...patch.decisionDirector ?? {} },
+      guardrails: { ...current.guardrails, ...patch.guardrails ?? {} },
+      ui: { ...current.ui, ...patch.ui ?? {} }
+    });
+    this.configCache = next;
+    await this.spindle.storage.write(CONFIG_PATH, JSON.stringify(next, null, 2));
+    return next;
+  }
+  async getModules() {
+    if (this.modulesCache) return this.modulesCache;
+    try {
+      const raw = await this.spindle.storage.read(MODULES_PATH);
+      const parsed = raw ? JSON.parse(raw) : null;
+      this.modulesCache = Array.isArray(parsed) ? parsed : structuredClone(DEFAULT_MODULES);
+    } catch {
+      this.modulesCache = structuredClone(DEFAULT_MODULES);
+    }
+    return this.modulesCache;
+  }
+  async saveModules(modules) {
+    this.modulesCache = modules;
+    await this.spindle.storage.write(MODULES_PATH, JSON.stringify(modules, null, 2));
+    return modules;
   }
   async getChatState(chatId) {
-    const key = safeChatKey(chatId);
-    const cached = this.chats.get(key);
-    if (cached)
-      return cached;
-    let state;
+    const cached = this.stateCache.get(chatId);
+    if (cached) return cached;
     try {
-      const raw = await this.spindle.storage.read(`chats/${key}.json`);
-      const parsed = JSON.parse(raw);
-      const base = this.createEmptyChatState(chatId);
-      state = {
-        ...base,
-        ...parsed,
-        chatId,
-        recentEndings: parsed.recentEndings ?? [],
-        npcs: parsed.npcs ?? {},
-        timers: parsed.timers ?? [],
-        timeskips: parsed.timeskips ?? [],
-        items: parsed.items ?? [],
-        lore: parsed.lore ?? [],
-        props: parsed.props ?? [],
-        lastChoices: parsed.lastChoices ?? [],
-        decisionLog: parsed.decisionLog ?? [],
-        statusWindow: parsed.statusWindow ?? null,
-        weftVars: { ...this.config.defaultWeftVars, ...parsed.weftVars ?? {} }
-      };
-    } catch (err) {
-      if (!/ENOENT|not found|no such file/i.test(String(err?.message ?? err))) {
-        this.spindle.log.warn(`[Weft Companion] Starting fresh state for ${chatId}:`, err);
-      }
-      state = this.createEmptyChatState(chatId);
+      const raw = await this.spindle.storage.read(statePath(chatId));
+      const state = raw ? migrateChatState(chatId, JSON.parse(raw)) : createEmptyChatState(chatId);
+      this.stateCache.set(chatId, state);
+      return state;
+    } catch {
+      const fresh = createEmptyChatState(chatId);
+      this.stateCache.set(chatId, fresh);
+      return fresh;
     }
-    this.chats.set(key, state);
-    return state;
   }
   async saveChatState(state) {
-    const key = safeChatKey(state.chatId);
-    this.trimState(state);
-    this.chats.set(key, state);
-    await this.enqueueWrite(`chats/${key}.json`, JSON.stringify(state));
+    state.updatedAt = Date.now();
+    this.stateCache.set(state.chatId, state);
+    await this.spindle.storage.write(statePath(state.chatId), JSON.stringify(state, null, 2));
   }
-  trimState(state) {
-    state.items.length = Math.min(state.items.length, STATE_CAPS.items);
-    state.lore.length = Math.min(state.lore.length, STATE_CAPS.lore);
-    state.props.length = Math.min(state.props.length, STATE_CAPS.props);
-    state.timeskips.length = Math.min(state.timeskips.length, STATE_CAPS.timeskips);
-    state.decisionLog.length = Math.min(state.decisionLog.length, STATE_CAPS.decisionLog);
-    state.recentEndings = state.recentEndings.slice(-8);
-    if (state.timers.length > STATE_CAPS.timers) {
-      const open = state.timers.filter((t) => !t.resolved);
-      const done = state.timers.filter((t) => t.resolved);
-      state.timers = [...open, ...done].slice(0, STATE_CAPS.timers);
-    }
+  setCachedChatState(state) {
+    this.stateCache.set(state.chatId, state);
   }
-  formatCompactState(state) {
-    const lines = [];
-    if (state.clock || state.place) {
-      const bits = [state.clock?.raw, state.place, state.weather].filter(Boolean);
-      lines.push(`Scene: ${bits.join(" | ")}`);
-    }
-    lines.push(`Arc: ${state.arc} \xB7 Phase: ${state.phase}`);
-    const presentNpcs = Object.values(state.npcs).filter((n) => n.present);
-    if (presentNpcs.length > 0) {
-      const npcSummary = presentNpcs.slice(0, 5).map((n) => `${n.name} (${n.role}; address="${n.address}"; bond=${n.bond}, spark=${n.spark}, heat=${n.heat}; color=${n.color})`).join(" | ");
-      lines.push(`Active Cast: ${npcSummary}`);
-    }
-    const openTimers = state.timers.filter((t) => !t.resolved).slice(0, 4);
-    if (openTimers.length > 0) {
-      lines.push(`Open Threads/Timers: ${openTimers.map((t) => `[${t.kind}] ${t.label}`).join("; ")}`);
-    }
-    return lines.join(`
-`);
-  }
-}
+};
 
 // src/backend.ts
-var ARCS = ["setup", "escalation", "complication", "crisis", "resolution"];
-var PHASES = ["Early Simmer", "Building", "Midpoint Tension", "Climax", "Breather"];
-var TIMER_KINDS = ["thread", "seed", "timer"];
-var store = new WeftStore(spindle);
-var activeChatId = "";
-var lastUserMessage = new Map;
-var warnedEmptyPayload = false;
-store.ready.then(() => spindle.log.info("[Weft Companion] Loaded and initialized."));
-if (typeof spindle.registerMacro === "function") {
-  spindle.registerMacro("weft_state", async (ctx) => {
-    await store.ready;
-    const id = ctx?.chatId ?? activeChatId;
-    if (!id)
-      return "";
-    return store.formatCompactState(await store.getChatState(id));
-  });
-}
-spindle.registerInterceptor(async (messages, context) => {
-  if (context.chatId)
-    activeChatId = context.chatId;
-  const lastUser = [...messages].reverse().find((m) => m.role === "user");
-  if (context.chatId && lastUser && typeof lastUser.content === "string") {
-    lastUserMessage.set(context.chatId, lastUser.content.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, "").trim());
-  }
-  return handlePreTurnIntercept(spindle, store, messages, context);
-}, 50);
-if (typeof spindle.registerMessageContentProcessor === "function") {
-  spindle.registerMessageContentProcessor(async (content, ctx) => {
-    const cfg = store.getConfig();
-    if (!cfg.enabled || !cfg.features.xmlAutoHealer || ctx?.role === "user")
-      return content;
-    const { text } = healWeftXml(content);
-    return text;
-  });
-}
-var subscribeEvent = (eventName, handler) => {
-  if (spindle.events?.on)
-    return spindle.events.on(eventName, handler);
-  if (spindle.on)
-    return spindle.on(eventName, handler);
-  return;
-};
-subscribeEvent("GENERATION_ENDED", async (payload) => {
-  await store.ready;
-  const kind = String(payload?.generationType ?? payload?.type ?? "").toLowerCase();
-  if (payload?.quiet === true || kind === "quiet" || kind === "impersonate")
-    return;
-  const chatId = payload?.chatId ?? activeChatId;
-  if (!chatId)
-    return;
-  activeChatId = chatId;
-  const content = payload?.content ?? payload?.text ?? "";
-  if (!content.trim() && !warnedEmptyPayload) {
-    warnedEmptyPayload = true;
-    spindle.log.warn("[Weft Companion] GENERATION_ENDED carried no message text, so state tracking is idle. Payload keys:", Object.keys(payload ?? {}));
-  }
-  await handlePostTurn(spindle, store, {
-    chatId,
-    messageId: payload?.messageId,
-    content,
-    userMessage: lastUserMessage.get(chatId) ?? "",
-    userId: payload?.userId
-  });
-});
-subscribeEvent("PRESET_CHANGED", async (payload) => {
-  await store.ready;
-  if (!activeChatId)
-    return;
-  const state = await store.getChatState(activeChatId);
-  await syncFromActivePreset(spindle, state, store.getConfig(), payload?.presetId);
-  await store.saveChatState(state);
-  spindle.sendToFrontend({ type: "state_updated", chatId: activeChatId, state });
-});
-spindle.onFrontendMessage(async (payload, userId) => {
-  if (!payload || typeof payload !== "object")
-    return;
-  await store.ready;
-  const placeholder = payload.type === "get_state" && !payload.chatId && !activeChatId;
-  const chatId = payload.chatId || activeChatId || (placeholder ? "default" : "");
-  const chatless = payload.type === "update_config" || payload.type === "save_modules" || payload.type === "test_decision";
-  if (!chatId && !chatless)
-    return;
-  if (chatId && !placeholder)
-    activeChatId = chatId;
-  switch (payload.type) {
-    case "get_state": {
-      const state = await store.getChatState(chatId);
-      await syncFromActivePreset(spindle, state, store.getConfig());
-      if (!placeholder)
-        await store.saveChatState(state);
-      spindle.sendToFrontend({
-        type: "init_state",
-        chatId,
+function registerWeftBackend(spindle) {
+  const store = new WeftStore(spindle);
+  const coordinator = new GenerationCoordinator();
+  const unsubscribers = [];
+  let activeChatId = null;
+  const broadcastState = (state) => {
+    spindle.rpc.broadcast?.(RPC_EVENTS.STATE_UPDATED, state);
+  };
+  const resolveChatId = async (chatId) => {
+    if (chatId) {
+      activeChatId = chatId;
+      return chatId;
+    }
+    if (activeChatId) return activeChatId;
+    const fromHost = await spindle.chats?.getActiveChatId?.();
+    if (fromHost) {
+      activeChatId = fromHost;
+      return fromHost;
+    }
+    return "default_chat";
+  };
+  const unsubInterceptor = spindle.registerInterceptor(
+    async (messages, context) => {
+      if (context.generationType === "quiet" || context.generationType === "impersonate") {
+        return messages;
+      }
+      const chatId = context.chatId || await resolveChatId();
+      activeChatId = chatId;
+      const [config, modules, state] = await Promise.all([
+        store.getConfig(),
+        store.getModules(),
+        store.getChatState(chatId)
+      ]);
+      const {
+        messages: sanitizedMessages,
+        latestPlayerText,
+        triggeredRoll,
+        triggeredTimeskip
+      } = processPlayerCommandsInMessages(messages, state, config);
+      if (triggeredRoll) {
+        state.pendingRoll = triggeredRoll;
+      }
+      if (triggeredTimeskip) {
+        state.pendingTimeskip = triggeredTimeskip;
+      }
+      const decisionResult = await runPreTurnDecisionDirector(
+        spindle,
         state,
-        config: store.getConfig(),
-        modules: store.getModules(),
-        decisionsSupported: Boolean(spindle.decisions?.evaluate)
-      }, userId);
-      break;
-    }
-    case "test_decision": {
-      spindle.sendToFrontend({ type: "decision_test", result: await testDecision(spindle, store.getConfig()) }, userId);
-      break;
-    }
-    case "sync_preset": {
-      const state = await store.getChatState(chatId);
-      const info = await syncFromActivePreset(spindle, state, store.getConfig());
+        config,
+        modules,
+        latestPlayerText,
+        context.signal
+      );
+      state.diagnostics.lastPreTurnAt = Date.now();
+      state.diagnostics.lastGenerationType = context.generationType;
+      state.diagnostics.decisionCapabilityAvailable = hasDecisionsCapability(spindle);
+      state.diagnostics.lastDecisionLatencyMs = decisionResult.latencyMs;
+      state.diagnostics.lastDecisionMode = decisionResult.mode;
+      state.diagnostics.lastDecisionError = decisionResult.error ?? null;
+      state.diagnostics.lastInjectedModules = decisionResult.activatedModules.map((m) => m.id);
+      state.diagnostics.lastPresetId = context.presetId;
+      coordinator.registerInterception(
+        {
+          chatId,
+          generationType: context.generationType,
+          presetId: context.presetId,
+          playerMessage: latestPlayerText,
+          injectedModules: state.diagnostics.lastInjectedModules
+        },
+        context.signal
+      );
       await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      if (info.connected)
-        spindle.toast?.(`Synced with "${info.presetName}"`, "success", userId);
-      else
-        spindle.toast?.("No active preset found", "warning", userId);
-      break;
-    }
-    case "update_config": {
-      const next = normalizeConfig(payload.config);
-      await store.saveConfig(next);
-      spindle.sendToFrontend({ type: "config_updated", config: store.getConfig() }, userId);
-      if (chatId) {
-        const state = await store.getChatState(chatId);
-        await syncFromActivePreset(spindle, state, store.getConfig());
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      }
-      break;
-    }
-    case "save_modules": {
-      await store.saveModules(payload.modules);
-      spindle.sendToFrontend({ type: "modules_updated", modules: store.getModules() }, userId);
-      spindle.toast?.("Saved dynamic modules", "success", userId);
-      break;
-    }
-    case "set_weft_vars": {
-      const state = await store.getChatState(chatId);
-      const patch = {};
-      for (const [k, v] of Object.entries(payload.vars ?? {})) {
-        if (isWeftVarKey(k))
-          patch[k] = v;
-      }
-      if (Object.keys(patch).length === 0)
-        break;
-      state.weftVars = { ...state.weftVars, ...patch };
-      const res = await pushVarsToActivePreset(spindle, state, patch);
-      if (res.ok)
-        await syncFromActivePreset(spindle, state, store.getConfig());
-      else
-        spindle.toast?.(`Not written to preset (${res.error}); applied to Companion only until the next sync.`, "warning", userId);
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
-    }
-    case "save_vars_as_default": {
-      const state = await store.getChatState(chatId);
-      const cfg = store.getConfig();
-      await store.saveConfig({ ...cfg, defaultWeftVars: { ...state.weftVars }, defaultsSaved: true });
-      spindle.sendToFrontend({ type: "config_updated", config: store.getConfig() }, userId);
-      spindle.toast?.("Saved current Weft vars as default", "success", userId);
-      break;
-    }
-    case "reset_chat_vars": {
-      const cfg = store.getConfig();
-      if (!cfg.defaultsSaved) {
-        spindle.toast?.('Press "Save Default" first so Reset knows what to restore.', "warning", userId);
-        break;
-      }
-      const state = await store.getChatState(chatId);
-      state.weftVars = { ...cfg.defaultWeftVars };
-      const res = await pushVarsToActivePreset(spindle, state, state.weftVars);
-      if (res.ok)
-        await syncFromActivePreset(spindle, state, cfg);
-      else
-        spindle.toast?.(`Not written to preset (${res.error})`, "warning", userId);
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
-    }
-    case "set_arc_phase": {
-      const state = await store.getChatState(chatId);
-      if (ARCS.includes(payload.arc))
-        state.arc = payload.arc;
-      if (PHASES.includes(payload.phase))
-        state.phase = payload.phase;
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
-    }
-    case "upsert_npc": {
-      const state = await store.getChatState(chatId);
-      const name = String(payload.name ?? "").trim();
-      if (!name)
-        break;
-      const str = (v) => typeof v === "string" ? v : undefined;
-      const existing = state.npcs[name];
-      state.npcs[name] = {
-        name,
-        role: str(payload.role) ?? existing?.role ?? "Cast",
-        address: str(payload.address) ?? existing?.address ?? name,
-        mood: str(payload.mood) ?? existing?.mood ?? "Neutral",
-        want: str(payload.want) ?? existing?.want ?? "",
-        secret: str(payload.secret) ?? existing?.secret,
-        bond: typeof payload.bond === "number" ? clampMeter(payload.bond) : existing?.bond ?? 20,
-        spark: typeof payload.spark === "number" ? clampMeter(payload.spark) : existing?.spark ?? 10,
-        heat: typeof payload.heat === "number" ? clampMeter(payload.heat) : existing?.heat ?? 0,
-        color: str(payload.color) ?? existing?.color ?? pickNpcColor(name),
-        present: typeof payload.present === "boolean" ? payload.present : existing?.present ?? true,
-        lastUpdatedTurn: state.turnCount
+      const directorBlock = buildPostHistoryDirectorBlock(
+        state,
+        config,
+        decisionResult,
+        triggeredRoll,
+        triggeredTimeskip
+      );
+      const finalMessages = appendPostHistoryDirectorMessage(sanitizedMessages, directorBlock);
+      return {
+        messages: finalMessages,
+        breakdown: directorBlock ? [{ messageIndex: finalMessages.length - 1, name: "Weft Companion Director" }] : void 0
       };
+    },
+    { priority: 50, name: "Weft Companion Director" }
+  );
+  unsubscribers.push(unsubInterceptor);
+  unsubscribers.push(
+    spindle.events.on("GENERATION_STARTED", (payload) => {
+      if (!payload?.chatId || !payload?.generationId) return;
+      activeChatId = payload.chatId;
+      coordinator.bindGenerationStarted(payload.chatId, payload.generationId);
+    })
+  );
+  unsubscribers.push(
+    spindle.events.on("GENERATION_STOPPED", (payload) => {
+      if (!payload?.chatId) return;
+      coordinator.clearStopped(payload.chatId, payload.generationId);
+    })
+  );
+  unsubscribers.push(
+    spindle.events.on("GENERATION_ENDED", async (payload) => {
+      if (!payload?.chatId || payload.error) return;
+      activeChatId = payload.chatId;
+      coordinator.consumeGenerationEnded(payload.chatId, payload.generationId);
+      const content = payload.content ?? "";
+      if (!content.trim()) return;
+      const [config, state] = await Promise.all([
+        store.getConfig(),
+        store.getChatState(payload.chatId)
+      ]);
+      const parsed = parseTurnOutput(content, config.guardrails.healUnclosedTags);
+      const res = reconcileTurn(state, {
+        messageId: payload.messageId || `gen_${payload.generationId || Date.now()}`,
+        rawContent: content,
+        parsed,
+        config
+      });
+      if (res.applied) {
+        await store.saveChatState(state);
+        broadcastState(state);
+        if (config.decisionDirector.enabled && config.decisionDirector.postTurnEnabled) {
+          void runPostTurnDecisionDirector(spindle, state, config, content).then(async (postRes) => {
+            if (postRes.mode !== "model") return;
+            const latest = await store.getChatState(payload.chatId);
+            const noteParts = [];
+            if (postRes.salienceScore !== null) noteParts.push(`Salience ${postRes.salienceScore.toFixed(1)}/10`);
+            if (postRes.relationshipShift) noteParts.push(`Shift: ${postRes.relationshipShift}`);
+            if (postRes.unresolvedPressure) noteParts.push("Unresolved pressure");
+            if (noteParts.length > 0) {
+              latest.codex.notices.push({
+                id: `post_dd_${latest.turnCount}_${Date.now()}`,
+                kind: "director",
+                text: noteParts.join(" \xB7 "),
+                turn: latest.turnCount
+              });
+              await store.saveChatState(latest);
+              broadcastState(latest);
+            }
+          });
+        }
+      }
+    })
+  );
+  const handleFullRebuild = async (chatId) => {
+    if (!spindle.chats?.getMessages) return null;
+    const [config, messages] = await Promise.all([
+      store.getConfig(),
+      spindle.chats.getMessages(chatId)
+    ]);
+    const rebuilt = rebuildStateFromMessages(chatId, messages ?? [], config);
+    await store.saveChatState(rebuilt);
+    broadcastState(rebuilt);
+    return rebuilt;
+  };
+  unsubscribers.push(
+    spindle.events.on("MESSAGE_SWIPED", async (payload) => {
+      if (!payload?.chatId) return;
+      if (payload.action === "navigated" || payload.action === "deleted") {
+        await handleFullRebuild(payload.chatId);
+      }
+    })
+  );
+  unsubscribers.push(
+    spindle.events.on("MESSAGE_EDITED", async (payload) => {
+      if (payload?.chatId) await handleFullRebuild(payload.chatId);
+    })
+  );
+  unsubscribers.push(
+    spindle.events.on("MESSAGE_DELETED", async (payload) => {
+      if (payload?.chatId) await handleFullRebuild(payload.chatId);
+    })
+  );
+  unsubscribers.push(
+    spindle.events.on("CHAT_SWITCHED", async (payload) => {
+      if (!payload?.chatId) return;
+      activeChatId = payload.chatId;
+      const state = await store.getChatState(payload.chatId);
+      broadcastState(state);
+    })
+  );
+  unsubscribers.push(
+    spindle.events.on("PRESET_CHANGED", async (payload) => {
+      spindle.rpc.broadcast?.(RPC_EVENTS.PRESET_UPDATED, { presetId: payload?.presetId ?? null });
+    })
+  );
+  spindle.rpc.handle(RPC_METHODS.GET_STATE, async (params) => {
+    const chatId = await resolveChatId(params?.chatId);
+    return store.getChatState(chatId);
+  });
+  spindle.rpc.handle(RPC_METHODS.GET_CONFIG, async () => store.getConfig());
+  spindle.rpc.handle(RPC_METHODS.SAVE_CONFIG, async (patch) => {
+    const updated = await store.saveConfig(patch);
+    spindle.rpc.broadcast?.(RPC_EVENTS.CONFIG_UPDATED, updated);
+    return updated;
+  });
+  spindle.rpc.handle(RPC_METHODS.GET_MODULES, async () => store.getModules());
+  spindle.rpc.handle(RPC_METHODS.SAVE_MODULES, async (modules) => {
+    return store.saveModules(modules);
+  });
+  spindle.rpc.handle(RPC_METHODS.REBUILD_CHAT, async (params) => {
+    const chatId = await resolveChatId(params?.chatId);
+    const rebuilt = await handleFullRebuild(chatId);
+    if (rebuilt) return rebuilt;
+    return store.getChatState(chatId);
+  });
+  spindle.rpc.handle(
+    RPC_METHODS.QUEUE_ROLL,
+    async (params) => {
+      const chatId = await resolveChatId(params?.chatId);
+      const state = await store.getChatState(chatId);
+      const roll = rollDiceForKind(params?.kind || "check", state.turnCount + 1);
+      state.pendingRoll = roll;
+      state.codex.diceLog.push(roll);
       await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
+      broadcastState(state);
+      return roll;
     }
-    case "nudge_npc_meter": {
+  );
+  spindle.rpc.handle(
+    RPC_METHODS.QUEUE_TIMESKIP,
+    async (params) => {
+      const chatId = await resolveChatId(params?.chatId);
       const state = await store.getChatState(chatId);
-      const npc = state.npcs[String(payload.name ?? "")];
-      const field = payload.field;
-      const delta = Number(payload.delta ?? 0);
-      if (npc && (field === "bond" || field === "spark" || field === "heat") && Number.isFinite(delta)) {
-        npc[field] = clampMeter(npc[field] + delta);
-        npc.lastUpdatedTurn = state.turnCount;
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      }
-      break;
-    }
-    case "delete_npc": {
-      const state = await store.getChatState(chatId);
-      const name = String(payload.name ?? "");
-      if (state.npcs[name]) {
-        delete state.npcs[name];
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      }
-      break;
-    }
-    case "add_timer": {
-      const state = await store.getChatState(chatId);
-      const label = String(payload.label ?? "").trim();
-      if (!label)
-        break;
-      const kind = TIMER_KINDS.includes(payload.kind) ? payload.kind : "timer";
-      state.timers.unshift({ id: uid(kind), label, kind, resolved: false, createdAtTurn: state.turnCount });
+      state.pendingTimeskip = (params?.duration || "").trim() || null;
       await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
+      broadcastState(state);
+      return { ok: true, pendingTimeskip: state.pendingTimeskip };
     }
-    case "toggle_timer": {
-      const state = await store.getChatState(chatId);
-      const timer = state.timers.find((t) => t.id === payload.id);
-      if (timer) {
-        timer.resolved = !timer.resolved;
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
+  );
+  spindle.rpc.handle(RPC_METHODS.CLEAR_PENDING, async (params) => {
+    const chatId = await resolveChatId(params?.chatId);
+    const state = await store.getChatState(chatId);
+    state.pendingRoll = null;
+    state.pendingTimeskip = null;
+    await store.saveChatState(state);
+    broadcastState(state);
+    return { ok: true };
+  });
+  spindle.rpc.handle(RPC_METHODS.GET_PRESET_SNAPSHOT, async (params) => {
+    const chatId = await resolveChatId(params?.chatId);
+    return getActivePresetSnapshot(spindle, chatId);
+  });
+  spindle.rpc.handle(
+    RPC_METHODS.SET_PRESET_VARIABLE,
+    async (params) => {
+      const res = await updatePresetVariable(
+        spindle,
+        params.presetId,
+        params.blockId,
+        params.varName,
+        params.value
+      );
+      if (res.ok) {
+        spindle.rpc.broadcast?.(RPC_EVENTS.PRESET_UPDATED, { presetId: params.presetId });
       }
-      break;
+      return res;
     }
-    case "delete_codex_entry": {
-      const state = await store.getChatState(chatId);
-      if (payload.collection === "items")
-        state.items = state.items.filter((i) => i.id !== payload.id);
-      if (payload.collection === "props")
-        state.props = state.props.filter((p) => p.id !== payload.id);
-      if (payload.collection === "lore")
-        state.lore = state.lore.filter((l) => l.term !== payload.id);
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
+  );
+  spindle.rpc.handle(RPC_METHODS.LIST_DECISION_CONNECTIONS, async () => {
+    if (!spindle.decisions?.listConnections) return [];
+    return spindle.decisions.listConnections();
+  });
+  spindle.rpc.handle(
+    RPC_METHODS.LIST_DECISION_MODELS,
+    async (params) => {
+      if (!spindle.decisions?.getModels || !params?.connectionId) return [];
+      return spindle.decisions.getModels(params.connectionId);
     }
-    case "dismiss_flag": {
-      const state = await store.getChatState(chatId);
-      const flag = state.lastTelemetry?.auditFlags.find((f) => f.code === payload.code);
-      if (flag) {
-        flag.dismissed = true;
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
+  );
+  spindle.rpc.handle(RPC_METHODS.TEST_DECISION_MODEL, async () => {
+    const config = await store.getConfig();
+    return testDecisionModelConnection(spindle, config);
+  });
+  return {
+    store,
+    coordinator,
+    destroy: () => {
+      for (const unsub of unsubscribers) {
+        try {
+          unsub();
+        } catch {
+        }
       }
-      break;
     }
-    default:
-      break;
-  }
-});
+  };
+}
+function activate(spindle) {
+  return registerWeftBackend(spindle);
+}
+export {
+  activate as default,
+  registerWeftBackend
+};

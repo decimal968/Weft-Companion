@@ -3,275 +3,332 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
 
-// 1. Validate JSON manifests & defaults
-for (const rel of ['spindle.json', 'package.json', 'tsconfig.json', 'defaults/config.json', 'defaults/modules.json']) {
-  const parsed = JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8'));
-  assert.ok(parsed && typeof parsed === 'object', `${rel} must be valid JSON object`);
+// Import compiled test bundle (built by esbuild before running tests)
+const mod = await import(path.join(rootDir, 'dist', 'test-exports.mjs'));
+const {
+  DEFAULT_CONFIG,
+  DEFAULT_MODULES,
+  createEmptyChatState,
+  parseTurnOutput,
+  reconcileTurn,
+  rebuildStateFromMessages,
+  processPlayerCommandsInMessages,
+  buildPostHistoryDirectorBlock,
+  appendPostHistoryDirectorMessage,
+  extractPresetVariables,
+  coercePresetVariableValue,
+  getActivePresetSnapshot,
+  updatePresetVariable,
+  runPreTurnDecisionDirector,
+  GenerationCoordinator,
+} = mod;
+
+function loadFixture(name) {
+  return fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 }
 
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'spindle.json'), 'utf8'));
-assert.match(manifest.identifier, /^[a-z][a-z0-9_]*$/, 'identifier must match Lumiverse pattern');
-assert.ok(Array.isArray(manifest.permissions) && manifest.permissions.includes('decisions'), 'decisions permission required');
-assert.ok(manifest.permissions.includes('interceptor'), 'interceptor permission required');
+let passed = 0;
+async function test(name, fn) {
+  await fn();
+  passed++;
+  console.log(`  [PASS] ${name}`);
+}
 
-// 2. Import TypeScript modules (run with Bun: `bun tests/run_tests.mjs`) and exercise core logic
-const det = await import('../src/backend/deterministic.ts');
-const { WeftStore } = await import('../src/backend/store.ts');
-const { handlePreTurnIntercept } = await import('../src/backend/preTurn.ts');
-const { handlePostTurn } = await import('../src/backend/postTurn.ts');
+console.log('Running Weft Companion v4.0.0 regression suite...');
 
-// Clock parsing & midnight rollover fix
-const c1 = det.parseSceneClock('<scene>Saturday, 14 Mar, 23:50 · Rooftop</scene>');
-assert.equal(c1?.raw, 'Saturday, 14 Mar, 23:50');
-const c2Wrong = det.parseSceneClock('<scene>Saturday, 14 Mar, 00:15 · Rooftop</scene>');
-const validated = det.validateClockProgression(c1, c2Wrong);
-assert.equal(validated.autoCorrected, true);
-assert.equal(validated.resolved?.raw, 'Sunday, 15 Mar, 00:15');
+const t1Raw = loadFixture('mumbai-turn-01.md');
+const t2Raw = loadFixture('mumbai-turn-02.md');
+const t3Raw = loadFixture('mumbai-turn-03.md');
 
-// Timeskip parser
-const skip = det.parseTimeskipCommand('[Skip: 2 hours | walking back to the dorm]', c1);
-assert.equal(skip?.expectedClock?.raw, 'Sunday, 15 Mar, 01:50');
+await test('1. Mumbai Turn 1–3 deterministic parsing, XML healing, lore stub protection, and clock rollover', () => {
+  const state = createEmptyChatState('mumbai_chat');
 
-assert.equal(det.parseTimeskipCommand('[Skip: an hour]', c1)?.expectedClock?.raw, 'Sunday, 15 Mar, 00:50');
-assert.equal(det.parseTimeskipCommand('[Skip: half an hour]', c1)?.expectedClock?.raw, 'Sunday, 15 Mar, 00:20');
-assert.equal(det.parseTimeskipCommand('[Skip: 1 day 3 hours]', c1)?.expectedClock?.raw, 'Monday, 16 Mar, 02:50');
-assert.equal(det.parseTimeskipCommand('[Skip: next morning]', c1)?.expectedClock?.raw, 'Sunday, 15 Mar, 08:00');
-assert.equal(det.parseTimeskipCommand('[Skip: next Friday]', c1)?.expectedClock?.raw, 'Friday, 20 Mar, 08:00');
-assert.equal(det.parseTimeskipCommand('[Skip: a few hours]', c1)?.expectedClock, null);
+  const p1 = parseTurnOutput(t1Raw, true);
+  assert.equal(p1.scene?.location, 'Colaba Pier Tea Stall');
+  assert.equal(p1.scene?.clock.weekday, 'Friday');
+  assert.equal(p1.scene?.clock.time24, '23:40');
+  assert.equal(p1.items.length, 1);
+  assert.equal(p1.items[0].kind, 'clue');
+  assert.equal(p1.items[0].theme, 'crimson');
+  assert.equal(p1.notices.length, 1);
+  assert.equal(p1.comms.length, 1);
+  assert.equal(p1.comms[0].platform, 'phone');
+  assert.equal(p1.choices.length, 2);
+  assert.equal(p1.relations.length, 2);
 
-// Weekday label must agree with the date (also same-day and month wrap)
-const wd = det.validateClockProgression(c1, det.parseSceneClock('<scene>Monday, 16 Mar, 09:00</scene>'));
-assert.equal(wd.resolved?.weekday, 'Monday');
-assert.equal(wd.autoCorrected, undefined);
-const wdBad = det.validateClockProgression(c1, det.parseSceneClock('<scene>Friday, 16 Mar, 09:00</scene>'));
-assert.equal(wdBad.resolved?.raw, 'Monday, 16 Mar, 09:00');
-assert.equal(det.parseSceneClock('He read a letter dated Monday, 2 Mar, 09:00 aloud.'), null, 'prose dates must not move the clock');
+  reconcileTurn(state, { messageId: 'm1', swipeId: 's1', rawContent: t1Raw, parsed: p1, config: DEFAULT_CONFIG });
+  assert.equal(state.turnCount, 1);
+  assert.equal(state.player.name, 'Arjun');
+  assert.equal(state.player.effects.length, 1);
+  assert.equal(state.codex.lore.night_register.definition.includes('off-books harbor ledger'), true);
 
-// Roll tags + tapped-choice matching + deterministic roll
-assert.equal(det.extractRollTag('Wait quietly [roll:careful]'), 'careful');
-assert.equal(det.stripRollTags('Wait quietly [roll:careful]'), 'Wait quietly');
-assert.equal(det.resolveRoll('careful', () => 0.5).total, 11 + 2);
-assert.equal(det.resolveRoll('wild', () => 0.99).outcome, 'CRITICAL SUCCESS');
-assert.equal(det.resolveRoll('wild', () => 0).outcome, 'CRITICAL FAILURE');
+  // Turn 2: midnight rollover (23:40 Fri -> 00:15 labeled Fri => auto-advanced to Saturday), lore stub must NOT overwrite
+  const p2 = parseTurnOutput(t2Raw, true);
+  reconcileTurn(state, { messageId: 'm2', swipeId: 's1', rawContent: t2Raw, parsed: p2, config: DEFAULT_CONFIG });
+  assert.equal(state.turnCount, 2);
+  assert.equal(state.scene.clock.weekday, 'Saturday');
+  assert.equal(state.scene.clock.day, 15);
+  assert.equal(state.diagnostics.clockRolloverWarnings.length, 1);
+  assert.equal(state.codex.lore.night_register.definition.includes('off-books harbor ledger'), true);
+  assert.equal(state.world.seeds[0].count, 2);
+  assert.equal(state.world.timers[0].remaining, 2);
+  assert.equal(state.codex.comms.some((c) => c.platform === 'discord'), true);
 
-// Ending detection and prose extraction
-assert.equal(det.detectEnding('He shrugs.\n\n"Coming?"'), 'question_or_offer');
-assert.equal(det.detectEnding('She leaves.'), 'action_beat');
-assert.equal(det.extractProse('Hi <vox>there</vox>.\n<item k="got">Key</item>\n<choices><c k="x">a</c></choices>'), 'Hi there.');
+  // Turn 3: unclosed <World_State> healed automatically, quest completed, Twitter + screen + record parsed
+  const p3 = parseTurnOutput(t3Raw, true);
+  assert.equal(p3.healed, true);
+  assert.ok(p3.healedTags.includes('World_State'));
+  reconcileTurn(state, { messageId: 'm3', swipeId: 's1', rawContent: t3Raw, parsed: p3, config: DEFAULT_CONFIG });
+  assert.equal(state.turnCount, 3);
+  assert.equal(state.world.seeds[0].count, 3);
+  assert.equal(state.world.timers[0].remaining, 1);
+  assert.equal(state.player.quests[0].status, 'completed');
+  assert.equal(state.codex.artifacts.some((a) => a.kind === 'screen'), true);
+  assert.equal(state.codex.artifacts.some((a) => a.kind === 'record'), true);
+  assert.equal(state.codex.comms.some((c) => c.platform === 'twitter'), true);
+  assert.equal(state.cast.meera.bond, 51);
+});
 
-// XML Auto-Healer
-const healed = det.healWeftXml('<scene>Monday, 16 Mar, 09:00</scene>\n<choices><c k="careful">Wait</c>');
-assert.ok(healed.healedTags.includes('choices'));
-assert.ok(healed.text.includes('</choices>'));
-assert.equal(det.healWeftXml('<scene/>').healedTags.length, 0, 'self-closing tags are not open');
+await test('2. Idempotency (no double counting) and Rebuild from Chat parity', () => {
+  const live = createEmptyChatState('chat_parity');
+  for (const [id, raw] of [['m1', t1Raw], ['m2', t2Raw], ['m3', t3Raw]]) {
+    const parsed = parseTurnOutput(raw, true);
+    reconcileTurn(live, { messageId: id, swipeId: 's1', rawContent: raw, parsed, config: DEFAULT_CONFIG });
+    // Duplicate call must be a no-op
+    const dup = reconcileTurn(live, { messageId: id, swipeId: 's1', rawContent: raw, parsed, config: DEFAULT_CONFIG });
+    assert.equal(dup.applied, false);
+    assert.equal(dup.reason, 'duplicate');
+  }
+  assert.equal(live.turnCount, 3);
 
-// Fall speed clamping + milestone 3x
-assert.equal(det.computeClampedMeterDelta(4, 'slow', false), 3);
-assert.equal(det.computeClampedMeterDelta(4, 'slow', true), 9);
-assert.equal(det.computeClampedMeterDelta(4, 'realistic', false), 2);
-assert.equal(det.computeClampedMeterDelta(1, 'moderate', false), 0);
+  const rebuilt = rebuildStateFromMessages(
+    'chat_parity',
+    [
+      { id: 'u1', role: 'user', content: 'Check the manifest.' },
+      { id: 'm1', role: 'assistant', content: t1Raw, swipeId: 's1' },
+      { id: 'm2', role: 'assistant', content: t2Raw, swipeId: 's1' },
+      { id: 'm3', role: 'assistant', content: t3Raw, swipeId: 's1' },
+    ],
+    DEFAULT_CONFIG,
+  );
 
-// Full mock Spindle integration test (Pre-Turn + Post-Turn)
-const memStorage = new Map();
-const frontendEvents = [];
-const mockSpindle = {
-  host: { capabilities: { 'decisions-v1': 1 } },
-  log: { info: () => {}, warn: () => {}, error: () => {} },
-  storage: {
-    read: async (k) => {
-      if (!memStorage.has(k)) throw new Error('ENOENT');
-      return memStorage.get(k);
+  assert.equal(rebuilt.turnCount, live.turnCount);
+  assert.equal(rebuilt.scene.location, live.scene.location);
+  assert.equal(rebuilt.cast.meera.bond, live.cast.meera.bond);
+  assert.equal(rebuilt.world.seeds[0].count, live.world.seeds[0].count);
+  assert.equal(rebuilt.world.timers[0].remaining, live.world.timers[0].remaining);
+  assert.equal(rebuilt.codex.lore.night_register.definition, live.codex.lore.night_register.definition);
+});
+
+await test('3. Interceptor __isChatHistory player detection, [roll:kind] stripping, and cache-safe injection', () => {
+  const state = createEmptyChatState('chat_int');
+  const messages = [
+    { role: 'system', content: 'STATIC PRE-HISTORY SYSTEM PROMPT' },
+    { role: 'user', content: '*Check the lock* [roll:subtle]', __isChatHistory: true },
+    { role: 'user', content: 'CLOSING WATCH NUDGE (not chat history)', __isChatHistory: false },
+  ];
+
+  const res = processPlayerCommandsInMessages(messages, state, DEFAULT_CONFIG);
+  assert.equal(res.latestPlayerText, '*Check the lock* [roll:subtle]');
+  assert.ok(res.triggeredRoll);
+  assert.equal(res.triggeredRoll.kind, 'subtle');
+  // Roll tag stripped from history message
+  assert.equal(res.messages[1].content, '*Check the lock*');
+  // Closing watch nudge untouched
+  assert.equal(res.messages[2].content, 'CLOSING WATCH NUDGE (not chat history)');
+  // Static pre-history system prompt completely untouched
+  assert.equal(res.messages[0].content, 'STATIC PRE-HISTORY SYSTEM PROMPT');
+
+  const block = buildPostHistoryDirectorBlock(
+    state,
+    DEFAULT_CONFIG,
+    { mode: 'fallback', latencyMs: 1, activatedModules: [DEFAULT_MODULES[0]], pacingCue: '', tensionScore: null },
+    res.triggeredRoll,
+    null,
+  );
+  const out = appendPostHistoryDirectorMessage(res.messages, block);
+  assert.equal(out.length, 4);
+  assert.equal(out[0].content, 'STATIC PRE-HISTORY SYSTEM PROMPT');
+  assert.ok(String(out[3].content).includes('WEFT COMPANION DIRECTOR'));
+});
+
+await test('4. Preset Bridge uses active.preset_id, 0/1 switch coercion, option.id select, and expected_cache_revision retry', async () => {
+  let revision = 7;
+  let storedPreset = {
+    id: 'preset_weft_130',
+    name: 'Weft Slow Burn v1.3.0',
+    cache_revision: revision,
+    prompt_order: [
+      {
+        id: 'block_master',
+        name: 'Global · Master Settings',
+        content: '',
+        role: 'system',
+        enabled: true,
+        position: 'pre_history',
+        marker: null,
+        variables: [
+          {
+            name: 'card_theme',
+            type: 'select',
+            options: [{ id: 'crimson', label: 'Crimson' }, { id: 'ocean', label: 'Ocean' }],
+          },
+          { name: 'cyoa', type: 'switch' },
+          { name: 'paragraph_cap', type: 'slider', min: 1, max: 6, step: 1 },
+        ],
+      },
+    ],
+    metadata: {
+      promptVariables: {
+        block_master: { card_theme: 'crimson', cyoa: 1, paragraph_cap: 3 },
+      },
     },
-    write: async (k, v) => {
-      memStorage.set(k, v);
-    }
-  },
-  decisions: {
-    evaluate: async ({ questions }) => {
-      if ('scene_mode' in questions) {
+  };
+
+  let failOnce = true;
+  const mockSpindle = {
+    presets: {
+      async getActive() {
+        return { preset_id: 'preset_weft_130', source: 'chat', source_id: 'c1', block_states: {} };
+      },
+      async get(id) {
+        return id === 'preset_weft_130' ? structuredClone(storedPreset) : null;
+      },
+      async update(id, patch) {
+        assert.equal(id, 'preset_weft_130');
+        assert.equal(typeof patch.expected_cache_revision, 'number');
+        if (failOnce) {
+          failOnce = false;
+          revision++;
+          storedPreset.cache_revision = revision;
+          throw new Error('409 revision conflict');
+        }
+        assert.equal(patch.expected_cache_revision, revision);
+        revision++;
+        storedPreset = { ...storedPreset, metadata: patch.metadata, cache_revision: revision };
+        return structuredClone(storedPreset);
+      },
+    },
+  };
+
+  const snap = await getActivePresetSnapshot(mockSpindle, 'c1');
+  assert.equal(snap.presetId, 'preset_weft_130');
+  assert.equal(snap.variables.length, 3);
+
+  // Switch boolean true must coerce to numeric 1; false to 0
+  const upd = await updatePresetVariable(mockSpindle, 'preset_weft_130', 'block_master', 'cyoa', false);
+  assert.equal(upd.ok, true);
+  assert.strictEqual(upd.preset.metadata.promptVariables.block_master.cyoa, 0);
+  assert.equal(coercePresetVariableValue({ name: 'paragraph_cap', type: 'slider', min: 1, max: 6, step: 1 }, 99), 6);
+});
+
+await test('5. Decision Director passes { signal } as 2nd arg, reads answer.noul, and falls back gracefully', async () => {
+  const state = createEmptyChatState('chat_dd');
+  let sawSecondArgSignal = false;
+  const mockSpindle = {
+    host: { capabilities: { 'decisions-v1': 1 } },
+    decisions: {
+      async evaluate(req, opts) {
+        sawSecondArgSignal = Boolean(opts && opts.signal && typeof opts.signal.aborted === 'boolean');
+        assert.ok(req.questions.pacing_mode);
+        assert.ok(req.questions.mod_slow_burn_tension);
         return {
           answers: {
-            is_ooc: { probability: 0.02 },
-            is_timeskip: { probability: 0.05 },
-            scene_mode: { choice: 'phone_text', confidence: 0.91 },
-            needs_prop: { probability: 0.2 },
-            pushing_intimacy: { probability: 0.85 },
-            risk_category: { choice: 'careful', confidence: 0.82 },
-            fire_timer_or_seed: { probability: 0.8 },
-            motivated_interrupt: { probability: 0.1 },
-            surprise_source: { choice: 'personality', confidence: 0.7 }
-          }
+            pacing_mode: { choice: 'linger', confidence: 0.9 },
+            scene_tension: { score: 7.4, confidence: 0.85 },
+            mod_slow_burn_tension: { noul: 0.88, confidence: 0.91 },
+            mod_offscreen_ripple: { noul: 0.2, confidence: 0.8 },
+          },
         };
-      }
-      return {
-        answers: {
-          bond_shift: { score: 3 },
-          spark_shift: { score: 2.5 },
-          heat_shift: { score: 1 },
-          is_milestone: { probability: 0.15 },
-          ending_type: { choice: 'question_or_offer', confidence: 0.9 },
-          story_arc: { choice: 'escalation', confidence: 0.85 },
-          audit_godmode: { probability: 0.88 },
-          audit_omniscience: { probability: 0.1 },
-          audit_address_slip: { probability: 0.05 },
-          audit_backbone_fold: { probability: 0.1 }
+      },
+    },
+  };
+
+  const res = await runPreTurnDecisionDirector(
+    mockSpindle,
+    state,
+    DEFAULT_CONFIG,
+    DEFAULT_MODULES,
+    'I stay quiet and watch her hands.',
+  );
+  assert.equal(sawSecondArgSignal, true);
+  assert.equal(res.mode, 'model');
+  assert.equal(res.tensionScore, 7.4);
+  assert.equal(res.activatedModules.length, 1);
+  assert.equal(res.activatedModules[0].id, 'slow_burn_tension');
+
+  // Fallback test when capability unavailable
+  const fallbackRes = await runPreTurnDecisionDirector(
+    { host: { capabilities: {} } },
+    state,
+    DEFAULT_CONFIG,
+    DEFAULT_MODULES,
+    'I inspect the drawer for a clue.',
+  );
+  assert.equal(fallbackRes.mode, 'fallback');
+  assert.ok(fallbackRes.activatedModules.some((m) => m.id === 'investigation_clue'));
+});
+
+await test('6. GenerationCoordinator correlates chatId + generationId and cleans up on abort', () => {
+  const coord = new GenerationCoordinator(60_000);
+  const ac = new AbortController();
+  coord.registerInterception(
+    { chatId: 'c1', generationType: 'normal', presetId: 'p1', playerMessage: 'hi', injectedModules: [] },
+    ac.signal,
+  );
+  coord.bindGenerationStarted('c1', 'gen_99');
+  const consumed = coord.consumeGenerationEnded('c1', 'gen_99');
+  assert.equal(consumed?.generationId, 'gen_99');
+  assert.equal(coord.peek('c1'), null);
+
+  // Abort cleans up dryRun / cancelled interception
+  const ac2 = new AbortController();
+  coord.registerInterception(
+    { chatId: 'c2', generationType: 'normal', presetId: null, playerMessage: 'dry', injectedModules: [] },
+    ac2.signal,
+  );
+  assert.ok(coord.peek('c2'));
+  ac2.abort();
+  assert.equal(coord.peek('c2'), null);
+});
+
+console.log(`\nAll ${passed} v4.0.0 test suites passed!`);
+
+await test('7. Async Post-Turn Decision Model pass & Test Connection health check', async () => {
+  const { runPostTurnDecisionDirector, testDecisionModelConnection } = mod;
+  const state = createEmptyChatState('chat_post_dd');
+  const cfg = structuredClone(DEFAULT_CONFIG);
+  cfg.decisionDirector.postTurnEnabled = true;
+
+  const mockSpindle = {
+    host: { capabilities: { 'decisions-v1': 1 } },
+    decisions: {
+      async evaluate(req, opts) {
+        assert.ok(opts && opts.signal);
+        if (req.questions.ping_check) {
+          return { model: '~typesafe/jev-latest', answers: { ping_check: { noul: 0.99, confidence: 0.95 } } };
         }
-      };
-    }
-  },
-  registerInterceptor: () => {},
-  onFrontendMessage: () => {},
-  sendToFrontend: (p) => frontendEvents.push(p)
-};
+        return {
+          answers: {
+            turn_salience: { score: 8.2, confidence: 0.9 },
+            rel_shift: { choice: 'warmer', confidence: 0.85 },
+            unresolved_pressure: { noul: 0.81, confidence: 0.88 },
+          },
+        };
+      },
+    },
+  };
 
-const store = new WeftStore(mockSpindle);
-await store.ready;
-const st = await store.getChatState('chat_1');
-st.weftVars.dice_mode = 'choices';
-st.lastChoices = [{ index: 1, kind: 'careful', heat: 1, text: 'Wait quietly', stakes: '', requirement: '', modifier: 2 }];
-st.npcs['Aarav'] = {
-  name: 'Aarav',
-  role: 'Rival',
-  address: 'yaar',
-  mood: 'Guarded',
-  want: 'Space',
-  bond: 25,
-  spark: 20,
-  heat: 0,
-  color: '#e06c75',
-  present: true,
-  lastUpdatedTurn: 0
-};
-st.timers.push({ id: 't1', label: 'Rainstorm hits at midnight', kind: 'timer', resolved: false, createdAtTurn: 0 });
-await store.saveChatState(st);
+  const post = await runPostTurnDecisionDirector(mockSpindle, state, cfg, 'Meera handed over the real ledger.');
+  assert.equal(post.mode, 'model');
+  assert.equal(post.salienceScore, 8.2);
+  assert.equal(post.relationshipShift, 'warmer');
+  assert.equal(post.unresolvedPressure, true);
 
-const res = await handlePreTurnIntercept(
-  mockSpindle,
-  store,
-  [
-    { role: 'system', content: 'STATIC PRE-HISTORY SYSTEM PROMPT' },
-    { role: 'user', content: 'I text him and lean in closer.' }
-  ],
-  { chatId: 'chat_1', generationType: 'normal' }
-);
-
-assert.ok(!Array.isArray(res) && res.messages.length === 3, 'Should append 1 post-history director message');
-assert.equal(res.messages[0].content, 'STATIC PRE-HISTORY SYSTEM PROMPT', 'Pre-history system prompt must remain untouched');
-const injected = String(res.messages[2].content);
-assert.ok(injected.includes('[Weft Dynamic Module · Texting]'), 'Should inject texting module');
-assert.ok(injected.includes('[Intimacy Gate · Earned]'), 'Should enforce earned intimacy gate');
-assert.ok(!injected.includes('[Weft Dice Roll]'), 'Typed replies must never roll');
-assert.ok(injected.includes('[World Moves]'), 'Should trigger pending timer');
-
-// Tapped choice (drawer tag) rolls and the tag never reaches the model, history included
-const tapped = await handlePreTurnIntercept(
-  mockSpindle,
-  store,
-  [
-    { role: 'system', content: 'SYS' },
-    { role: 'user', content: 'Earlier tapped choice [roll:wild]' },
-    { role: 'assistant', content: 'ok' },
-    { role: 'user', content: 'Wait quietly [roll:careful]' }
-  ],
-  { chatId: 'chat_1', generationType: 'normal' }
-);
-assert.ok(!Array.isArray(tapped));
-const tappedText = JSON.stringify(tapped.messages);
-assert.ok(!/\[roll:/i.test(tappedText), 'roll tags must be stripped from every message');
-assert.ok(tapped.messages.some((m) => String(m.content).includes('[Weft Dice Roll] Approach=careful (+2)')), 'tapped choice rolls with its kind modifier');
-
-// [roll:none] (drawer toggle off) suppresses; exact card text (preset card tap) rolls
-const noRoll = await handlePreTurnIntercept(mockSpindle, store, [{ role: 'user', content: 'Wait quietly [roll:none]' }], { chatId: 'chat_1' });
-assert.ok(!JSON.stringify(noRoll).includes('Weft Dice Roll'));
-const cardTap = await handlePreTurnIntercept(mockSpindle, store, [{ role: 'user', content: 'Wait quietly.' }], { chatId: 'chat_1' });
-assert.ok(JSON.stringify(cardTap).includes('Weft Dice Roll'));
-
-// Timer fires once, then waits before re-firing
-const t1 = (await store.getChatState('chat_1')).timers[0];
-assert.equal(typeof t1.lastFiredTurn, 'number', 'fired timer is marked');
-
-// Run Post-Turn engine
-await handlePostTurn(mockSpindle, store, {
-  chatId: 'chat_1',
-  messageId: 'm_1',
-  userMessage: 'I text him and lean in closer.',
-  content:
-    '<scene>Saturday, 14 Mar, 23:50</scene>\nA subtle warmth—not anger, just caution—passes over his face.\n<item k="clue">Torn train ticket</item>\n<lore term="Old Wing">Locked east dormitory corridor.</lore>'
+  const ping = await testDecisionModelConnection(mockSpindle, cfg);
+  assert.equal(ping.ok, true);
+  assert.equal(ping.model, '~typesafe/jev-latest');
 });
-
-const updated = await store.getChatState('chat_1');
-assert.equal(updated.items.length, 1, 'Should scrape <item>');
-assert.equal(updated.lore.length, 1, 'Should scrape <lore>');
-assert.equal(updated.arc, 'escalation', 'Should update arc');
-assert.ok(updated.npcs['Aarav'].bond > 25 && updated.npcs['Aarav'].bond <= 28, 'Bond delta must obey slow fall_speed cap');
-assert.ok(updated.lastTelemetry?.slopHits.includes('contrastive-negation'), 'Should detect contrastive negation slop');
-assert.ok(updated.lastTelemetry?.auditFlags.some((f) => f.code === 'godmode'), 'Should flag godmode above 0.80');
-assert.ok(frontendEvents.length >= 2, 'Should broadcast state updates to frontend');
-
-// Swipe/regenerate of the SAME message must not double-apply meters or turn count
-const turnAfterFirst = updated.turnCount;
-const bondAfterFirst = updated.npcs['Aarav'].bond;
-await handlePostTurn(mockSpindle, store, {
-  chatId: 'chat_1',
-  messageId: 'm_1',
-  userMessage: 'I text him and lean in closer.',
-  content: '<scene>Saturday, 14 Mar, 23:55</scene>\nHe waits.\n<item k="clue">Torn train ticket</item>'
-});
-const swiped = await store.getChatState('chat_1');
-assert.equal(swiped.turnCount, turnAfterFirst, 'swipe keeps the same turn count');
-assert.equal(swiped.npcs['Aarav'].bond, bondAfterFirst, 'swipe does not stack bond');
-assert.equal(swiped.items.length, 1);
-
-// Resolved timers don't resurrect when the model re-mentions them
-const tm = swiped.timers[0];
-tm.resolved = true;
-await store.saveChatState(swiped);
-await handlePostTurn(mockSpindle, store, {
-  chatId: 'chat_1',
-  messageId: 'm_2',
-  content: 'Rain falls. <timer>' + tm.label + '</timer>'
-});
-assert.equal((await store.getChatState('chat_1')).timers.filter((t) => t.label === tm.label).length, 1);
-
-// Multi-NPC: only the focus character's meters move
-const focusSpindle = {
-  ...mockSpindle,
-  decisions: {
-    evaluate: async () => ({
-      answers: {
-        bond_shift: { score: 4 }, spark_shift: { score: 1 }, heat_shift: { score: 1 },
-        is_milestone: { probability: 0 }, focus_npc: { choice: 'Meera', confidence: 0.9 }
-      }
-    })
-  }
-};
-const fs2 = await store.getChatState('chat_2');
-for (const n of ['Aarav', 'Meera']) {
-  fs2.npcs[n] = { name: n, role: 'Cast', address: n, mood: '', want: '', bond: 30, spark: 30, heat: 0, color: '#fff', present: true, lastUpdatedTurn: 0 };
-}
-await handlePostTurn(focusSpindle, store, { chatId: 'chat_2', messageId: 'x1', content: 'Meera smiles.' });
-const fs2b = await store.getChatState('chat_2');
-assert.ok(fs2b.npcs['Meera'].bond > 30, 'focus NPC moves');
-assert.equal(fs2b.npcs['Aarav'].bond, 30, 'bystander does not move');
-assert.equal(fs2b.recentEndings.length, 1, 'heuristic ending recorded even when no ending_type answer');
-
-// Decision model that hangs must not stall the interceptor
-const hangSpindle = { ...mockSpindle, decisions: { evaluate: () => new Promise(() => {}) } };
-const cfgFast = store.getConfig();
-const realTimeout = global.setTimeout;
-global.setTimeout = (fn, ms, ...a) => realTimeout(fn, ms > 1000 ? 50 : ms, ...a); // compress the 15s guard
-const hung = await handlePreTurnIntercept(hangSpindle, store, [{ role: 'user', content: 'Hello there' }], { chatId: 'chat_3' });
-global.setTimeout = realTimeout;
-assert.ok(hung, 'pre-turn survives a hung Decision call');
-
-// Config normalization survives junk from the frontend
-const { normalizeConfig } = await import('../src/backend/store.ts');
-const norm = normalizeConfig({ thresholds: { ooc: 'abc', milestone: 5 }, features: null, intimacyThresholds: { minBond: -9 } });
-assert.equal(norm.thresholds.ooc, 0.75);
-assert.equal(norm.thresholds.milestone, 1);
-assert.equal(norm.intimacyThresholds.minBond, 0);
-assert.equal(norm.features.preTurnDirector, true);
-
-console.log('ALL WEFT COMPANION TESTS PASSED!');

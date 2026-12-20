@@ -1,134 +1,233 @@
-import type { DiceMode, ExtensionConfig, FallSpeed, ReplyLength, SexPace, WeftVars } from './types';
+import type { WeftConfig, ChatState, DynamicModule } from './types';
 
-export const FALL_SPEED_MAX_DELTA: Record<FallSpeed, number> = {
-  realistic: 2,
-  slow: 3,
-  moderate: 6,
-  fast: 10
+export const EXTENSION_ID = 'weft_companion';
+export const SCHEMA_VERSION = 4 as const;
+
+export const RPC_METHODS = {
+  GET_STATE: 'weft.getState',
+  GET_CONFIG: 'weft.getConfig',
+  SAVE_CONFIG: 'weft.saveConfig',
+  GET_MODULES: 'weft.getModules',
+  SAVE_MODULES: 'weft.saveModules',
+  REBUILD_CHAT: 'weft.rebuildChat',
+  QUEUE_ROLL: 'weft.queueRoll',
+  QUEUE_TIMESKIP: 'weft.queueTimeskip',
+  CLEAR_PENDING: 'weft.clearPending',
+  GET_PRESET_SNAPSHOT: 'weft.getPresetSnapshot',
+  SET_PRESET_VARIABLE: 'weft.setPresetVariable',
+  LIST_DECISION_CONNECTIONS: 'weft.listDecisionConnections',
+  LIST_DECISION_MODELS: 'weft.listDecisionModels',
+  TEST_DECISION_MODEL: 'weft.testDecisionModel',
+} as const;
+
+export const RPC_EVENTS = {
+  STATE_UPDATED: 'weft.stateUpdated',
+  CONFIG_UPDATED: 'weft.configUpdated',
+  PRESET_UPDATED: 'weft.presetUpdated',
+} as const;
+
+export const DEFAULT_CONFIG: WeftConfig = {
+  schemaVersion: 4,
+  ownership: {
+    sceneClock: 'assisted',
+    worldState: 'assisted',
+    relations: 'assisted',
+    status: 'assisted',
+    choices: 'assisted',
+    dice: 'assisted',
+    timeskip: 'assisted',
+  },
+  decisionDirector: {
+    enabled: true,
+    preTurnEnabled: true,
+    postTurnEnabled: false,
+    connectionId: '',
+    model: '',
+    timeoutMs: 12000,
+    confidenceThreshold: 0.55,
+    maxInjectedModules: 2,
+  },
+  guardrails: {
+    healUnclosedTags: true,
+    enforceClockContinuity: true,
+    preserveLoreDefinitions: true,
+    stripRollTagsFromHistory: true,
+    cacheSafeInjection: true,
+  },
+  ui: {
+    theme: 'crimson',
+    compactCards: true,
+    showDiagnostics: false,
+    showSecretsByDefault: false,
+  },
 };
 
-export const SEX_PACE_MIN_TURNS: Record<SexPace, number> = {
-  quick: 1,
-  normal: 4,
-  linger: 6,
-  drawn: 10
-};
+export const DEFAULT_MODULES: DynamicModule[] = [
+  {
+    id: 'slow_burn_tension',
+    name: 'Slow-Burn Tension',
+    category: 'pacing',
+    enabled: true,
+    threshold: 0.6,
+    question: 'Is there unresolved interpersonal tension, subtext, or emotional restraint in this scene?',
+    directive:
+      'Hold the tension rather than resolving it early; favor physical subtext, pauses, and unfinished thoughts over overt declarations.',
+  },
+  {
+    id: 'offscreen_ripple',
+    name: 'Offscreen World Ripple',
+    category: 'world',
+    enabled: true,
+    threshold: 0.65,
+    question:
+      'Has enough narrative time passed or a faction/NPC agenda escalated enough to warrant an offscreen development?',
+    directive:
+      'Advance one offscreen thread or NPC agenda subtly through an environmental cue, message, or rumor rather than an info-dump.',
+  },
+  {
+    id: 'investigation_clue',
+    name: 'Clue & Evidence Discipline',
+    category: 'mystery',
+    enabled: true,
+    threshold: 0.6,
+    question:
+      'Is the player actively investigating, inspecting, or questioning something that could yield concrete evidence?',
+    directive:
+      'Reward concrete observation with specific, grounded physical details or an <item> clue; keep red herrings plausible and avoid handing out full answers.',
+  },
+  {
+    id: 'friction_and_cost',
+    name: 'Friction & Consequence',
+    category: 'realism',
+    enabled: true,
+    threshold: 0.62,
+    question: 'Is the player attempting a risky, socially delicate, or resource-constrained action?',
+    directive:
+      'Introduce natural friction, partial success, or a tangible cost; NPCs protect their own interests and remember slights.',
+  },
+  {
+    id: 'sensory_grounding',
+    name: 'Sensory Grounding',
+    category: 'craft',
+    enabled: true,
+    threshold: 0.58,
+    question: 'Has the scene shifted location, time of day, or emotional register?',
+    directive:
+      'Anchor the transition in two crisp sensory details (sound, humidity, light, or posture) without stalling momentum.',
+  },
+];
 
-export const DICE_MODIFIERS: Record<string, number> = {
-  careful: 2,
-  investigate: 1,
-  social: 0,
-  action: -1,
-  direct: -2,
-  wild: -3
-};
+// Verified Weft Slow Burn v1.3.0 high-value control keys for quick-sync UI
+export const WEFT_KEY_VARIABLES = [
+  'card_theme',
+  'content_mode',
+  'reply_length',
+  'pace',
+  'difficulty',
+  'dice_mode',
+  'timeskip',
+  'relations',
+  'tracker_mode',
+  'system_mode',
+  'chatter_mode',
+  'cyoa',
+  'cyoa_count',
+  'scene_header_mode',
+  'paragraph_cap',
+  'surprise',
+  'surprise_chance',
+] as const;
 
-export const DICE_DC = 12;
-
-/** Hard caps so a long chat can't grow its state file without bound. */
-export const STATE_CAPS = { items: 200, lore: 200, props: 60, timers: 60, timeskips: 20, decisionLog: 16 } as const;
-
-export const REPLY_LENGTH_WORD_CAPS: Record<ReplyLength, number> = {
-  brief: 150,
-  short: 250,
-  medium: 420,
-  long: 650
+export const WEFT_THEME_ACCENTS: Record<string, { accent: string; soft: string; label: string }> = {
+  crimson: { accent: '#c0394d', soft: 'rgba(192, 57, 77, 0.14)', label: 'Crimson Journal' },
+  sakura: { accent: '#d96b8a', soft: 'rgba(217, 107, 138, 0.14)', label: 'Sakura' },
+  ocean: { accent: '#2f7fb8', soft: 'rgba(47, 127, 184, 0.14)', label: 'Ocean' },
+  ember: { accent: '#d96b27', soft: 'rgba(217, 107, 39, 0.14)', label: 'Ember' },
+  forest: { accent: '#2e8b57', soft: 'rgba(46, 139, 87, 0.14)', label: 'Forest' },
+  violet: { accent: '#8358c7', soft: 'rgba(131, 88, 199, 0.14)', label: 'Violet' },
+  gold: { accent: '#c4962c', soft: 'rgba(196, 150, 44, 0.14)', label: 'Gold' },
+  teal: { accent: '#1f8a8a', soft: 'rgba(31, 138, 138, 0.14)', label: 'Teal' },
+  mono: { accent: '#8e95a2', soft: 'rgba(142, 149, 162, 0.14)', label: 'Mono' },
 };
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
-export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-export const MONTH_DAYS: Record<string, number> = {
-  Jan: 31, Feb: 28, Mar: 31, Apr: 30, May: 31, Jun: 30,
-  Jul: 31, Aug: 31, Sep: 30, Oct: 31, Nov: 30, Dec: 31
-};
 
-export const CARD_THEME_PALETTES: Record<string, { accent: string; accentSoft: string; bg: string; border: string; text: string }> = {
-  crimson: { accent: '#c93b52', accentSoft: 'rgba(201, 59, 82, 0.16)', bg: '#161114', border: 'rgba(201, 59, 82, 0.35)', text: '#f4e9ec' },
-  obsidian: { accent: '#9aa4b2', accentSoft: 'rgba(154, 164, 178, 0.14)', bg: '#111317', border: 'rgba(154, 164, 178, 0.3)', text: '#ebeff5' },
-  amber: { accent: '#d99038', accentSoft: 'rgba(217, 144, 56, 0.16)', bg: '#171410', border: 'rgba(217, 144, 56, 0.35)', text: '#f7efe3' },
-  emerald: { accent: '#3ba578', accentSoft: 'rgba(59, 165, 120, 0.16)', bg: '#101714', border: 'rgba(59, 165, 120, 0.35)', text: '#e8f5ef' },
-  cobalt: { accent: '#4d82d6', accentSoft: 'rgba(77, 130, 214, 0.16)', bg: '#10141c', border: 'rgba(77, 130, 214, 0.35)', text: '#e8effa' },
-  violet: { accent: '#9966d6', accentSoft: 'rgba(153, 102, 214, 0.16)', bg: '#15111c', border: 'rgba(153, 102, 214, 0.35)', text: '#f0e9fa' },
-  rose: { accent: '#d66b8c', accentSoft: 'rgba(214, 107, 140, 0.16)', bg: '#181215', border: 'rgba(214, 107, 140, 0.35)', text: '#f9ebf0' },
-  slate: { accent: '#7591a8', accentSoft: 'rgba(117, 145, 168, 0.16)', bg: '#121619', border: 'rgba(117, 145, 168, 0.32)', text: '#ebf1f5' },
-  ivory: { accent: '#8c6d46', accentSoft: 'rgba(140, 109, 70, 0.14)', bg: '#1a1815', border: 'rgba(140, 109, 70, 0.35)', text: '#f5f0e6' }
-};
-
-export const NPC_COLOR_POOL = [
-  '#e06c75', '#61afef', '#e5c07b', '#98c379', '#c678dd',
-  '#56b6c2', '#d19a66', '#f08a9d', '#7ec8e3', '#b8a9f5'
-];
-
-/** `strictOnly` patterns are only checked when anti_slop = strict (they have the most false positives). */
-export const ANTI_SLOP_PATTERNS: Array<{ label: string; regex: RegExp; strictOnly?: boolean }> = [
-  { label: 'contrastive-negation', strictOnly: true, regex: /\bnot\s+[a-z]+(?:\s+[a-z]+){0,3},\s*(?:but|just|only)\s+[a-z]+/i },
-  { label: 'ozone-cliche', regex: /\b(?:smell|scent)\s+of\s+ozone\b/i },
-  { label: 'breath-didnt-know', regex: /\bbreath\s+(?:he|she|they|you)\s+didn['’]t\s+(?:know|realize)\b/i },
-  { label: 'shiver-spine', regex: /\bsends?\s+a\s+shiver\s+down\b/i },
-  { label: 'testament-to', regex: /\ba\s+testament\s+to\b/i },
-  { label: 'unspoken-understanding', regex: /\bunspoken\s+(?:understanding|agreement|promise)\b/i },
-  { label: 'electricity-air', regex: /\belectricity\s+(?:crackl|hum|arc)/i },
-  { label: 'ministry-of-cliche', regex: /\b(?:moth\s+to\s+a\s+flame|cat\s+that\s+got\s+the\s+cream|predatory\s+grin)\b/i }
-];
-
-export const DEFAULT_WEFT_VARS: WeftVars = {
-  content_mode: 'explicit',
-  card_theme: 'crimson',
-  bubble_style: 'card',
-  pace: 'slow',
-  reply_length: 'short',
-  paragraph_cap: 3,
-  fall_speed: 'slow',
-  intimacy_gate: 'earned',
-  sex_pace: 'linger',
-  surprise_chance: 0.35,
-  dice_mode: 'off' as DiceMode,
-  interrupt_rate: 'normal',
-  backbone: 'strong',
-  address_culture: 'auto',
-  language: 'english',
-  system_mode: 'off',
-  anti_slop: 'strict'
-};
-
-export const DEFAULT_CONFIG: ExtensionConfig = {
-  enabled: true,
-  decisionConnectionId: '',
-  decisionModel: '',
-  defaultsSaved: false,
-  features: {
-    preTurnDirector: true,
-    dynamicModuleRouter: true,
-    slowBurnGatekeeper: true,
-    surpriseRoller: true,
-    diceArbiter: true,
-    postTurnStateEngine: true,
-    semanticAuditor: true,
-    clockValidator: true,
-    xmlAutoHealer: true,
-    slopTelemetry: true
-  },
-  surpriseSources: {
-    anatomy: true,
-    powers: true,
-    personality: true,
-    initiative: true,
-    setting: true,
-    mishap: true
-  },
-  thresholds: {
-    ooc: 0.75,
-    moduleRoute: 0.65,
-    intimacyGate: 0.70,
-    diceTrigger: 0.70,
-    timerTrigger: 0.72,
-    interruptTrigger: 0.72,
-    milestone: 0.78,
-    auditFlag: 0.80
-  },
-  intimacyThresholds: {
-    minBond: 45,
-    minSpark: 40
-  },
-  defaultWeftVars: { ...DEFAULT_WEFT_VARS }
-};
+export function createEmptyChatState(chatId: string): ChatState {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    chatId,
+    turnCount: 0,
+    scene: {
+      location: '',
+      mood: '',
+      style: 'slim',
+      theme: 'crimson',
+      raw: '',
+      clock: {
+        weekday: '',
+        day: null,
+        month: '',
+        time24: '',
+        minutesOfDay: null,
+        rawDateLabel: '',
+        dayIndex: 0,
+      },
+      updatedAtTurn: 0,
+    },
+    player: {
+      name: '',
+      level: null,
+      hp: '',
+      mp: '',
+      sp: '',
+      xp: '',
+      stats: {},
+      points: null,
+      cash: '',
+      weapons: [],
+      bag: [],
+      effects: [],
+      quests: [],
+      location: '',
+      appearance: '',
+      extraFields: {},
+    },
+    cast: {},
+    world: {
+      arc: '',
+      phase: '',
+      threads: [],
+      seeds: [],
+      timers: [],
+      timeskips: [],
+    },
+    codex: {
+      lore: {},
+      items: [],
+      notices: [],
+      artifacts: [],
+      comms: [],
+      diceLog: [],
+      chatter: [],
+    },
+    choices: [],
+    processedMessages: {},
+    pendingRoll: null,
+    pendingTimeskip: null,
+    diagnostics: {
+      lastPreTurnAt: null,
+      lastPostTurnAt: null,
+      lastGenerationType: '',
+      decisionCapabilityAvailable: false,
+      lastDecisionLatencyMs: null,
+      lastDecisionMode: 'skipped',
+      lastDecisionError: null,
+      lastInjectedModules: [],
+      lastPresetId: null,
+      lastPresetSyncError: null,
+      healedTagCount: 0,
+      clockRolloverWarnings: [],
+    },
+    updatedAt: Date.now(),
+  };
+}

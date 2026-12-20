@@ -1,11 +1,11 @@
 {
-  "version": "3.2.0",
+  "version": "4.0.0",
   "name": "Weft Companion",
   "identifier": "weft_companion",
   "author": "decimal968",
   "github": "https://github.com/decimal968/Weft-Companion",
   "homepage": "https://github.com/decimal968/Weft-Companion",
-  "description": "Decision-driven slow-burn director, cache-safe dynamic module router, deterministic guardrails, and live codex for Weft Slow Burn v1.3.0.",
+  "description": "Mobile-first Crimson Journal companion, deterministic Weft parser & state reconciler, two-way schema preset bridge, and adaptive Decision Model director for Weft Slow Burn v1.3.0.",
   "permissions": [
     "decisions",
     "interceptor",

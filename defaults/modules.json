@@ -1,7 +1,47 @@
-{
-  "phone_text": "[Weft Dynamic Module · Texting]\nRender phone messages using Weft's [imsg] / [imreplies] texting format. Keep texts short, realistic, and true to each character's texting habits, punctuation, and timing. Do not narrate duplicate dialogue outside the message bubbles.",
-  "social_media": "[Weft Dynamic Module · Social Media]\nFormat social posts, comments, or live chats using Weft's native platform tags (Instagram, Instagram Live, Discord, Tumblr, Twitter Classic, or Twitch) matching the platform in scene. Keep handles, timestamps, and replies grounded and brief.",
-  "document": "[Weft Dynamic Module · Textual Forms]\nFormat in-world written artifacts inside the appropriate Weft block tag ([DOCUMENT], [RECORD], [TRANSCRIPT], [LETTER], [LOG], [ARCHIVE], [CLIPPING], or [ANNOTATION]) with authentic voice, formatting, and period/setting details.",
-  "prop": "[Weft Dynamic Module · Visual Prop]\nWhen a tangible physical object or visual artifact is focal to this beat, include a compact <prop> block or <item k=\"got|found|clue|lost\"> tag so it registers in the story codex.",
-  "intimate_guide": "[Weft Dynamic Module · Intimacy Register]\nHonor the active sex_pace, explicit_vocab, sex_register, and partner_agency settings. Use grounded sensory detail, character-specific voice (<vox>) and body sounds (<sfx>) naturally without rushing escalation or losing character voice."
-}
+[
+  {
+    "id": "slow_burn_tension",
+    "name": "Slow-Burn Tension",
+    "category": "pacing",
+    "enabled": true,
+    "threshold": 0.6,
+    "question": "Is there unresolved interpersonal tension, subtext, or emotional restraint in this scene?",
+    "directive": "Hold the tension rather than resolving it early; favor physical subtext, pauses, and unfinished thoughts over overt declarations."
+  },
+  {
+    "id": "offscreen_ripple",
+    "name": "Offscreen World Ripple",
+    "category": "world",
+    "enabled": true,
+    "threshold": 0.65,
+    "question": "Has enough narrative time passed or a faction/NPC agenda escalated enough to warrant an offscreen development?",
+    "directive": "Advance one offscreen thread or NPC agenda subtly through an environmental cue, message, or rumor rather than an info-dump."
+  },
+  {
+    "id": "investigation_clue",
+    "name": "Clue & Evidence Discipline",
+    "category": "mystery",
+    "enabled": true,
+    "threshold": 0.6,
+    "question": "Is the player actively investigating, inspecting, or questioning something that could yield concrete evidence?",
+    "directive": "Reward concrete observation with specific, grounded physical details or an <item> clue; keep red herrings plausible and avoid handing out full answers."
+  },
+  {
+    "id": "friction_and_cost",
+    "name": "Friction & Consequence",
+    "category": "realism",
+    "enabled": true,
+    "threshold": 0.62,
+    "question": "Is the player attempting a risky, socially delicate, or resource-constrained action?",
+    "directive": "Introduce natural friction, partial success, or a tangible cost; NPCs protect their own interests and remember slights."
+  },
+  {
+    "id": "sensory_grounding",
+    "name": "Sensory Grounding",
+    "category": "craft",
+    "enabled": true,
+    "threshold": 0.58,
+    "question": "Has the scene shifted location, time of day, or emotional register?",
+    "directive": "Anchor the transition in two crisp sensory details (sound, humidity, light, or posture) without stalling momentum."
+  }
+]
