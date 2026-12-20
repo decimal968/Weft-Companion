@@ -67,6 +67,9 @@ jobs:
       - name: Type check and run tests
         run: bun run check
 
+      - name: Weft v4 foundation regression tests
+        run: bun tests/v4-foundation.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist
