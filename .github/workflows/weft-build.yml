@@ -5,11 +5,13 @@ on:
     branches:
       - main
       - v4-development
+      - weft-rebuild
 
   pull_request:
     branches:
       - main
       - v4-development
+      - weft-rebuild
 
   workflow_dispatch:
 
