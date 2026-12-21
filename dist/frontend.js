@@ -106,7 +106,7 @@ function buildV4Styles() {
   return `
 /* === Weft Companion v4.1 — Crimson Journal (Mobile-First, Zero-Lag) === */
 .wc-shell{
-  --wc-shell-h: calc(100dvh - 122px);
+  --wc-shell-h: calc(100dvh - 108px);
   position:relative;
   display:flex;
   flex-direction:column;
@@ -858,11 +858,12 @@ button.wc-status-pill{cursor:pointer;}
 .wc-nav-btn[aria-selected="true"]::before,.wc-nav-btn.active::before{
   content:"";
   position:absolute;
-  top:-4px;
+  top:0;
   left:50%;
   transform:translateX(-50%);
   width:28px;
-  border-block-start:3px solid var(--wc-accent);
+  height:3px;
+  background:var(--wc-accent);
   border-radius:0 0 3px 3px;
 }
 .wc-badge{
@@ -1292,6 +1293,8 @@ function presetErrorHint(error) {
     return "Host Presets API unavailable";
   if (error === "PRESET_NOT_FOUND")
     return "Preset ID not found";
+  if (/userid/i.test(error))
+    return "Waiting for Lumiverse user context (tap Sync)";
   return error;
 }
 function renderHeader(state) {
@@ -1300,7 +1303,7 @@ function renderHeader(state) {
   }
   const turn = state.publicView.turn;
   const presetLabel = state.preset.presetId ? state.preset.hasNpcLives ? `Weft ${esc(state.preset.versionHint ?? "1.4.1")}` : state.preset.isWeft ? `Weft ${esc(state.preset.versionHint ?? "")}`.trim() : "Non-Weft" : "No preset";
-  const presetCls = state.preset.isWeft ? "ok" : state.preset.presetId ? "warn" : "";
+  const presetCls = state.preset.isWeft ? "ok" : "warn";
   const aiActive = state.config.decisionProfile !== "deterministic" && state.capabilities.decisions;
   const aiLabel = state.config.decisionProfile === "deterministic" ? "Det." : aiActive ? `${state.config.decisionProfile[0].toUpperCase()}${state.config.decisionProfile.slice(1)}` : "No AI";
   const aiCls = aiActive ? "accent" : state.config.decisionProfile === "deterministic" ? "" : "warn";
@@ -1308,7 +1311,7 @@ function renderHeader(state) {
   return `
     <div class="wc-health" role="status" aria-live="polite">
       <span class="wc-status-pill wc-num"><span class="wc-dot" style="color:var(--wc-ok)"></span>T${esc(turn)}</span>
-      <button class="wc-status-pill ${presetCls}" data-action="go_section" data-tab="more" data-section="more_bridge" type="button" title="Open Preset Bridge">${state.preset.isWeft ? ICONS.check : ""}<span>${presetLabel}</span></button>
+      <button class="wc-status-pill ${presetCls}" data-action="go_section" data-tab="more" data-section="more_bridge" type="button" title="Open Preset Bridge">${state.preset.isWeft ? ICONS.check : ICONS.alert}<span>${presetLabel}</span></button>
       <button class="wc-status-pill ${aiCls}" data-action="go_section" data-tab="more" data-section="more_intelligence" type="button" title="Open Decision Director">${aiActive ? ICONS.spark : ""}<span>${esc(aiLabel)}</span></button>
       ${conflictCount > 0 ? `<button class="wc-status-pill danger" data-action="go_section" data-tab="more" data-section="more_bridge" type="button">${ICONS.alert}<span>${conflictCount}</span></button>` : ""}
     </div>
@@ -2020,6 +2023,8 @@ class WeftJournalShell {
   measureRaf = null;
   searchRaf = null;
   scrollByTab = new Map;
+  resizeObserver = null;
+  settleTimers = [];
   ui = {
     tab: "home",
     castFilter: "all",
@@ -2054,6 +2059,13 @@ class WeftJournalShell {
     this.navEl.className = "wc-nav";
     this.navEl.setAttribute("aria-label", "Weft Companion navigation");
     this.shellEl.append(this.headerEl, this.toastEl, this.bodyEl, this.navEl);
+    this.root.style.display = "flex";
+    this.root.style.flexDirection = "column";
+    this.root.style.width = "100%";
+    this.root.style.height = "100%";
+    this.root.style.minHeight = "0";
+    this.root.style.padding = "0";
+    this.root.style.margin = "0";
     this.root.innerHTML = "";
     this.root.appendChild(this.shellEl);
     this.shellEl.addEventListener("click", this.handleClick);
@@ -2064,6 +2076,15 @@ class WeftJournalShell {
       window.addEventListener("resize", this.scheduleMeasure, { passive: true });
       window.visualViewport?.addEventListener("resize", this.scheduleMeasure, { passive: true });
       window.visualViewport?.addEventListener("scroll", this.scheduleMeasure, { passive: true });
+      if (typeof ResizeObserver !== "undefined") {
+        this.resizeObserver = new ResizeObserver(() => this.scheduleMeasure());
+        this.resizeObserver.observe(this.root);
+        if (this.root.parentElement)
+          this.resizeObserver.observe(this.root.parentElement);
+      }
+      for (const delay of [80, 280, 600]) {
+        this.settleTimers.push(setTimeout(() => this.scheduleMeasure(), delay));
+      }
     }
     this.render();
     this.scheduleMeasure();
@@ -2091,9 +2112,21 @@ class WeftJournalShell {
       const rect = this.shellEl.getBoundingClientRect();
       if (rect.top < 0 && rect.height === 0)
         return;
-      const vpHeight = window.visualViewport?.height ?? window.innerHeight;
-      const vpTop = window.visualViewport?.offsetTop ?? 0;
-      const available = Math.max(320, Math.floor(vpTop + vpHeight - Math.max(0, rect.top)));
+      const activeTag = document.activeElement?.tagName ?? "";
+      const isEditing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+      const ih = window.innerHeight || 0;
+      const vvh = window.visualViewport?.height ?? ih;
+      const vpTop = isEditing ? window.visualViewport?.offsetTop ?? 0 : 0;
+      const vpHeight = isEditing ? vvh : Math.max(ih, vvh);
+      let available = Math.max(320, Math.floor(vpTop + vpHeight - Math.max(0, rect.top)));
+      const parent = this.root.parentElement;
+      if (parent) {
+        const parentStyle = window.getComputedStyle(parent);
+        const clips = parentStyle.overflowY === "hidden" || parentStyle.overflowY === "clip";
+        if (clips && parent.clientHeight >= 320 && parent.clientHeight < available) {
+          available = parent.clientHeight;
+        }
+      }
       this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
     });
   };
@@ -2173,6 +2206,11 @@ class WeftJournalShell {
     for (const timer of this.busyTimers.values())
       clearTimeout(timer);
     this.busyTimers.clear();
+    for (const timer of this.settleTimers)
+      clearTimeout(timer);
+    this.settleTimers = [];
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     if (this.measureRaf !== null && typeof window !== "undefined") {
       window.cancelAnimationFrame(this.measureRaf);
     }
@@ -2603,6 +2641,10 @@ ${text}` : text, { at: "end" });
         return;
       }
       case "copy_diagnostics": {
+        const sr = this.shellEl.getBoundingClientRect();
+        const pr = this.root.parentElement;
+        const pStyle = pr && typeof window !== "undefined" ? window.getComputedStyle(pr) : null;
+        const layoutLine = typeof window !== "undefined" ? `Layout: shell=${Math.round(sr.height)} top=${Math.round(sr.top)} ih=${window.innerHeight} vv=${Math.round(window.visualViewport?.height ?? 0)} ph=${pr?.clientHeight ?? 0} pov=${pStyle?.overflowY ?? "?"}` : "Layout: n/a";
         const report = [
           `Weft Companion v${this.state.version}`,
           `Turn: ${this.state.publicView.turn}`,
@@ -2610,6 +2652,7 @@ ${text}` : text, { at: "end" });
           `Preset: ${this.state.preset.isWeft ? this.state.preset.hasNpcLives ? "Weft v1.4.1" : "Weft" : this.state.preset.presetId ? "non-weft" : `none (${this.state.preset.error ?? "unlinked"})`}`,
           `Decisions API: ${this.state.capabilities.decisions ? "present" : "missing"}`,
           `Profile: ${this.state.config.decisionProfile}`,
+          layoutLine,
           `Events: ${this.state.diagnostics.recent.slice(-12).map((e) => `${e.area}:${e.state}:${e.code}`).join(", ")}`
         ].join(`
 `);

@@ -50,6 +50,8 @@ export class WeftJournalShell {
   private measureRaf: number | null = null;
   private searchRaf: number | null = null;
   private readonly scrollByTab = new Map<NavTab, number>();
+  private resizeObserver: ResizeObserver | null = null;
+  private settleTimers: ReturnType<typeof setTimeout>[] = [];
   private readonly ui: UiLocalState = {
     tab: "home",
     castFilter: "all",
@@ -91,6 +93,13 @@ export class WeftJournalShell {
     this.navEl.setAttribute("aria-label", "Weft Companion navigation");
 
     this.shellEl.append(this.headerEl, this.toastEl, this.bodyEl, this.navEl);
+    this.root.style.display = "flex";
+    this.root.style.flexDirection = "column";
+    this.root.style.width = "100%";
+    this.root.style.height = "100%";
+    this.root.style.minHeight = "0";
+    this.root.style.padding = "0";
+    this.root.style.margin = "0";
     this.root.innerHTML = "";
     this.root.appendChild(this.shellEl);
 
@@ -103,6 +112,14 @@ export class WeftJournalShell {
       window.addEventListener("resize", this.scheduleMeasure, { passive: true });
       window.visualViewport?.addEventListener("resize", this.scheduleMeasure, { passive: true });
       window.visualViewport?.addEventListener("scroll", this.scheduleMeasure, { passive: true });
+      if (typeof ResizeObserver !== "undefined") {
+        this.resizeObserver = new ResizeObserver(() => this.scheduleMeasure());
+        this.resizeObserver.observe(this.root);
+        if (this.root.parentElement) this.resizeObserver.observe(this.root.parentElement);
+      }
+      for (const delay of [80, 280, 600]) {
+        this.settleTimers.push(setTimeout(() => this.scheduleMeasure(), delay));
+      }
     }
 
     this.render();
@@ -133,9 +150,22 @@ export class WeftJournalShell {
       this.measureRaf = null;
       const rect = this.shellEl.getBoundingClientRect();
       if (rect.top < 0 && rect.height === 0) return;
-      const vpHeight = window.visualViewport?.height ?? window.innerHeight;
-      const vpTop = window.visualViewport?.offsetTop ?? 0;
-      const available = Math.max(320, Math.floor(vpTop + vpHeight - Math.max(0, rect.top)));
+      const activeTag = document.activeElement?.tagName ?? "";
+      const isEditing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+      const ih = window.innerHeight || 0;
+      const vvh = window.visualViewport?.height ?? ih;
+      const vpTop = isEditing ? (window.visualViewport?.offsetTop ?? 0) : 0;
+      // Non-editing Android WebViews can briefly under-report visualViewport.height
+      const vpHeight = isEditing ? vvh : Math.max(ih, vvh);
+      let available = Math.max(320, Math.floor(vpTop + vpHeight - Math.max(0, rect.top)));
+      const parent = this.root.parentElement;
+      if (parent) {
+        const parentStyle = window.getComputedStyle(parent);
+        const clips = parentStyle.overflowY === "hidden" || parentStyle.overflowY === "clip";
+        if (clips && parent.clientHeight >= 320 && parent.clientHeight < available) {
+          available = parent.clientHeight;
+        }
+      }
       this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
     });
   };
@@ -219,6 +249,10 @@ export class WeftJournalShell {
     if (this.deleteResetTimer) clearTimeout(this.deleteResetTimer);
     for (const timer of this.busyTimers.values()) clearTimeout(timer);
     this.busyTimers.clear();
+    for (const timer of this.settleTimers) clearTimeout(timer);
+    this.settleTimers = [];
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     if (this.measureRaf !== null && typeof window !== "undefined") {
       window.cancelAnimationFrame(this.measureRaf);
     }
@@ -665,6 +699,12 @@ export class WeftJournalShell {
       }
 
       case "copy_diagnostics": {
+        const sr = this.shellEl.getBoundingClientRect();
+        const pr = this.root.parentElement;
+        const pStyle = pr && typeof window !== "undefined" ? window.getComputedStyle(pr) : null;
+        const layoutLine = typeof window !== "undefined"
+          ? `Layout: shell=${Math.round(sr.height)} top=${Math.round(sr.top)} ih=${window.innerHeight} vv=${Math.round(window.visualViewport?.height ?? 0)} ph=${pr?.clientHeight ?? 0} pov=${pStyle?.overflowY ?? "?"}`
+          : "Layout: n/a";
         const report = [
           `Weft Companion v${this.state.version}`,
           `Turn: ${this.state.publicView.turn}`,
@@ -672,6 +712,7 @@ export class WeftJournalShell {
           `Preset: ${this.state.preset.isWeft ? (this.state.preset.hasNpcLives ? "Weft v1.4.1" : "Weft") : this.state.preset.presetId ? "non-weft" : `none (${this.state.preset.error ?? "unlinked"})`}`,
           `Decisions API: ${this.state.capabilities.decisions ? "present" : "missing"}`,
           `Profile: ${this.state.config.decisionProfile}`,
+          layoutLine,
           `Events: ${this.state.diagnostics.recent.slice(-12).map(e => `${e.area}:${e.state}:${e.code}`).join(", ")}`,
         ].join("\n");
         navigator.clipboard?.writeText(report).then(

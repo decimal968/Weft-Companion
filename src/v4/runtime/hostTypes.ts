@@ -111,6 +111,7 @@ export interface SpindleInterceptorContext {
   activatedWorldInfo?: unknown[];
   presetId?: string | null;
   presetMetadata?: unknown;
+  userId?: string | null;
   signal?: AbortSignal;
 }
 
@@ -142,9 +143,9 @@ export interface SpindleBackendHost {
     getModels?(id: string, opts?: Record<string, unknown>): Promise<{ id: string; label?: string; protocol?: string }[]>;
   };
   presets?: {
-    getActive(chatId?: string): Promise<SpindleActivePresetRef | null>;
-    get(id: string): Promise<SpindlePresetDTO | null>;
-    list?(opts?: { limit?: number; offset?: number }): Promise<{ data: SpindlePresetDTO[]; total?: number }>;
+    getActive(chatId?: string, userId?: string): Promise<SpindleActivePresetRef | null>;
+    get(id: string, userId?: string): Promise<SpindlePresetDTO | null>;
+    list?(opts?: { limit?: number; offset?: number; userId?: string }): Promise<{ data: SpindlePresetDTO[]; total?: number }>;
     update(
       presetId: string,
       patch: {
@@ -155,11 +156,12 @@ export interface SpindleBackendHost {
         prompts?: unknown[];
         metadata?: Record<string, unknown>;
       },
+      userId?: string,
     ): Promise<SpindlePresetDTO>;
   };
   chat?: {
-    getMessages(chatId: string): Promise<SpindleChatMessage[]>;
-    updateMessage?(chatId: string, messageId: string, patch: Partial<SpindleChatMessage>): Promise<unknown>;
+    getMessages(chatId: string, userId?: string): Promise<SpindleChatMessage[]>;
+    updateMessage?(chatId: string, messageId: string, patch: Partial<SpindleChatMessage>, userId?: string): Promise<unknown>;
   };
   registerInterceptor(
     handler: (

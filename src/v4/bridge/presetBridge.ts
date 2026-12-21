@@ -89,10 +89,88 @@ export function emptyPresetSnapshot(error: string | null = null): ActivePresetSn
   };
 }
 
+function isUserIdError(err: unknown): boolean {
+  return err instanceof Error && /userid/i.test(err.message);
+}
+
+async function callGetActive(
+  presets: NonNullable<SpindleBackendHost["presets"]>,
+  scopedId: string | undefined,
+  userId?: string,
+): Promise<unknown> {
+  if (userId) {
+    try {
+      return await presets.getActive(scopedId, userId);
+    } catch (err) {
+      if (isUserIdError(err)) {
+        const fn = presets.getActive as unknown as (...args: unknown[]) => Promise<unknown>;
+        try {
+          return await fn.call(presets, scopedId, { userId });
+        } catch {
+          return await fn.call(presets, { chatId: scopedId, userId });
+        }
+      }
+      if (scopedId) {
+        return await presets.getActive(undefined, userId);
+      }
+      throw err;
+    }
+  }
+
+  try {
+    return await presets.getActive(scopedId);
+  } catch (err) {
+    if (isUserIdError(err)) throw err;
+    if (scopedId) {
+      return await presets.getActive();
+    }
+    throw err;
+  }
+}
+
+async function callGetPreset(
+  presets: NonNullable<SpindleBackendHost["presets"]>,
+  presetId: string,
+  userId?: string,
+): Promise<SpindlePresetDTO | null> {
+  if (userId) {
+    try {
+      return await presets.get(presetId, userId);
+    } catch (err) {
+      if (isUserIdError(err)) {
+        const fn = presets.get as unknown as (...args: unknown[]) => Promise<SpindlePresetDTO | null>;
+        return await fn.call(presets, presetId, { userId });
+      }
+      throw err;
+    }
+  }
+  return await presets.get(presetId);
+}
+
+async function callUpdatePreset(
+  presets: NonNullable<SpindleBackendHost["presets"]>,
+  presetId: string,
+  patch: Parameters<NonNullable<SpindleBackendHost["presets"]>["update"]>[1],
+  userId?: string,
+): Promise<SpindlePresetDTO> {
+  if (userId) {
+    try {
+      return await presets.update(presetId, patch, userId);
+    } catch (err) {
+      if (isUserIdError(err)) {
+        return await presets.update(presetId, { ...patch, userId } as typeof patch);
+      }
+      throw err;
+    }
+  }
+  return await presets.update(presetId, patch);
+}
+
 export async function readActivePresetSnapshot(
   host: SpindleBackendHost,
   chatId?: string,
   explicitPresetId?: string | null,
+  userId?: string,
 ): Promise<ActivePresetSnapshot> {
   if (!host.presets) {
     return emptyPresetSnapshot("PRESETS_API_UNAVAILABLE");
@@ -105,16 +183,10 @@ export async function readActivePresetSnapshot(
     let active: unknown = null;
     if (!presetId) {
       const scopedId = chatId && chatId !== "default" && chatId !== "__preview__" ? chatId : undefined;
-      try {
-        active = await host.presets.getActive(scopedId);
-      } catch {
-        if (scopedId) {
-          active = await host.presets.getActive();
-        }
-      }
+      active = await callGetActive(host.presets, scopedId, userId);
       if (!active && scopedId) {
         try {
-          active = await host.presets.getActive();
+          active = await callGetActive(host.presets, undefined, userId);
         } catch {
           // keep null
         }
@@ -152,7 +224,7 @@ export async function readActivePresetSnapshot(
       return emptyPresetSnapshot(`NO_ACTIVE_PRESET (${shapeHint})`);
     }
 
-    const preset = await host.presets.get(presetId);
+    const preset = await callGetPreset(host.presets, presetId, userId);
     if (!preset) {
       return emptyPresetSnapshot("PRESET_NOT_FOUND");
     }
@@ -203,6 +275,7 @@ export async function applyPresetVariableChanges(
   presetId: string,
   changes: readonly VariableChange[],
   reason = "Manual variable update",
+  userId?: string,
 ): Promise<PresetWriteResult> {
   if (!host.presets) {
     return {
@@ -215,11 +288,22 @@ export async function applyPresetVariableChanges(
   }
 
   if (changes.length === 0) {
-    const snap = await readActivePresetSnapshot(host, undefined, presetId);
+    const snap = await readActivePresetSnapshot(host, undefined, presetId, userId);
     return { ok: true, backupId: null, snapshot: snap, appliedCount: 0, error: null };
   }
 
-  const rawCurrent = await host.presets.get(presetId);
+  let rawCurrent: SpindlePresetDTO | null;
+  try {
+    rawCurrent = await callGetPreset(host.presets, presetId, userId);
+  } catch (err) {
+    return {
+      ok: false,
+      backupId: null,
+      snapshot: null,
+      appliedCount: 0,
+      error: err instanceof Error ? err.message : "PRESET_READ_FAILED",
+    };
+  }
   if (!rawCurrent) {
     return {
       ok: false,
@@ -250,7 +334,7 @@ export async function applyPresetVariableChanges(
       changes,
     );
 
-    const updated = await host.presets.update(current.id, prepared);
+    const updated = await callUpdatePreset(host.presets, current.id, prepared, userId);
     const snapshot = snapshotFromPresetDTO(normalizePresetShape(updated), "sync");
 
     return {
@@ -275,6 +359,7 @@ export async function restorePresetFromBackup(
   host: SpindleBackendHost,
   store: WeftV4Store,
   backupId: string,
+  userId?: string,
 ): Promise<PresetWriteResult> {
   if (!host.presets) {
     return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "PRESETS_API_UNAVAILABLE" };
@@ -292,24 +377,41 @@ export async function restorePresetFromBackup(
     return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "INVALID_BACKUP_PAYLOAD" };
   }
 
-  const current = await host.presets.get(data.presetId);
-  if (!current) {
+  let rawCurrent: SpindlePresetDTO | null;
+  try {
+    rawCurrent = await callGetPreset(host.presets, data.presetId, userId);
+  } catch (err) {
+    return {
+      ok: false,
+      backupId,
+      snapshot: null,
+      appliedCount: 0,
+      error: err instanceof Error ? err.message : "PRESET_READ_FAILED",
+    };
+  }
+  if (!rawCurrent) {
     return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "PRESET_NOT_FOUND" };
   }
+  const current = normalizePresetShape(rawCurrent);
 
   try {
     const metadata: Record<string, unknown> = {
       ...(current.metadata && typeof current.metadata === "object" ? current.metadata : {}),
       promptVariables: JSON.parse(JSON.stringify(data.promptVariables)),
     };
-    const updated = await host.presets.update(current.id, {
-      expected_cache_revision: current.cache_revision,
-      metadata,
-    });
+    const updated = await callUpdatePreset(
+      host.presets,
+      current.id,
+      {
+        expected_cache_revision: current.cache_revision,
+        metadata,
+      },
+      userId,
+    );
     return {
       ok: true,
       backupId,
-      snapshot: snapshotFromPresetDTO(updated, "restore"),
+      snapshot: snapshotFromPresetDTO(normalizePresetShape(updated), "restore"),
       appliedCount: 1,
       error: null,
     };

@@ -3760,7 +3760,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.0.2";
+var COMPANION_VERSION = "4.0.3";
 var COMPANION_THEMES = [
   "crimson",
   "obsidian",
@@ -5537,7 +5537,67 @@ function emptyPresetSnapshot(error = null) {
     error
   };
 }
-async function readActivePresetSnapshot(host, chatId, explicitPresetId) {
+function isUserIdError(err) {
+  return err instanceof Error && /userid/i.test(err.message);
+}
+async function callGetActive(presets, scopedId, userId) {
+  if (userId) {
+    try {
+      return await presets.getActive(scopedId, userId);
+    } catch (err) {
+      if (isUserIdError(err)) {
+        const fn = presets.getActive;
+        try {
+          return await fn.call(presets, scopedId, { userId });
+        } catch {
+          return await fn.call(presets, { chatId: scopedId, userId });
+        }
+      }
+      if (scopedId) {
+        return await presets.getActive(undefined, userId);
+      }
+      throw err;
+    }
+  }
+  try {
+    return await presets.getActive(scopedId);
+  } catch (err) {
+    if (isUserIdError(err))
+      throw err;
+    if (scopedId) {
+      return await presets.getActive();
+    }
+    throw err;
+  }
+}
+async function callGetPreset(presets, presetId, userId) {
+  if (userId) {
+    try {
+      return await presets.get(presetId, userId);
+    } catch (err) {
+      if (isUserIdError(err)) {
+        const fn = presets.get;
+        return await fn.call(presets, presetId, { userId });
+      }
+      throw err;
+    }
+  }
+  return await presets.get(presetId);
+}
+async function callUpdatePreset(presets, presetId, patch, userId) {
+  if (userId) {
+    try {
+      return await presets.update(presetId, patch, userId);
+    } catch (err) {
+      if (isUserIdError(err)) {
+        return await presets.update(presetId, { ...patch, userId });
+      }
+      throw err;
+    }
+  }
+  return await presets.update(presetId, patch);
+}
+async function readActivePresetSnapshot(host, chatId, explicitPresetId, userId) {
   if (!host.presets) {
     return emptyPresetSnapshot("PRESETS_API_UNAVAILABLE");
   }
@@ -5547,16 +5607,10 @@ async function readActivePresetSnapshot(host, chatId, explicitPresetId) {
     let active = null;
     if (!presetId) {
       const scopedId = chatId && chatId !== "default" && chatId !== "__preview__" ? chatId : undefined;
-      try {
-        active = await host.presets.getActive(scopedId);
-      } catch {
-        if (scopedId) {
-          active = await host.presets.getActive();
-        }
-      }
+      active = await callGetActive(host.presets, scopedId, userId);
       if (!active && scopedId) {
         try {
-          active = await host.presets.getActive();
+          active = await callGetActive(host.presets, undefined, userId);
         } catch {}
       }
       const ref = resolveActivePresetReference(active);
@@ -5580,7 +5634,7 @@ async function readActivePresetSnapshot(host, chatId, explicitPresetId) {
       const shapeHint = active && typeof active === "object" ? `keys:${Object.keys(active).slice(0, 8).join(",")}` : `type:${typeof active}`;
       return emptyPresetSnapshot(`NO_ACTIVE_PRESET (${shapeHint})`);
     }
-    const preset2 = await host.presets.get(presetId);
+    const preset2 = await callGetPreset(host.presets, presetId, userId);
     if (!preset2) {
       return emptyPresetSnapshot("PRESET_NOT_FOUND");
     }
@@ -5609,7 +5663,7 @@ function normalizePresetShape(preset2) {
   }
   return preset2;
 }
-async function applyPresetVariableChanges(host, store2, presetId, changes, reason = "Manual variable update") {
+async function applyPresetVariableChanges(host, store2, presetId, changes, reason = "Manual variable update", userId) {
   if (!host.presets) {
     return {
       ok: false,
@@ -5620,10 +5674,21 @@ async function applyPresetVariableChanges(host, store2, presetId, changes, reaso
     };
   }
   if (changes.length === 0) {
-    const snap = await readActivePresetSnapshot(host, undefined, presetId);
+    const snap = await readActivePresetSnapshot(host, undefined, presetId, userId);
     return { ok: true, backupId: null, snapshot: snap, appliedCount: 0, error: null };
   }
-  const rawCurrent = await host.presets.get(presetId);
+  let rawCurrent;
+  try {
+    rawCurrent = await callGetPreset(host.presets, presetId, userId);
+  } catch (err) {
+    return {
+      ok: false,
+      backupId: null,
+      snapshot: null,
+      appliedCount: 0,
+      error: err instanceof Error ? err.message : "PRESET_READ_FAILED"
+    };
+  }
   if (!rawCurrent) {
     return {
       ok: false,
@@ -5642,7 +5707,7 @@ async function applyPresetVariableChanges(host, store2, presetId, changes, reaso
   });
   try {
     const prepared = preparePresetUpdate(current, current.id, current.cache_revision, changes);
-    const updated = await host.presets.update(current.id, prepared);
+    const updated = await callUpdatePreset(host.presets, current.id, prepared, userId);
     const snapshot = snapshotFromPresetDTO(normalizePresetShape(updated), "sync");
     return {
       ok: true,
@@ -5661,7 +5726,7 @@ async function applyPresetVariableChanges(host, store2, presetId, changes, reaso
     };
   }
 }
-async function restorePresetFromBackup(host, store2, backupId) {
+async function restorePresetFromBackup(host, store2, backupId, userId) {
   if (!host.presets) {
     return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "PRESETS_API_UNAVAILABLE" };
   }
@@ -5673,23 +5738,35 @@ async function restorePresetFromBackup(host, store2, backupId) {
   if (!data.presetId || !data.promptVariables) {
     return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "INVALID_BACKUP_PAYLOAD" };
   }
-  const current = await host.presets.get(data.presetId);
-  if (!current) {
+  let rawCurrent;
+  try {
+    rawCurrent = await callGetPreset(host.presets, data.presetId, userId);
+  } catch (err) {
+    return {
+      ok: false,
+      backupId,
+      snapshot: null,
+      appliedCount: 0,
+      error: err instanceof Error ? err.message : "PRESET_READ_FAILED"
+    };
+  }
+  if (!rawCurrent) {
     return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "PRESET_NOT_FOUND" };
   }
+  const current = normalizePresetShape(rawCurrent);
   try {
     const metadata = {
       ...current.metadata && typeof current.metadata === "object" ? current.metadata : {},
       promptVariables: JSON.parse(JSON.stringify(data.promptVariables))
     };
-    const updated = await host.presets.update(current.id, {
+    const updated = await callUpdatePreset(host.presets, current.id, {
       expected_cache_revision: current.cache_revision,
       metadata
-    });
+    }, userId);
     return {
       ok: true,
       backupId,
-      snapshot: snapshotFromPresetDTO(updated, "restore"),
+      snapshot: snapshotFromPresetDTO(normalizePresetShape(updated), "restore"),
       appliedCount: 1,
       error: null
     };
@@ -6520,7 +6597,22 @@ function attachWeftV4Backend(host) {
   });
   const presetCache = new Map;
   const lastPostUserMsg = new Map;
+  const userIdByChat = new Map;
+  let lastUserId;
   let activeChatId = "";
+  function rememberUserId(chatId, userId) {
+    const clean = typeof userId === "string" && userId.trim() ? userId.trim() : undefined;
+    if (clean) {
+      lastUserId = clean;
+      if (isRealChatId(chatId))
+        userIdByChat.set(chatId, clean);
+    }
+    return clean;
+  }
+  function resolveUserId(chatId, explicitUserId) {
+    const remembered = rememberUserId(chatId, explicitUserId);
+    return remembered ?? (isRealChatId(chatId) ? userIdByChat.get(chatId) : undefined) ?? lastUserId;
+  }
   const caps = detectCapabilities(host.host?.capabilities);
   diagnostics.record("backend", "ready", "V4_STARTED");
   diagnostics.record("decisions", host.decisions?.evaluate ? "connected" : "unavailable", host.decisions?.evaluate ? "API_PRESENT" : "API_MISSING");
@@ -6532,17 +6624,18 @@ function attachWeftV4Backend(host) {
       return host.on(eventName, handler);
     return;
   }
-  async function refreshPreset(chatId, explicitPresetId) {
+  async function refreshPreset(chatId, explicitPresetId, explicitUserId) {
     const realChat = isRealChatId(chatId) ? chatId : undefined;
-    const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId);
+    const uid = resolveUserId(realChat, explicitUserId);
+    const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId, uid);
     const key = realChat ?? "__default__";
     presetCache.set(key, snap);
     if (snap.error) {
-      diagnostics.record("preset", "degraded", snap.error.slice(0, 40).toUpperCase().replace(/[^A-Z0-9_]/g, "_"));
+      diagnostics.record("preset", "degraded", `${uid ? "U1_" : "U0_"}${snap.error.slice(0, 36).toUpperCase().replace(/[^A-Z0-9_]/g, "_")}`);
     } else if (snap.presetId) {
       diagnostics.record("preset", "connected", snap.hasNpcLives ? "WEFT_V141" : snap.isWeft ? "WEFT_OK" : "NON_WEFT");
     } else {
-      diagnostics.record("preset", "unknown", "NO_PRESET");
+      diagnostics.record("preset", "unknown", uid ? "U1_NO_PRESET" : "U0_NO_PRESET");
     }
     return snap;
   }
@@ -6671,7 +6764,7 @@ function attachWeftV4Backend(host) {
     activeChatId = chatId;
     const session = await store2.getSession(chatId);
     const cachedPreset = presetCache.get(chatId);
-    const preset2 = !cachedPreset || context.presetId && cachedPreset.presetId !== context.presetId ? await refreshPreset(chatId, context.presetId ?? null) : cachedPreset;
+    const preset2 = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, context.userId)) || context.presetId && cachedPreset.presetId !== context.presetId ? await refreshPreset(chatId, context.presetId ?? null, context.userId) : cachedPreset;
     const genType = String(context.generationType ?? "normal");
     const lastUser = findLatestUserInput(messages2);
     const userText = lastUser ? extractMessageText(lastUser.content) : "";
@@ -6766,7 +6859,8 @@ function attachWeftV4Backend(host) {
         session.story = prior;
       }
     }
-    const preset2 = presetCache.get(chatId) ?? await refreshPreset(chatId);
+    const cachedPreset = presetCache.get(chatId);
+    const preset2 = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, payload.userId)) ? await refreshPreset(chatId, undefined, payload.userId) : cachedPreset;
     const sourceId = buildSourceId(messageId, tx?.targetSwipeId ?? null, genId ?? `turn-${Date.now()}`);
     const outcome = await runPostTurnDirectorSafe({
       host,
@@ -6834,18 +6928,18 @@ function attachWeftV4Backend(host) {
       return;
     activeChatId = chatId;
     const session = await store2.getSession(chatId);
-    await refreshPreset(chatId);
+    await refreshPreset(chatId, undefined, payload.userId);
     pushUpdate(session, undefined, "init_state", "chat_switch");
   });
   subscribe("PRESET_CHANGED", async (payload) => {
     await store2.ready;
     const presetId = typeof payload.presetId === "string" ? payload.presetId : null;
     if (!isRealChatId(activeChatId)) {
-      await refreshPreset("", presetId);
+      await refreshPreset("", presetId, payload.userId);
       pushUpdate(createChatSession("__preview__"));
       return;
     }
-    await refreshPreset(activeChatId, presetId);
+    await refreshPreset(activeChatId, presetId, payload.userId);
     const session = await store2.getSession(activeChatId);
     pushUpdate(session);
   });
@@ -6860,6 +6954,7 @@ function attachWeftV4Backend(host) {
     const chatId = hasIncomingReal ? incomingChatId : hasActiveReal ? activeChatId : "__preview__";
     if (hasIncomingReal)
       activeChatId = incomingChatId;
+    const effectiveUserId = resolveUserId(isRealChatId(chatId) ? chatId : undefined, userId);
     const requireChat = (silent = false) => {
       if (isRealChatId(chatId))
         return chatId;
@@ -6871,7 +6966,7 @@ function attachWeftV4Backend(host) {
     switch (type) {
       case "get_state": {
         const session = await getSessionOrPreview(chatId);
-        await refreshPreset(isRealChatId(chatId) ? chatId : "");
+        await refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId);
         pushUpdate(session, userId, "init_state");
         return;
       }
@@ -6894,7 +6989,7 @@ function attachWeftV4Backend(host) {
         return;
       }
       case "set_preset_vars": {
-        const snap = await refreshPreset(chatId);
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
         if (!snap.presetId) {
           host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);
@@ -6902,7 +6997,7 @@ function attachWeftV4Backend(host) {
         }
         if (!Array.isArray(payload.changes) || payload.changes.length === 0)
           return;
-        const result = await applyPresetVariableChanges(host, store2, snap.presetId, payload.changes, "Companion preset variable update");
+        const result = await applyPresetVariableChanges(host, store2, snap.presetId, payload.changes, "Companion preset variable update", effectiveUserId);
         if (result.snapshot)
           presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? `Updated ${result.appliedCount} setting(s).` : result.error ?? "Update failed" }, userId);
@@ -6915,13 +7010,13 @@ function attachWeftV4Backend(host) {
           host.sendToFrontend({ type: "toast", level: "error", text: "Invalid preset fix payload." }, userId);
           return;
         }
-        const snap = await refreshPreset(chatId);
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
         if (!snap.presetId) {
           host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);
           return;
         }
-        const result = await applyPresetVariableChanges(host, store2, snap.presetId, [{ blockId: rawChange.blockId, name: rawChange.name, value: rawChange.value }], `Preset fix: ${rawChange.name}`);
+        const result = await applyPresetVariableChanges(host, store2, snap.presetId, [{ blockId: rawChange.blockId, name: rawChange.name, value: rawChange.value }], `Preset fix: ${rawChange.name}`, effectiveUserId);
         if (result.snapshot)
           presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({
@@ -6933,7 +7028,7 @@ function attachWeftV4Backend(host) {
         return;
       }
       case "merge_conflicts": {
-        const snap = await refreshPreset(chatId);
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
         if (!snap.presetId) {
           host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);
@@ -6946,7 +7041,7 @@ function attachWeftV4Backend(host) {
           pushUpdate(await getSessionOrPreview(chatId), userId);
           return;
         }
-        const result = await applyPresetVariableChanges(host, store2, snap.presetId, fixes, "Merge & Fix Conflicts");
+        const result = await applyPresetVariableChanges(host, store2, snap.presetId, fixes, "Merge & Fix Conflicts", effectiveUserId);
         if (result.snapshot)
           presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({
@@ -6965,7 +7060,7 @@ function attachWeftV4Backend(host) {
           return;
         }
         if (backup.kind === "preset") {
-          const result = await restorePresetFromBackup(host, store2, backupId);
+          const result = await restorePresetFromBackup(host, store2, backupId, effectiveUserId);
           if (result.snapshot)
             presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
           host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? "Preset backup restored." : result.error ?? "Restore failed" }, userId);

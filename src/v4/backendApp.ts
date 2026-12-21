@@ -166,7 +166,23 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
   });
   const presetCache = new Map<string, ActivePresetSnapshot>();
   const lastPostUserMsg = new Map<string, string>();
+  const userIdByChat = new Map<string, string>();
+  let lastUserId: string | undefined;
   let activeChatId = "";
+
+  function rememberUserId(chatId: string | undefined, userId: unknown): string | undefined {
+    const clean = typeof userId === "string" && userId.trim() ? userId.trim() : undefined;
+    if (clean) {
+      lastUserId = clean;
+      if (isRealChatId(chatId)) userIdByChat.set(chatId, clean);
+    }
+    return clean;
+  }
+
+  function resolveUserId(chatId?: string, explicitUserId?: unknown): string | undefined {
+    const remembered = rememberUserId(chatId, explicitUserId);
+    return remembered ?? (isRealChatId(chatId) ? userIdByChat.get(chatId) : undefined) ?? lastUserId;
+  }
 
   const caps = detectCapabilities(host.host?.capabilities);
   diagnostics.record("backend", "ready", "V4_STARTED");
@@ -187,17 +203,26 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     return undefined;
   }
 
-  async function refreshPreset(chatId: string, explicitPresetId?: string | null): Promise<ActivePresetSnapshot> {
+  async function refreshPreset(
+    chatId: string,
+    explicitPresetId?: string | null,
+    explicitUserId?: unknown,
+  ): Promise<ActivePresetSnapshot> {
     const realChat = isRealChatId(chatId) ? chatId : undefined;
-    const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId);
+    const uid = resolveUserId(realChat, explicitUserId);
+    const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId, uid);
     const key = realChat ?? "__default__";
     presetCache.set(key, snap);
     if (snap.error) {
-      diagnostics.record("preset", "degraded", snap.error.slice(0, 40).toUpperCase().replace(/[^A-Z0-9_]/g, "_"));
+      diagnostics.record(
+        "preset",
+        "degraded",
+        `${uid ? "U1_" : "U0_"}${snap.error.slice(0, 36).toUpperCase().replace(/[^A-Z0-9_]/g, "_")}`,
+      );
     } else if (snap.presetId) {
       diagnostics.record("preset", "connected", snap.hasNpcLives ? "WEFT_V141" : snap.isWeft ? "WEFT_OK" : "NON_WEFT");
     } else {
-      diagnostics.record("preset", "unknown", "NO_PRESET");
+      diagnostics.record("preset", "unknown", uid ? "U1_NO_PRESET" : "U0_NO_PRESET");
     }
     return snap;
   }
@@ -338,8 +363,10 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const session = await store.getSession(chatId);
     const cachedPreset = presetCache.get(chatId);
     const preset =
-      !cachedPreset || (context.presetId && cachedPreset.presetId !== context.presetId)
-        ? await refreshPreset(chatId, context.presetId ?? null)
+      !cachedPreset ||
+      (cachedPreset.error && Boolean(resolveUserId(chatId, context.userId))) ||
+      (context.presetId && cachedPreset.presetId !== context.presetId)
+        ? await refreshPreset(chatId, context.presetId ?? null, context.userId)
         : cachedPreset;
     const genType = String(context.generationType ?? "normal");
 
@@ -473,7 +500,11 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       }
     }
 
-    const preset = presetCache.get(chatId) ?? (await refreshPreset(chatId));
+    const cachedPreset = presetCache.get(chatId);
+    const preset =
+      !cachedPreset || (cachedPreset.error && Boolean(resolveUserId(chatId, payload.userId)))
+        ? await refreshPreset(chatId, undefined, payload.userId)
+        : cachedPreset;
     const sourceId = buildSourceId(
       messageId,
       tx?.targetSwipeId ?? null,
@@ -547,7 +578,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     if (!isRealChatId(chatId)) return;
     activeChatId = chatId;
     const session = await store.getSession(chatId);
-    await refreshPreset(chatId);
+    await refreshPreset(chatId, undefined, payload.userId);
     pushUpdate(session, undefined, "init_state", "chat_switch");
   });
 
@@ -555,11 +586,11 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     await store.ready;
     const presetId = typeof payload.presetId === "string" ? payload.presetId : null;
     if (!isRealChatId(activeChatId)) {
-      await refreshPreset("", presetId);
+      await refreshPreset("", presetId, payload.userId);
       pushUpdate(createChatSession("__preview__"));
       return;
     }
-    await refreshPreset(activeChatId, presetId);
+    await refreshPreset(activeChatId, presetId, payload.userId);
     const session = await store.getSession(activeChatId);
     pushUpdate(session);
   });
@@ -575,6 +606,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const hasActiveReal = isRealChatId(activeChatId);
     const chatId = hasIncomingReal ? incomingChatId : hasActiveReal ? activeChatId : "__preview__";
     if (hasIncomingReal) activeChatId = incomingChatId;
+    const effectiveUserId = resolveUserId(isRealChatId(chatId) ? chatId : undefined, userId);
 
     const requireChat = (silent = false): string | null => {
       if (isRealChatId(chatId)) return chatId;
@@ -587,7 +619,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     switch (type) {
       case "get_state": {
         const session = await getSessionOrPreview(chatId);
-        await refreshPreset(isRealChatId(chatId) ? chatId : "");
+        await refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId);
         pushUpdate(session, userId, "init_state");
         return;
       }
@@ -613,7 +645,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       }
 
       case "set_preset_vars": {
-        const snap = await refreshPreset(chatId);
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
         if (!snap.presetId) {
           host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);
@@ -626,6 +658,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           snap.presetId,
           payload.changes as { blockId: string; name: string; value: unknown }[],
           "Companion preset variable update",
+          effectiveUserId,
         );
         if (result.snapshot) presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? `Updated ${result.appliedCount} setting(s).` : result.error ?? "Update failed" }, userId);
@@ -639,7 +672,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           host.sendToFrontend({ type: "toast", level: "error", text: "Invalid preset fix payload." }, userId);
           return;
         }
-        const snap = await refreshPreset(chatId);
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
         if (!snap.presetId) {
           host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);
@@ -651,6 +684,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           snap.presetId,
           [{ blockId: rawChange.blockId, name: rawChange.name, value: rawChange.value }],
           `Preset fix: ${rawChange.name}`,
+          effectiveUserId,
         );
         if (result.snapshot) presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({
@@ -663,7 +697,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       }
 
       case "merge_conflicts": {
-        const snap = await refreshPreset(chatId);
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
         if (!snap.presetId) {
           host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);
@@ -684,6 +718,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           snap.presetId,
           fixes as { blockId: string; name: string; value: unknown }[],
           "Merge & Fix Conflicts",
+          effectiveUserId,
         );
         if (result.snapshot) presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({
@@ -703,7 +738,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           return;
         }
         if (backup.kind === "preset") {
-          const result = await restorePresetFromBackup(host, store, backupId);
+          const result = await restorePresetFromBackup(host, store, backupId, effectiveUserId);
           if (result.snapshot) presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
           host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? "Preset backup restored." : result.error ?? "Restore failed" }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);

@@ -2,7 +2,7 @@ export function buildV4Styles(): string {
   return `
 /* === Weft Companion v4.1 — Crimson Journal (Mobile-First, Zero-Lag) === */
 .wc-shell{
-  --wc-shell-h: calc(100dvh - 122px);
+  --wc-shell-h: calc(100dvh - 108px);
   position:relative;
   display:flex;
   flex-direction:column;
@@ -754,11 +754,12 @@ button.wc-status-pill{cursor:pointer;}
 .wc-nav-btn[aria-selected="true"]::before,.wc-nav-btn.active::before{
   content:"";
   position:absolute;
-  top:-4px;
+  top:0;
   left:50%;
   transform:translateX(-50%);
   width:28px;
-  border-block-start:3px solid var(--wc-accent);
+  height:3px;
+  background:var(--wc-accent);
   border-radius:0 0 3px 3px;
 }
 .wc-badge{

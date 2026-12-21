@@ -780,6 +780,72 @@ await test("Audit regression: continue generation re-reads full stored message a
   assert.equal(errEvents.length, 1);
 });
 
+await test("Audit regression: operator-scoped host requiring userId works across get_state, apply_preset_fix, restore_backup, and interceptor", async () => {
+  const base = createMockHost();
+  const opHost = {
+    ...base,
+    presets: {
+      async getActive(chatId, userId) {
+        if (!userId) throw new Error("userId is required for operator-scoped extensions");
+        assert.equal(userId, "op-user-42");
+        return base.presets.getActive(chatId);
+      },
+      async get(id, userId) {
+        if (!userId) throw new Error("userId is required for operator-scoped extensions");
+        assert.equal(userId, "op-user-42");
+        return base.presets.get(id);
+      },
+      async update(id, patch, userId) {
+        if (!userId) throw new Error("userId is required for operator-scoped extensions");
+        assert.equal(userId, "op-user-42");
+        return base.presets.update(id, patch);
+      },
+    },
+    onFrontendMessage(handler) {
+      base.onFrontendMessage(handler);
+      opHost._handler = handler;
+    },
+    async sendFrontendAs(payload, userId) {
+      await opHost._handler(payload, userId);
+    },
+  };
+
+  attachWeftV4Backend(opHost);
+
+  // Event before any frontend userId still reports exact error instead of silent wipe
+  await base.emit("PRESET_CHANGED", { presetId: "preset-weft-141" });
+  const preUser = [...base.sent].reverse().find(m => m.type === "state_updated");
+  assert.match(preUser.preset.error ?? "", /userId is required/i);
+
+  // Once frontend sends get_state with userId, preset links cleanly
+  await opHost.sendFrontendAs({ type: "get_state", chatId: "chat-op" }, "op-user-42");
+  const linked = [...base.sent].reverse().find(m => m.type === "init_state" && m.chatId === "chat-op");
+  assert.equal(linked.preset.isWeft, true);
+  assert.equal(linked.preset.hasNpcLives, true);
+  assert.equal(linked.preset.error, null);
+
+  // Applying a fix forwards userId and writes cleanly
+  await opHost.sendFrontendAs(
+    { type: "apply_preset_fix", chatId: "chat-op", change: { blockId: "blk-dice", name: "relations", value: "hidden" } },
+    "op-user-42",
+  );
+  assert.equal(base.getPreset().metadata.promptVariables["blk-dice"].relations, "hidden");
+
+  // Restoring preset backup forwards userId cleanly
+  const afterFix = [...base.sent].reverse().find(m => m.type === "state_updated" && m.chatId === "chat-op");
+  const presetBk = afterFix.backups.find(b => b.kind === "preset");
+  assert.ok(presetBk);
+  await opHost.sendFrontendAs({ type: "restore_backup", chatId: "chat-op", backupId: presetBk.id }, "op-user-42");
+  assert.equal(base.getPreset().metadata.promptVariables["blk-dice"].relations, "off");
+
+  // Interceptor without context.userId reuses remembered userId for chat-op
+  const res = await base.runInterceptor(
+    [{ role: "user", content: "Hello", __isChatHistory: true }],
+    { chatId: "chat-op", generationType: "normal", presetId: "preset-weft-141" },
+  );
+  assert.ok(Array.isArray(res.messages));
+});
+
 console.log(`\n============================================`);
 console.log(`WEFT V4 LIFECYCLE & BRIDGE: ${passed} TESTS PASSED`);
 console.log(`============================================`);

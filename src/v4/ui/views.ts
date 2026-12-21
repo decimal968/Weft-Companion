@@ -123,6 +123,7 @@ function presetErrorHint(error: string | null): string {
   if (error === "NO_ACTIVE_PRESET") return "No preset linked to this chat";
   if (error === "PRESETS_API_UNAVAILABLE") return "Host Presets API unavailable";
   if (error === "PRESET_NOT_FOUND") return "Preset ID not found";
+  if (/userid/i.test(error)) return "Waiting for Lumiverse user context (tap Sync)";
   return error;
 }
 
@@ -142,7 +143,7 @@ export function renderHeader(state: BackendStatePayload | null): string {
         ? `Weft ${esc(state.preset.versionHint ?? "")}`.trim()
         : "Non-Weft"
     : "No preset";
-  const presetCls = state.preset.isWeft ? "ok" : state.preset.presetId ? "warn" : "";
+  const presetCls = state.preset.isWeft ? "ok" : "warn";
   const aiActive = state.config.decisionProfile !== "deterministic" && state.capabilities.decisions;
   const aiLabel = state.config.decisionProfile === "deterministic"
     ? "Det."
@@ -155,7 +156,7 @@ export function renderHeader(state: BackendStatePayload | null): string {
   return `
     <div class="wc-health" role="status" aria-live="polite">
       <span class="wc-status-pill wc-num"><span class="wc-dot" style="color:var(--wc-ok)"></span>T${esc(turn)}</span>
-      <button class="wc-status-pill ${presetCls}" data-action="go_section" data-tab="more" data-section="more_bridge" type="button" title="Open Preset Bridge">${state.preset.isWeft ? ICONS.check : ""}<span>${presetLabel}</span></button>
+      <button class="wc-status-pill ${presetCls}" data-action="go_section" data-tab="more" data-section="more_bridge" type="button" title="Open Preset Bridge">${state.preset.isWeft ? ICONS.check : ICONS.alert}<span>${presetLabel}</span></button>
       <button class="wc-status-pill ${aiCls}" data-action="go_section" data-tab="more" data-section="more_intelligence" type="button" title="Open Decision Director">${aiActive ? ICONS.spark : ""}<span>${esc(aiLabel)}</span></button>
       ${conflictCount > 0 ? `<button class="wc-status-pill danger" data-action="go_section" data-tab="more" data-section="more_bridge" type="button">${ICONS.alert}<span>${conflictCount}</span></button>` : ""}
     </div>
