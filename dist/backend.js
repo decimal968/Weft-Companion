@@ -374,9 +374,26 @@ function readChoiceAnswer(answer, validChoices) {
   if (!isRecord(answer))
     return null;
   const choice = nonEmptyString(answer.choice);
-  const confidence = probability(answer.confidence);
-  if (!choice || confidence === null) {
+  if (!choice) {
     return null;
+  }
+  let confidence;
+  if (answer.confidence === undefined || answer.confidence === null) {
+    let bestProb = null;
+    if (isRecord(answer.probabilities)) {
+      for (const val of Object.values(answer.probabilities)) {
+        const p = probability(val);
+        if (p !== null && (bestProb === null || p > bestProb))
+          bestProb = p;
+      }
+    }
+    confidence = bestProb ?? 0.8;
+  } else {
+    const parsedConfidence = probability(answer.confidence);
+    if (parsedConfidence === null) {
+      return null;
+    }
+    confidence = parsedConfidence;
   }
   if (validChoices && !validChoices.includes(choice)) {
     return null;
@@ -390,9 +407,18 @@ function readScoreAnswer(answer) {
   if (!isRecord(answer))
     return null;
   const score = finiteNumber(answer.score);
-  const confidence = probability(answer.confidence);
-  if (score === null || confidence === null) {
+  if (score === null) {
     return null;
+  }
+  let confidence;
+  if (answer.confidence === undefined || answer.confidence === null) {
+    confidence = 0.8;
+  } else {
+    const parsedConfidence = probability(answer.confidence);
+    if (parsedConfidence === null) {
+      return null;
+    }
+    confidence = parsedConfidence;
   }
   return {
     score,
@@ -3745,7 +3771,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.2.1";
+var COMPANION_VERSION = "4.3.0";
 var COMPANION_THEMES = [
   "nocturne",
   "aurora",
@@ -6310,6 +6336,8 @@ function buildAuditFixNote(flag, opts) {
       return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
     case "backbone_fold":
       return "Temperament guardrail: Hold guarded or stubborn NPCs to their actual wants and boundaries. Do not let them yield quickly just to appease the player.";
+    case "semantic_loop":
+      return "Freshness guardrail: Advance the scene with a new beat, action, or angle instead of rephrasing or looping the previous turn's dialogue and emotions.";
     case "clock": {
       const anchor = opts?.expectedClock?.trim();
       return anchor ? clipText(`Timeline guardrail: Keep the scene clock anchored at or forward from ${anchor}. Do not move time backward.`, 280) : "Timeline guardrail: Keep the scene clock strictly moving forward from the previous turn. Do not jump backward in time.";
@@ -7250,6 +7278,16 @@ ${queueLines.join(`
           false: "No special visual prop is needed this turn."
         }
       };
+      questions.pacing_nudge = {
+        type: "choice",
+        instructions: "What pacing adjustment would make the upcoming turn feel strongest?",
+        criteria: {
+          steady: "Current pacing is right; continue naturally.",
+          linger: "Slow down and savor this beat or emotional tension.",
+          advance: "The scene is stalling; push forward with a concrete beat or shift.",
+          breather: "Tension just peaked; give a quiet moment to decompress."
+        }
+      };
     }
     if (config.features.slowBurnGatekeeper) {
       questions.pushing_intimacy = {
@@ -7271,6 +7309,28 @@ ${queueLines.join(`
         }
       };
     }
+    const offscreenCandidates = session.story.cast.characters.filter((c) => c.presence === "offscreen").sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.lastPresentTurn ?? 0) - (b.lastPresentTurn ?? 0));
+    const interruptCandidate = offscreenCandidates[0] ?? null;
+    if (interruptCandidate && config.features.worldTick) {
+      questions.interrupt_now = {
+        type: "noul",
+        instructions: "Would a brief offscreen NPC interruption (text message, call, or sudden arrival) sharpen this beat right now?",
+        criteria: {
+          true: "An offscreen character texting, calling, or arriving would add natural tension or life right now.",
+          false: "Keep the focus on the current scene without an outside interruption."
+        }
+      };
+    }
+    if (config.features.surpriseRoller && config.ownership.surprise === "managed") {
+      questions.surprise_worthy = {
+        type: "noul",
+        instructions: "Is this scene becoming predictable enough that a small, grounded surprise beat would elevate it?",
+        criteria: {
+          true: "A small grounded surprise or unexpected detail would wake up this beat.",
+          false: "The scene already has strong momentum; no extra surprise needed."
+        }
+      };
+    }
     const recallChoiceIds = recallPool.items.slice(0, 5);
     const recallKeyMap = new Map;
     if (config.features.memoryRecall && recallChoiceIds.length >= 2) {
@@ -7288,6 +7348,23 @@ ${queueLines.join(`
         criteria
       };
     }
+    const presentCastState = session.story.cast.characters.filter((c) => c.presence === "present").slice(0, 3).map((c) => ({
+      name: c.name,
+      role: c.roles[0] ?? null,
+      mood: c.mood,
+      want: c.want,
+      bond: c.meters.bond?.value ?? null,
+      spark: c.meters.spark?.value ?? null
+    }));
+    const offscreenCastState = offscreenCandidates.slice(0, 3).map((c) => ({
+      name: c.name,
+      activity: c.activity,
+      want: c.want
+    }));
+    const activeTimersState = session.story.world.timers.filter((t) => t.status === "active").slice(0, 3).map((t) => ({ label: t.label, remainingTurns: t.remainingTurns }));
+    const activeSeedsState = session.story.world.seeds.filter((s) => s.status === "active").sort((a, b) => (b.ageTurns ?? 0) - (a.ageTurns ?? 0)).slice(0, 3).map((s) => ({ label: s.label, ageTurns: s.ageTurns }));
+    const activeThreadsState = session.story.world.threads.filter((t) => t.status === "active").slice(0, 3).map((t) => t.text);
+    let decisionSurpriseAllowed = null;
     const started = Date.now();
     try {
       const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
@@ -7297,7 +7374,13 @@ ${queueLines.join(`
         state: {
           latestUser: userText.slice(0, 1200),
           recent: history.map((h) => ({ role: h.role, text: h.text.slice(0, 600) })),
-          compactState: buildCompactStateLine(session)
+          compactState: buildCompactStateLine(session),
+          presentCast: presentCastState,
+          offscreenCast: offscreenCastState,
+          activeTimers: activeTimersState,
+          activeSeeds: activeSeedsState,
+          activeThreads: activeThreadsState,
+          directorQueueCount: consumedDirectorNoteIds.length
         },
         questions
       }, {
@@ -7346,6 +7429,12 @@ ${queueLines.join(`
       const propAns = readNoulAnswer(answers.needs_prop);
       const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
       const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
+      const pacingAns = readChoiceAnswer(answers.pacing_nudge, ["steady", "linger", "advance", "breather"]);
+      const interruptAns = readNoulAnswer(answers.interrupt_now);
+      const surpriseAns = readNoulAnswer(answers.surprise_worthy);
+      if (surpriseAns) {
+        decisionSurpriseAllowed = surpriseAns.probability >= 0.72;
+      }
       if (recallKeyMap.size > 0 && answers.recall_focus) {
         const recallAns = readChoiceAnswer(answers.recall_focus, ["none", ...recallKeyMap.keys()]);
         if (recallAns && recallAns.choice !== "none" && recallAns.confidence >= 0.45) {
@@ -7391,8 +7480,46 @@ ${queueLines.join(`
         const topTimer = session.story.world.activeTimers[0];
         if (topTimer) {
           directiveLines.push(`[World Momentum] This beat can naturally advance the timer: "${topTimer.label}".`);
+        } else {
+          const topSeed = [...session.story.world.seeds].filter((s) => s.status === "active").sort((a, b) => (b.ageTurns ?? 0) - (a.ageTurns ?? 0))[0];
+          if (topSeed) {
+            directiveLines.push(`[World Momentum] This beat can naturally echo or pay off the seed: "${topSeed.label}".`);
+          }
         }
       }
+      let appliedPacing = null;
+      if (pacingAns && pacingAns.choice !== "steady" && pacingAns.confidence >= 0.72) {
+        const pacingMap = {
+          linger: "[Pacing Cue] Slow down and linger on the emotional beat, subtext, or physical tension.",
+          advance: "[Pacing Cue] Keep momentum moving forward with one concrete shift, action, or reveal.",
+          breather: "[Pacing Cue] Let the moment breathe briefly after recent intensity before escalating again."
+        };
+        if (pacingMap[pacingAns.choice]) {
+          directiveLines.push(pacingMap[pacingAns.choice]);
+          appliedPacing = pacingAns.choice;
+        }
+      }
+      let interruptedBy = null;
+      if (interruptCandidate && interruptAns && interruptAns.probability >= config.thresholds.interruptTrigger) {
+        const actBit = interruptCandidate.activity ? ` (last: ${interruptCandidate.activity})` : "";
+        directiveLines.push(`[Offscreen Interruption] Consider a brief, grounded text, call, or sudden interruption from ${interruptCandidate.name}${actBit}.`);
+        interruptedBy = interruptCandidate.name;
+      }
+      if (decisionSurpriseAllowed === true) {
+        surpriseSource = pickSurpriseSource({ ...config, surpriseChance: 1 }, input.random);
+        if (surpriseSource) {
+          directiveLines.push(`[Surprise Beat \xB7 ${surpriseSource}] ${SURPRISE_PROMPTS[surpriseSource]}`);
+        }
+      } else if (decisionSurpriseAllowed === false) {
+        surpriseSource = null;
+      }
+      const logBits = [
+        `mode=${sceneMode ?? "none"}`,
+        `mods=[${injectedModules.join(",")}]`,
+        ...appliedPacing ? [`pace=${appliedPacing}`] : [],
+        ...interruptedBy ? [`int=${interruptedBy}`] : [],
+        ...promotedRecallId ? [`recall=${promotedRecallId}`] : []
+      ];
       appendDecisionLog(session, {
         id: `dec_${Date.now()}_pre`,
         at: new Date().toISOString(),
@@ -7401,7 +7528,7 @@ ${queueLines.join(`
         model: response?.model ?? null,
         durationMs: Date.now() - started,
         ok: true,
-        summary: `mode=${sceneMode ?? "none"}, mods=[${injectedModules.join(",")}]`,
+        summary: logBits.join(", "),
         errorCode: null
       });
     } catch (err) {
@@ -7469,7 +7596,7 @@ ${queueLines.join(`
       };
     }
   }
-  if (config.features.surpriseRoller && config.ownership.surprise === "managed") {
+  if (!surpriseSource && config.features.surpriseRoller && config.ownership.surprise === "managed" && !(canEvaluate && host.decisions?.evaluate)) {
     const presetPct = typeof presetVars.surprise_chance === "number" && Number.isFinite(presetVars.surprise_chance) ? Math.max(0, Math.min(1, presetVars.surprise_chance / 100)) : config.surpriseChance;
     surpriseSource = pickSurpriseSource({ ...config, surpriseChance: presetPct }, input.random);
     if (surpriseSource) {
@@ -7539,6 +7666,7 @@ async function runPostTurnPipeline(input) {
   }
   session.meta.verifiedChoiceTap = null;
   const previousClockRaw = session.story.world.clock?.raw ?? null;
+  const previousProseForAudit = session.meta.lastAssistantProse ?? null;
   const metersBeforeWeft = snapshotCharacterMeters(session.story);
   const parsed = parseWeftTurn(content);
   const nextTurn = session.story.turn + 1;
@@ -7657,37 +7785,78 @@ async function runPostTurnPipeline(input) {
   if (canEvaluate && host.decisions?.evaluate) {
     const present = session.story.cast.characters.filter((c) => c.presence === "present");
     const primaryNpc = present[0] ?? null;
+    const secondaryNpc = present[1] ?? null;
     const observedKeys = new Set((reconciled.changes?.observedMeters ?? []).map((o) => `${o.characterId}:${o.meter}`));
+    const relationsActive = config.ownership.relations === "assisted" || config.ownership.relations === "managed";
     const questions = {};
-    if (primaryNpc && (config.ownership.relations === "assisted" || config.ownership.relations === "managed")) {
+    if (primaryNpc && relationsActive) {
       if (!observedKeys.has(`${primaryNpc.id}:bond`) && !primaryNpc.locks.bond) {
         questions.bond_shift = {
           type: "score",
-          instructions: "How did the trust and emotional bond between the player and focus NPC shift this turn?",
+          instructions: `How did trust and emotional bond with ${primaryNpc.name} shift this turn?`,
           criteria: ["Strong setback", "No real shift", "Small warmth", "Noticeable trust", "Deep connection"]
         };
       }
       if (!observedKeys.has(`${primaryNpc.id}:spark`) && !primaryNpc.locks.spark) {
         questions.spark_shift = {
           type: "score",
-          instructions: "How did the romantic chemistry or tension (Spark) shift this turn?",
+          instructions: `How did romantic chemistry or tension (Spark) with ${primaryNpc.name} shift this turn?`,
           criteria: ["Cold", "No spark shift", "Slight tension", "Clear pull", "Charged"]
         };
       }
       if ((input.sceneMode === "intimate" || primaryNpc.meters.heat !== null) && !observedKeys.has(`${primaryNpc.id}:heat`) && !primaryNpc.locks.heat) {
         questions.heat_shift = {
           type: "score",
-          instructions: "How did the physical intensity (Heat) shift this turn?",
+          instructions: `How did physical intensity (Heat) with ${primaryNpc.name} shift this turn?`,
           criteria: ["Cooling off", "Steady", "Simmering", "Rising fast", "Boiling over"]
         };
       }
       questions.is_milestone = {
         type: "noul",
-        instructions: "Does this turn mark a major relationship turning point or milestone with the focus NPC?",
+        instructions: `Does this turn mark a major relationship turning point or milestone with ${primaryNpc.name}?`,
         criteria: {
           true: "This turn marks a major turning point or milestone between the player and the focus character.",
           false: "This is an ordinary incremental scene beat."
         }
+      };
+    }
+    if (secondaryNpc && relationsActive) {
+      if (!observedKeys.has(`${secondaryNpc.id}:bond`) && !secondaryNpc.locks.bond) {
+        questions.npc2_bond_shift = {
+          type: "score",
+          instructions: `How did trust and bond with ${secondaryNpc.name} shift this turn?`,
+          criteria: ["Strong setback", "No real shift", "Small warmth", "Noticeable trust", "Deep connection"]
+        };
+      }
+      if (!observedKeys.has(`${secondaryNpc.id}:spark`) && !secondaryNpc.locks.spark) {
+        questions.npc2_spark_shift = {
+          type: "score",
+          instructions: `How did chemistry or tension (Spark) with ${secondaryNpc.name} shift this turn?`,
+          criteria: ["Cold", "No spark shift", "Slight tension", "Clear pull", "Charged"]
+        };
+      }
+    }
+    const payoffKeyMap = new Map;
+    const activeTimersForCheck = session.story.world.timers.filter((t) => t.status === "active").slice(0, 2);
+    const activeSeedsForCheck = session.story.world.seeds.filter((s) => s.status === "active").slice(0, 2);
+    if (activeTimersForCheck.length > 0 || activeSeedsForCheck.length > 0) {
+      const criteria = {
+        none: "No active timer or plot seed resolved or paid off in this turn."
+      };
+      activeTimersForCheck.forEach((t, i) => {
+        const key = `t${i + 1}`;
+        payoffKeyMap.set(key, `timer:${t.label}`);
+        criteria[key] = `Timer resolved: ${t.label}`.slice(0, 80);
+      });
+      activeSeedsForCheck.forEach((s, i) => {
+        const key = `s${i + 1}`;
+        payoffKeyMap.set(key, `seed:${s.label}`);
+        criteria[key] = `Seed paid off: ${s.label}`.slice(0, 80);
+      });
+      questions.timer_paid_off = {
+        type: "choice",
+        instructions: "Did any active plot timer or narrative seed clearly resolve or pay off in this reply?",
+        criteria
       };
     }
     if (budgets.enableAudits) {
@@ -7701,7 +7870,7 @@ async function runPostTurnPipeline(input) {
       };
       questions.audit_omniscience = {
         type: "noul",
-        instructions: "Did an NPC speak or act on secret knowledge they could not plausibly have learned?",
+        instructions: "Did an NPC speak or act on any unrevealed secret or knowledge they could not plausibly have learned?",
         criteria: {
           true: "An NPC spoke or acted on secret knowledge they could not plausibly have learned.",
           false: "NPC knowledge stayed plausible."
@@ -7723,11 +7892,22 @@ async function runPostTurnPipeline(input) {
           false: "NPC temperament stayed grounded."
         }
       };
+      if (previousProseForAudit) {
+        questions.audit_semantic_loop = {
+          type: "noul",
+          instructions: "Does this reply mostly rephrase, repeat, or loop the same beats/emotions as previousProseTail instead of moving forward?",
+          criteria: {
+            true: "This reply semantically loops or rephrases the previous turn without advancing the scene.",
+            false: "This reply moves the scene forward with fresh beats."
+          }
+        };
+      }
     }
     if (Object.keys(questions).length > 0) {
       const started = Date.now();
       try {
         const effectiveUserId = input.userId?.trim() || undefined;
+        const unrevealedSecrets = session.story.cast.characters.filter((c) => c.secret && c.secret.trim()).slice(0, 5).map((c) => ({ npc: c.name, secret: c.secret.slice(0, 140) }));
         const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
           ...effectiveUserId ? { userId: effectiveUserId } : {},
           connection_id: config.decisionConnectionId || undefined,
@@ -7735,7 +7915,19 @@ async function runPostTurnPipeline(input) {
           state: {
             playerInput: userMessage.slice(0, 800),
             assistantTail: content.slice(-2400),
-            focusNpc: primaryNpc?.name ?? null
+            focusNpc: primaryNpc?.name ?? null,
+            presentCast: present.slice(0, 3).map((c) => ({
+              name: c.name,
+              mood: c.mood,
+              role: c.roles[0] ?? null,
+              addresses: c.addresses.slice(0, 2).map((a) => `${a.speaker}->${a.term}`),
+              bond: c.meters.bond?.value ?? null,
+              spark: c.meters.spark?.value ?? null
+            })),
+            unrevealedSecrets,
+            ...previousProseForAudit ? { previousProseTail: previousProseForAudit.slice(-500) } : {},
+            activeTimers: activeTimersForCheck.map((t) => t.label),
+            activeSeeds: activeSeedsForCheck.map((s) => s.label)
           },
           questions
         }, { timeoutMs: budgets.postTurnMs });
@@ -7744,60 +7936,78 @@ async function runPostTurnPipeline(input) {
         const milestoneAns = readNoulAnswer(answers.is_milestone);
         const milestone = Boolean(milestoneAns && milestoneAns.probability >= config.thresholds.milestone);
         const rawScores = [];
-        if (primaryNpc) {
-          const liveNpc = session.story.cast.characters.find((c) => c.id === primaryNpc.id);
-          if (liveNpc) {
-            const metersBeforeDecision = snapshotCharacterMeters(session.story);
-            for (const [qKey, meter] of [
-              ["bond_shift", "bond"],
-              ["spark_shift", "spark"],
-              ["heat_shift", "heat"]
-            ]) {
-              if (!questions[qKey])
-                continue;
-              const scoreAns = readScoreAnswer(answers[qKey]);
-              if (!scoreAns)
-                continue;
-              rawScores.push(`${meter[0]}=${scoreAns.score}`);
-              const rawDelta = Math.max(-1, Math.min(3, Math.round(scoreAns.score - 1)));
-              if (rawDelta === 0)
-                continue;
-              const currentMeter = liveNpc.meters[meter];
-              const decision = evaluateMeterProposal({
-                meter,
-                previous: currentMeter,
-                turn: nextTurn,
-                ownership: config.ownership.relations,
-                locked: Boolean(liveNpc.locks[meter]),
-                speed: fallSpeed,
-                delta: rawDelta,
-                milestone,
-                explicitReadingThisTurn: observedKeys.has(`${liveNpc.id}:${meter}`)
-              });
-              if (decision.appliedDelta !== 0 && decision.next !== null) {
-                liveNpc.meters[meter] = {
-                  ...decision.next,
-                  stage: relationshipStage(meter, decision.next.value)
-                };
-                liveNpc.lastUpdatedTurn = nextTurn;
-                metersAdjusted++;
-              }
+        const applyNpcScores = (npc, mapping, allowMilestone) => {
+          if (!npc)
+            return;
+          const liveNpc = session.story.cast.characters.find((c) => c.id === npc.id);
+          if (!liveNpc)
+            return;
+          const beforeSnap = snapshotCharacterMeters(session.story);
+          let localAdjusted = 0;
+          for (const [qKey, meter] of mapping) {
+            if (!questions[qKey])
+              continue;
+            const scoreAns = readScoreAnswer(answers[qKey]);
+            if (!scoreAns)
+              continue;
+            rawScores.push(`${npc.name[0]}${meter[0]}=${scoreAns.score}`);
+            const rawDelta = Math.max(-1, Math.min(3, Math.round(scoreAns.score - 1)));
+            if (rawDelta === 0)
+              continue;
+            const decision = evaluateMeterProposal({
+              meter,
+              previous: liveNpc.meters[meter],
+              turn: nextTurn,
+              ownership: config.ownership.relations,
+              locked: Boolean(liveNpc.locks[meter]),
+              speed: fallSpeed,
+              delta: rawDelta,
+              milestone: allowMilestone && milestone,
+              explicitReadingThisTurn: observedKeys.has(`${liveNpc.id}:${meter}`)
+            });
+            if (decision.appliedDelta !== 0 && decision.next !== null) {
+              liveNpc.meters[meter] = {
+                ...decision.next,
+                stage: relationshipStage(meter, decision.next.value)
+              };
+              liveNpc.lastUpdatedTurn = nextTurn;
+              metersAdjusted++;
+              localAdjusted++;
             }
-            if (metersAdjusted > 0) {
-              const decDeltas = diffCharacterMeters(metersBeforeDecision, session.story, nextTurn, "decision", { milestoneCharacterIds: milestone ? new Set([liveNpc.id]) : undefined });
-              if (decDeltas.length > 0) {
-                session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, decDeltas);
-              }
+          }
+          if (localAdjusted > 0) {
+            const decDeltas = diffCharacterMeters(beforeSnap, session.story, nextTurn, "decision", { milestoneCharacterIds: allowMilestone && milestone ? new Set([liveNpc.id]) : undefined });
+            if (decDeltas.length > 0) {
+              session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, decDeltas);
             }
+          }
+        };
+        applyNpcScores(primaryNpc, [
+          ["bond_shift", "bond"],
+          ["spark_shift", "spark"],
+          ["heat_shift", "heat"]
+        ], true);
+        applyNpcScores(secondaryNpc, [
+          ["npc2_bond_shift", "bond"],
+          ["npc2_spark_shift", "spark"]
+        ], false);
+        let paidOffLabel = null;
+        if (payoffKeyMap.size > 0 && answers.timer_paid_off) {
+          const payAns = readChoiceAnswer(answers.timer_paid_off, ["none", ...payoffKeyMap.keys()]);
+          if (payAns && payAns.choice !== "none" && payAns.confidence >= 0.8) {
+            paidOffLabel = payoffKeyMap.get(payAns.choice) ?? null;
           }
         }
         const auditMap = [
           ["audit_godmode", "godmode", "Possible player agency override"],
           ["audit_omniscience", "omniscience", "Possible NPC omniscience slip"],
           ["audit_address_slip", "address_slip", "Possible form-of-address slip"],
-          ["audit_backbone_fold", "backbone_fold", "Possible NPC backbone fold"]
+          ["audit_backbone_fold", "backbone_fold", "Possible NPC backbone fold"],
+          ["audit_semantic_loop", "semantic_loop", "Possible paraphrased loop / stalled beat"]
         ];
         for (const [qKey, kind, label] of auditMap) {
+          if (!questions[qKey])
+            continue;
           const ans = readNoulAnswer(answers[qKey]);
           if (ans && ans.probability >= config.thresholds.auditFlag) {
             appendAuditFlag(session, {
@@ -7820,7 +8030,7 @@ async function runPostTurnPipeline(input) {
           model: response?.model ?? null,
           durationMs: Date.now() - started,
           ok: true,
-          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}`,
+          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}${paidOffLabel ? `, payoff=${paidOffLabel}` : ""}`,
           errorCode: null
         });
       } catch (err) {

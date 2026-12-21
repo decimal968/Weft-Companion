@@ -310,6 +310,16 @@ export async function runPreTurnDirector(input: {
           false: "No special visual prop is needed this turn.",
         },
       };
+      questions.pacing_nudge = {
+        type: "choice",
+        instructions: "What pacing adjustment would make the upcoming turn feel strongest?",
+        criteria: {
+          steady: "Current pacing is right; continue naturally.",
+          linger: "Slow down and savor this beat or emotional tension.",
+          advance: "The scene is stalling; push forward with a concrete beat or shift.",
+          breather: "Tension just peaked; give a quiet moment to decompress.",
+        },
+      };
     }
 
     if (config.features.slowBurnGatekeeper) {
@@ -334,6 +344,32 @@ export async function runPreTurnDirector(input: {
       };
     }
 
+    const offscreenCandidates = session.story.cast.characters
+      .filter(c => c.presence === "offscreen")
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.lastPresentTurn ?? 0) - (b.lastPresentTurn ?? 0));
+    const interruptCandidate = offscreenCandidates[0] ?? null;
+    if (interruptCandidate && config.features.worldTick) {
+      questions.interrupt_now = {
+        type: "noul",
+        instructions: "Would a brief offscreen NPC interruption (text message, call, or sudden arrival) sharpen this beat right now?",
+        criteria: {
+          true: "An offscreen character texting, calling, or arriving would add natural tension or life right now.",
+          false: "Keep the focus on the current scene without an outside interruption.",
+        },
+      };
+    }
+
+    if (config.features.surpriseRoller && config.ownership.surprise === "managed") {
+      questions.surprise_worthy = {
+        type: "noul",
+        instructions: "Is this scene becoming predictable enough that a small, grounded surprise beat would elevate it?",
+        criteria: {
+          true: "A small grounded surprise or unexpected detail would wake up this beat.",
+          false: "The scene already has strong momentum; no extra surprise needed.",
+        },
+      };
+    }
+
     const recallChoiceIds = recallPool.items.slice(0, 5);
     const recallKeyMap = new Map<string, string>();
     if (config.features.memoryRecall && recallChoiceIds.length >= 2) {
@@ -352,6 +388,37 @@ export async function runPreTurnDirector(input: {
       };
     }
 
+    const presentCastState = session.story.cast.characters
+      .filter(c => c.presence === "present")
+      .slice(0, 3)
+      .map(c => ({
+        name: c.name,
+        role: c.roles[0] ?? null,
+        mood: c.mood,
+        want: c.want,
+        bond: c.meters.bond?.value ?? null,
+        spark: c.meters.spark?.value ?? null,
+      }));
+    const offscreenCastState = offscreenCandidates.slice(0, 3).map(c => ({
+      name: c.name,
+      activity: c.activity,
+      want: c.want,
+    }));
+    const activeTimersState = session.story.world.timers
+      .filter(t => t.status === "active")
+      .slice(0, 3)
+      .map(t => ({ label: t.label, remainingTurns: t.remainingTurns }));
+    const activeSeedsState = session.story.world.seeds
+      .filter(s => s.status === "active")
+      .sort((a, b) => (b.ageTurns ?? 0) - (a.ageTurns ?? 0))
+      .slice(0, 3)
+      .map(s => ({ label: s.label, ageTurns: s.ageTurns }));
+    const activeThreadsState = session.story.world.threads
+      .filter(t => t.status === "active")
+      .slice(0, 3)
+      .map(t => t.text);
+
+    let decisionSurpriseAllowed: boolean | null = null;
     const started = Date.now();
     try {
       const response = await evaluateWithBudget(
@@ -364,6 +431,12 @@ export async function runPreTurnDirector(input: {
             latestUser: userText.slice(0, 1200),
             recent: history.map(h => ({ role: h.role, text: h.text.slice(0, 600) })),
             compactState: buildCompactStateLine(session),
+            presentCast: presentCastState,
+            offscreenCast: offscreenCastState,
+            activeTimers: activeTimersState,
+            activeSeeds: activeSeedsState,
+            activeThreads: activeThreadsState,
+            directorQueueCount: consumedDirectorNoteIds.length,
           },
           questions,
         },
@@ -417,6 +490,12 @@ export async function runPreTurnDirector(input: {
       const propAns = readNoulAnswer(answers.needs_prop);
       const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
       const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
+      const pacingAns = readChoiceAnswer(answers.pacing_nudge, ["steady", "linger", "advance", "breather"]);
+      const interruptAns = readNoulAnswer(answers.interrupt_now);
+      const surpriseAns = readNoulAnswer(answers.surprise_worthy);
+      if (surpriseAns) {
+        decisionSurpriseAllowed = surpriseAns.probability >= 0.72;
+      }
 
       if (recallKeyMap.size > 0 && answers.recall_focus) {
         const recallAns = readChoiceAnswer(answers.recall_focus, ["none", ...recallKeyMap.keys()]);
@@ -480,16 +559,72 @@ export async function runPreTurnDirector(input: {
         }
       }
 
-      // Timer/seed nudge
+      // Timer or seed nudge (handles both activeTimers and ripening seeds)
       if (timerAns && timerAns.probability >= config.thresholds.timerTrigger) {
         const topTimer = session.story.world.activeTimers[0];
         if (topTimer) {
           directiveLines.push(
             `[World Momentum] This beat can naturally advance the timer: "${topTimer.label}".`,
           );
+        } else {
+          const topSeed = [...session.story.world.seeds]
+            .filter(s => s.status === "active")
+            .sort((a, b) => (b.ageTurns ?? 0) - (a.ageTurns ?? 0))[0];
+          if (topSeed) {
+            directiveLines.push(
+              `[World Momentum] This beat can naturally echo or pay off the seed: "${topSeed.label}".`,
+            );
+          }
         }
       }
 
+      // Smart pacing nudge (only when confidently non-steady)
+      let appliedPacing: string | null = null;
+      if (pacingAns && pacingAns.choice !== "steady" && pacingAns.confidence >= 0.72) {
+        const pacingMap: Record<string, string> = {
+          linger: "[Pacing Cue] Slow down and linger on the emotional beat, subtext, or physical tension.",
+          advance: "[Pacing Cue] Keep momentum moving forward with one concrete shift, action, or reveal.",
+          breather: "[Pacing Cue] Let the moment breathe briefly after recent intensity before escalating again.",
+        };
+        if (pacingMap[pacingAns.choice]) {
+          directiveLines.push(pacingMap[pacingAns.choice]);
+          appliedPacing = pacingAns.choice;
+        }
+      }
+
+      // Smart offscreen interruption (uses previously unused thresholds.interruptTrigger)
+      let interruptedBy: string | null = null;
+      if (
+        interruptCandidate &&
+        interruptAns &&
+        interruptAns.probability >= config.thresholds.interruptTrigger
+      ) {
+        const actBit = interruptCandidate.activity ? ` (last: ${interruptCandidate.activity})` : "";
+        directiveLines.push(
+          `[Offscreen Interruption] Consider a brief, grounded text, call, or sudden interruption from ${interruptCandidate.name}${actBit}.`,
+        );
+        interruptedBy = interruptCandidate.name;
+      }
+
+      // Decision-guided surprise beat when enabled (replaces blind RNG when model answered)
+      if (decisionSurpriseAllowed === true) {
+        surpriseSource = pickSurpriseSource({ ...config, surpriseChance: 1 }, input.random);
+        if (surpriseSource) {
+          directiveLines.push(
+            `[Surprise Beat · ${surpriseSource}] ${SURPRISE_PROMPTS[surpriseSource]}`,
+          );
+        }
+      } else if (decisionSurpriseAllowed === false) {
+        surpriseSource = null;
+      }
+
+      const logBits = [
+        `mode=${sceneMode ?? "none"}`,
+        `mods=[${injectedModules.join(",")}]`,
+        ...(appliedPacing ? [`pace=${appliedPacing}`] : []),
+        ...(interruptedBy ? [`int=${interruptedBy}`] : []),
+        ...(promotedRecallId ? [`recall=${promotedRecallId}`] : []),
+      ];
       appendDecisionLog(session, {
         id: `dec_${Date.now()}_pre`,
         at: new Date().toISOString(),
@@ -498,7 +633,7 @@ export async function runPreTurnDirector(input: {
         model: response?.model ?? null,
         durationMs: Date.now() - started,
         ok: true,
-        summary: `mode=${sceneMode ?? "none"}, mods=[${injectedModules.join(",")}]`,
+        summary: logBits.join(", "),
         errorCode: null,
       });
     } catch (err) {
@@ -577,10 +712,12 @@ export async function runPreTurnDirector(input: {
     }
   }
 
-  // 3. Optional surprise nudge (only when Companion manages surprise)
+  // 3. Optional surprise nudge (deterministic RNG fallback only when Decision didn't already decide)
   if (
+    !surpriseSource &&
     config.features.surpriseRoller &&
-    config.ownership.surprise === "managed"
+    config.ownership.surprise === "managed" &&
+    !(canEvaluate && host.decisions?.evaluate)
   ) {
     const presetPct = typeof presetVars.surprise_chance === "number" && Number.isFinite(presetVars.surprise_chance)
       ? Math.max(0, Math.min(1, presetVars.surprise_chance / 100))

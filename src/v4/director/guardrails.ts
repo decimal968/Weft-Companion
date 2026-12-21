@@ -280,6 +280,8 @@ export function buildAuditFixNote(
       return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
     case "backbone_fold":
       return "Temperament guardrail: Hold guarded or stubborn NPCs to their actual wants and boundaries. Do not let them yield quickly just to appease the player.";
+    case "semantic_loop":
+      return "Freshness guardrail: Advance the scene with a new beat, action, or angle instead of rephrasing or looping the previous turn's dialogue and emotions.";
     case "clock": {
       const anchor = opts?.expectedClock?.trim();
       return anchor

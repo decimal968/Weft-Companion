@@ -106,6 +106,9 @@ jobs:
       - name: Weft v4 story chronicle and recap tests
         run: bun tests/v4-chronicle.mjs
 
+      - name: Weft v4 Decision Intelligence v2 tests
+        run: bun tests/v4-decision-v2.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

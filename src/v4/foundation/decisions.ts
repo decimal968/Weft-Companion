@@ -61,10 +61,28 @@ export function readChoiceAnswer(
   if (!isRecord(answer)) return null;
 
   const choice = nonEmptyString(answer.choice);
-  const confidence = probability(answer.confidence);
-
-  if (!choice || confidence === null) {
+  if (!choice) {
     return null;
+  }
+
+  let confidence: number;
+  if (answer.confidence === undefined || answer.confidence === null) {
+    // Some Decision providers omit separate confidence on choice answers.
+    // Use the highest reported choice probability when present; otherwise default to 0.8.
+    let bestProb: number | null = null;
+    if (isRecord(answer.probabilities)) {
+      for (const val of Object.values(answer.probabilities)) {
+        const p = probability(val);
+        if (p !== null && (bestProb === null || p > bestProb)) bestProb = p;
+      }
+    }
+    confidence = bestProb ?? 0.8;
+  } else {
+    const parsedConfidence = probability(answer.confidence);
+    if (parsedConfidence === null) {
+      return null;
+    }
+    confidence = parsedConfidence;
   }
 
   if (
@@ -86,10 +104,20 @@ export function readScoreAnswer(
   if (!isRecord(answer)) return null;
 
   const score = finiteNumber(answer.score);
-  const confidence = probability(answer.confidence);
-
-  if (score === null || confidence === null) {
+  if (score === null) {
     return null;
+  }
+
+  let confidence: number;
+  if (answer.confidence === undefined || answer.confidence === null) {
+    // Some Decision providers omit separate confidence on score answers.
+    confidence = 0.8;
+  } else {
+    const parsedConfidence = probability(answer.confidence);
+    if (parsedConfidence === null) {
+      return null;
+    }
+    confidence = parsedConfidence;
   }
 
   // Preserve fractional scores exactly.

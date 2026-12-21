@@ -496,6 +496,22 @@ await check("Fractional Decision scores are preserved", () => {
   assert.equal(answer.score, 2.65);
 });
 
+await check("Score and choice answers handle omitted confidence and reject invalid confidence", () => {
+  const scoreNoConf = readScoreAnswer({ score: 3 });
+  assert.deepEqual(scoreNoConf, { score: 3, confidence: 0.8 });
+  assert.equal(readScoreAnswer({ score: 3, confidence: 1.5 }), null);
+
+  const choiceNoConf = readChoiceAnswer({ choice: "dialogue" }, ["dialogue", "action"]);
+  assert.deepEqual(choiceNoConf, { choice: "dialogue", confidence: 0.8 });
+
+  const choiceWithProbs = readChoiceAnswer(
+    { choice: "action", probabilities: { dialogue: 0.25, action: 0.75 } },
+    ["dialogue", "action"],
+  );
+  assert.deepEqual(choiceWithProbs, { choice: "action", confidence: 0.75 });
+  assert.equal(readChoiceAnswer({ choice: "dialogue", confidence: -0.1 }, ["dialogue"]), null);
+});
+
 await check("Choice response must match criteria", () => {
   assert.equal(
     readChoiceAnswer(

@@ -8,6 +8,7 @@
 
 import {
   evaluateWithBudget,
+  readChoiceAnswer,
   readNoulAnswer,
   readScoreAnswer,
 } from "../foundation/decisions";
@@ -103,6 +104,7 @@ export async function runPostTurnPipeline(
 
   // Phase 1: Deterministic parse & reconcile FIRST
   const previousClockRaw = session.story.world.clock?.raw ?? null;
+  const previousProseForAudit = session.meta.lastAssistantProse ?? null;
   const metersBeforeWeft = snapshotCharacterMeters(session.story);
   const parsed = parseWeftTurn(content);
   const nextTurn = session.story.turn + 1;
@@ -248,27 +250,27 @@ export async function runPostTurnPipeline(
   if (canEvaluate && host.decisions?.evaluate) {
     const present = session.story.cast.characters.filter(c => c.presence === "present");
     const primaryNpc = present[0] ?? null;
+    const secondaryNpc = present[1] ?? null;
     const observedKeys = new Set(
       (reconciled.changes?.observedMeters ?? []).map(o => `${o.characterId}:${o.meter}`),
     );
+    const relationsActive =
+      config.ownership.relations === "assisted" || config.ownership.relations === "managed";
 
     const questions: Record<string, SpindleDecisionQuestion> = {};
 
-    if (
-      primaryNpc &&
-      (config.ownership.relations === "assisted" || config.ownership.relations === "managed")
-    ) {
+    if (primaryNpc && relationsActive) {
       if (!observedKeys.has(`${primaryNpc.id}:bond`) && !primaryNpc.locks.bond) {
         questions.bond_shift = {
           type: "score",
-          instructions: "How did the trust and emotional bond between the player and focus NPC shift this turn?",
+          instructions: `How did trust and emotional bond with ${primaryNpc.name} shift this turn?`,
           criteria: ["Strong setback", "No real shift", "Small warmth", "Noticeable trust", "Deep connection"],
         };
       }
       if (!observedKeys.has(`${primaryNpc.id}:spark`) && !primaryNpc.locks.spark) {
         questions.spark_shift = {
           type: "score",
-          instructions: "How did the romantic chemistry or tension (Spark) shift this turn?",
+          instructions: `How did romantic chemistry or tension (Spark) with ${primaryNpc.name} shift this turn?`,
           criteria: ["Cold", "No spark shift", "Slight tension", "Clear pull", "Charged"],
         };
       }
@@ -279,17 +281,58 @@ export async function runPostTurnPipeline(
       ) {
         questions.heat_shift = {
           type: "score",
-          instructions: "How did the physical intensity (Heat) shift this turn?",
+          instructions: `How did physical intensity (Heat) with ${primaryNpc.name} shift this turn?`,
           criteria: ["Cooling off", "Steady", "Simmering", "Rising fast", "Boiling over"],
         };
       }
       questions.is_milestone = {
         type: "noul",
-        instructions: "Does this turn mark a major relationship turning point or milestone with the focus NPC?",
+        instructions: `Does this turn mark a major relationship turning point or milestone with ${primaryNpc.name}?`,
         criteria: {
           true: "This turn marks a major turning point or milestone between the player and the focus character.",
           false: "This is an ordinary incremental scene beat.",
         },
+      };
+    }
+
+    if (secondaryNpc && relationsActive) {
+      if (!observedKeys.has(`${secondaryNpc.id}:bond`) && !secondaryNpc.locks.bond) {
+        questions.npc2_bond_shift = {
+          type: "score",
+          instructions: `How did trust and bond with ${secondaryNpc.name} shift this turn?`,
+          criteria: ["Strong setback", "No real shift", "Small warmth", "Noticeable trust", "Deep connection"],
+        };
+      }
+      if (!observedKeys.has(`${secondaryNpc.id}:spark`) && !secondaryNpc.locks.spark) {
+        questions.npc2_spark_shift = {
+          type: "score",
+          instructions: `How did chemistry or tension (Spark) with ${secondaryNpc.name} shift this turn?`,
+          criteria: ["Cold", "No spark shift", "Slight tension", "Clear pull", "Charged"],
+        };
+      }
+    }
+
+    const payoffKeyMap = new Map<string, string>();
+    const activeTimersForCheck = session.story.world.timers.filter(t => t.status === "active").slice(0, 2);
+    const activeSeedsForCheck = session.story.world.seeds.filter(s => s.status === "active").slice(0, 2);
+    if (activeTimersForCheck.length > 0 || activeSeedsForCheck.length > 0) {
+      const criteria: Record<string, string> = {
+        none: "No active timer or plot seed resolved or paid off in this turn.",
+      };
+      activeTimersForCheck.forEach((t, i) => {
+        const key = `t${i + 1}`;
+        payoffKeyMap.set(key, `timer:${t.label}`);
+        criteria[key] = `Timer resolved: ${t.label}`.slice(0, 80);
+      });
+      activeSeedsForCheck.forEach((s, i) => {
+        const key = `s${i + 1}`;
+        payoffKeyMap.set(key, `seed:${s.label}`);
+        criteria[key] = `Seed paid off: ${s.label}`.slice(0, 80);
+      });
+      questions.timer_paid_off = {
+        type: "choice",
+        instructions: "Did any active plot timer or narrative seed clearly resolve or pay off in this reply?",
+        criteria,
       };
     }
 
@@ -304,7 +347,7 @@ export async function runPostTurnPipeline(
       };
       questions.audit_omniscience = {
         type: "noul",
-        instructions: "Did an NPC speak or act on secret knowledge they could not plausibly have learned?",
+        instructions: "Did an NPC speak or act on any unrevealed secret or knowledge they could not plausibly have learned?",
         criteria: {
           true: "An NPC spoke or acted on secret knowledge they could not plausibly have learned.",
           false: "NPC knowledge stayed plausible.",
@@ -326,12 +369,27 @@ export async function runPostTurnPipeline(
           false: "NPC temperament stayed grounded.",
         },
       };
+      if (previousProseForAudit) {
+        questions.audit_semantic_loop = {
+          type: "noul",
+          instructions: "Does this reply mostly rephrase, repeat, or loop the same beats/emotions as previousProseTail instead of moving forward?",
+          criteria: {
+            true: "This reply semantically loops or rephrases the previous turn without advancing the scene.",
+            false: "This reply moves the scene forward with fresh beats.",
+          },
+        };
+      }
     }
 
     if (Object.keys(questions).length > 0) {
       const started = Date.now();
       try {
         const effectiveUserId = input.userId?.trim() || undefined;
+        const unrevealedSecrets = session.story.cast.characters
+          .filter(c => c.secret && c.secret.trim())
+          .slice(0, 5)
+          .map(c => ({ npc: c.name, secret: c.secret!.slice(0, 140) }));
+
         const response = await evaluateWithBudget(
           (req, opts) => host.decisions!.evaluate(req, opts),
           {
@@ -342,6 +400,18 @@ export async function runPostTurnPipeline(
               playerInput: userMessage.slice(0, 800),
               assistantTail: content.slice(-2400),
               focusNpc: primaryNpc?.name ?? null,
+              presentCast: present.slice(0, 3).map(c => ({
+                name: c.name,
+                mood: c.mood,
+                role: c.roles[0] ?? null,
+                addresses: c.addresses.slice(0, 2).map(a => `${a.speaker}->${a.term}`),
+                bond: c.meters.bond?.value ?? null,
+                spark: c.meters.spark?.value ?? null,
+              })),
+              unrevealedSecrets,
+              ...(previousProseForAudit ? { previousProseTail: previousProseForAudit.slice(-500) } : {}),
+              activeTimers: activeTimersForCheck.map(t => t.label),
+              activeSeeds: activeSeedsForCheck.map(s => s.label),
             },
             questions,
           },
@@ -354,57 +424,83 @@ export async function runPostTurnPipeline(
         const milestone = Boolean(milestoneAns && milestoneAns.probability >= config.thresholds.milestone);
         const rawScores: string[] = [];
 
-        if (primaryNpc) {
-          const liveNpc = session.story.cast.characters.find(c => c.id === primaryNpc.id);
-          if (liveNpc) {
-            const metersBeforeDecision = snapshotCharacterMeters(session.story);
-            for (const [qKey, meter] of [
-              ["bond_shift", "bond"],
-              ["spark_shift", "spark"],
-              ["heat_shift", "heat"],
-            ] as const) {
-              if (!questions[qKey]) continue;
-              const scoreAns = readScoreAnswer(answers[qKey]);
-              if (!scoreAns) continue;
-              rawScores.push(`${meter[0]}=${scoreAns.score}`);
-              // 5-criteria index 0..4 where 1 is neutral; clamp defensively in case provider scales differently.
-              const rawDelta = Math.max(-1, Math.min(3, Math.round(scoreAns.score - 1)));
-              if (rawDelta === 0) continue;
+        const applyNpcScores = (
+          npc: typeof primaryNpc,
+          mapping: readonly [string, "bond" | "spark" | "heat"][],
+          allowMilestone: boolean,
+        ) => {
+          if (!npc) return;
+          const liveNpc = session.story.cast.characters.find(c => c.id === npc.id);
+          if (!liveNpc) return;
+          const beforeSnap = snapshotCharacterMeters(session.story);
+          let localAdjusted = 0;
+          for (const [qKey, meter] of mapping) {
+            if (!questions[qKey]) continue;
+            const scoreAns = readScoreAnswer(answers[qKey]);
+            if (!scoreAns) continue;
+            rawScores.push(`${npc.name[0]}${meter[0]}=${scoreAns.score}`);
+            const rawDelta = Math.max(-1, Math.min(3, Math.round(scoreAns.score - 1)));
+            if (rawDelta === 0) continue;
 
-              const currentMeter = liveNpc.meters[meter];
-              const decision = evaluateMeterProposal({
-                meter,
-                previous: currentMeter,
-                turn: nextTurn,
-                ownership: config.ownership.relations,
-                locked: Boolean(liveNpc.locks[meter]),
-                speed: fallSpeed,
-                delta: rawDelta,
-                milestone,
-                explicitReadingThisTurn: observedKeys.has(`${liveNpc.id}:${meter}`),
-              });
+            const decision = evaluateMeterProposal({
+              meter,
+              previous: liveNpc.meters[meter],
+              turn: nextTurn,
+              ownership: config.ownership.relations,
+              locked: Boolean(liveNpc.locks[meter]),
+              speed: fallSpeed,
+              delta: rawDelta,
+              milestone: allowMilestone && milestone,
+              explicitReadingThisTurn: observedKeys.has(`${liveNpc.id}:${meter}`),
+            });
 
-              if (decision.appliedDelta !== 0 && decision.next !== null) {
-                liveNpc.meters[meter] = {
-                  ...decision.next,
-                  stage: relationshipStage(meter, decision.next.value),
-                };
-                liveNpc.lastUpdatedTurn = nextTurn;
-                metersAdjusted++;
-              }
+            if (decision.appliedDelta !== 0 && decision.next !== null) {
+              liveNpc.meters[meter] = {
+                ...decision.next,
+                stage: relationshipStage(meter, decision.next.value),
+              };
+              liveNpc.lastUpdatedTurn = nextTurn;
+              metersAdjusted++;
+              localAdjusted++;
             }
-            if (metersAdjusted > 0) {
-              const decDeltas = diffCharacterMeters(
-                metersBeforeDecision,
-                session.story,
-                nextTurn,
-                "decision",
-                { milestoneCharacterIds: milestone ? new Set([liveNpc.id]) : undefined },
-              );
-              if (decDeltas.length > 0) {
-                session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, decDeltas);
-              }
+          }
+          if (localAdjusted > 0) {
+            const decDeltas = diffCharacterMeters(
+              beforeSnap,
+              session.story,
+              nextTurn,
+              "decision",
+              { milestoneCharacterIds: allowMilestone && milestone ? new Set([liveNpc.id]) : undefined },
+            );
+            if (decDeltas.length > 0) {
+              session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, decDeltas);
             }
+          }
+        };
+
+        applyNpcScores(
+          primaryNpc,
+          [
+            ["bond_shift", "bond"],
+            ["spark_shift", "spark"],
+            ["heat_shift", "heat"],
+          ],
+          true,
+        );
+        applyNpcScores(
+          secondaryNpc,
+          [
+            ["npc2_bond_shift", "bond"],
+            ["npc2_spark_shift", "spark"],
+          ],
+          false,
+        );
+
+        let paidOffLabel: string | null = null;
+        if (payoffKeyMap.size > 0 && answers.timer_paid_off) {
+          const payAns = readChoiceAnswer(answers.timer_paid_off, ["none", ...payoffKeyMap.keys()]);
+          if (payAns && payAns.choice !== "none" && payAns.confidence >= 0.8) {
+            paidOffLabel = payoffKeyMap.get(payAns.choice) ?? null;
           }
         }
 
@@ -413,9 +509,11 @@ export async function runPostTurnPipeline(
           ["audit_omniscience", "omniscience", "Possible NPC omniscience slip"],
           ["audit_address_slip", "address_slip", "Possible form-of-address slip"],
           ["audit_backbone_fold", "backbone_fold", "Possible NPC backbone fold"],
+          ["audit_semantic_loop", "semantic_loop", "Possible paraphrased loop / stalled beat"],
         ] as const;
 
         for (const [qKey, kind, label] of auditMap) {
+          if (!questions[qKey]) continue;
           const ans = readNoulAnswer(answers[qKey]);
           if (ans && ans.probability >= config.thresholds.auditFlag) {
             appendAuditFlag(session, {
@@ -439,7 +537,7 @@ export async function runPostTurnPipeline(
           model: response?.model ?? null,
           durationMs: Date.now() - started,
           ok: true,
-          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}`,
+          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}${paidOffLabel ? `, payoff=${paidOffLabel}` : ""}`,
           errorCode: null,
         });
       } catch (err) {
