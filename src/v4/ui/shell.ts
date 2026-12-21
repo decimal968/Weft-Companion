@@ -167,6 +167,11 @@ export class WeftJournalShell {
         }
       }
       this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
+      const diagEl = this.bodyEl.querySelector<HTMLElement>("[data-layout-diag]");
+      if (diagEl) {
+        const pStyle = parent ? window.getComputedStyle(parent) : null;
+        diagEl.textContent = `Layout: shell=${Math.round(this.shellEl.getBoundingClientRect().height)} top=${Math.round(rect.top)} ih=${ih} vv=${Math.round(vvh)} ph=${parent?.clientHeight ?? 0} pov=${pStyle?.overflowY ?? "?"}`;
+      }
     });
   };
 

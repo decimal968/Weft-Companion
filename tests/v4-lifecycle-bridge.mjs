@@ -45,7 +45,7 @@ import {
 } from "../src/v4/director/index.ts";
 
 import { attachWeftV4Backend } from "../src/v4/backendApp.ts";
-import { esc, renderCodex } from "../src/v4/ui/views.ts";
+import { esc, formatActionText, renderCodex } from "../src/v4/ui/views.ts";
 
 let passed = 0;
 async function test(name, fn) {
@@ -844,6 +844,46 @@ await test("Audit regression: operator-scoped host requiring userId works across
     { chatId: "chat-op", generationType: "normal", presetId: "preset-weft-141" },
   );
   assert.ok(Array.isArray(res.messages));
+});
+
+await test("Audit regression: exiting a chat clears stale CYOA/story state while keeping preset linked", async () => {
+  const host = createMockHost();
+  attachWeftV4Backend(host);
+
+  await host.sendFrontend({ type: "get_state", chatId: "chat-exit" });
+  await host.emit("GENERATION_ENDED", {
+    generationId: "g-exit",
+    chatId: "chat-exit",
+    messageId: "m-exit",
+    content: `<scene th="crimson">Indore | Monday, 23 Nov, 22:05 | Warm</scene>
+<World_State><clock>Monday, 23 Nov, 22:05</clock><place>Suite | Indore</place><arc>Setup</arc><phase>Early Simmer</phase></World_State>
+<choices><c k="intimate">*Pull the sheet up* "Sleep against me."</c></choices>`,
+  });
+  const activeSnap = [...host.sent].reverse().find(m => m.type === "state_updated" && m.chatId === "chat-exit");
+  assert.equal(activeSnap.publicView.latestActions.length, 1);
+
+  // User exits chat to Lumiverse home screen -> CHAT_SWITCHED with chatId: null
+  await host.emit("CHAT_SWITCHED", { chatId: null });
+  const clearedSnap = [...host.sent].reverse().find(m => m.type === "init_state" && m.reason === "chat_switch");
+  assert.ok(clearedSnap);
+  assert.equal(clearedSnap.chatId, "__preview__");
+  assert.equal(clearedSnap.publicView.turn, 0);
+  assert.equal(clearedSnap.publicView.latestActions.length, 0);
+  assert.equal(clearedSnap.preset.isWeft, true, "Preset stays linked on home screen");
+
+  // Re-enter chat, then explicitly send get_state with chatId: null
+  await host.sendFrontend({ type: "get_state", chatId: "chat-exit" });
+  await host.sendFrontend({ type: "get_state", chatId: null });
+  const explicitClear = [...host.sent].reverse().find(m => m.type === "init_state" && m.reason === "chat_switch");
+  assert.equal(explicitClear.chatId, "__preview__");
+  assert.equal(explicitClear.publicView.latestActions.length, 0);
+
+  // Escaped CYOA formatting preserves apostrophes and blocks injected HTML
+  const formatted = formatActionText(`*Hold close* "I'm not going anywhere." <img src=x onerror=alert(1)>`);
+  assert.ok(formatted.includes(`<em class="wc-act-em">Hold close</em>`));
+  assert.ok(formatted.includes(`<span class="wc-act-q">“I&#39;m not going anywhere.”</span>`));
+  assert.ok(!formatted.includes("<img"));
+  assert.ok(formatted.includes("&lt;img"));
 });
 
 console.log(`\n============================================`);

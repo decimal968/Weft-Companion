@@ -3760,7 +3760,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.0.3";
+var COMPANION_VERSION = "4.0.4";
 var COMPANION_THEMES = [
   "crimson",
   "obsidian",
@@ -6924,8 +6924,12 @@ function attachWeftV4Backend(host) {
   subscribe("CHAT_SWITCHED", async (payload) => {
     await store2.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : "";
-    if (!isRealChatId(chatId))
+    if (!isRealChatId(chatId)) {
+      activeChatId = "";
+      await refreshPreset("", undefined, payload.userId);
+      pushUpdate(createChatSession("__preview__"), undefined, "init_state", "chat_switch");
       return;
+    }
     activeChatId = chatId;
     const session = await store2.getSession(chatId);
     await refreshPreset(chatId, undefined, payload.userId);
@@ -6948,10 +6952,13 @@ function attachWeftV4Backend(host) {
       return;
     await store2.ready;
     const type = String(payload.type ?? "");
+    const explicitEmptyChat = type === "get_state" && (payload.chatId === null || payload.chatId === "");
     const incomingChatId = typeof payload.chatId === "string" ? payload.chatId : "";
     const hasIncomingReal = isRealChatId(incomingChatId);
+    if (explicitEmptyChat)
+      activeChatId = "";
     const hasActiveReal = isRealChatId(activeChatId);
-    const chatId = hasIncomingReal ? incomingChatId : hasActiveReal ? activeChatId : "__preview__";
+    const chatId = explicitEmptyChat ? "__preview__" : hasIncomingReal ? incomingChatId : hasActiveReal ? activeChatId : "__preview__";
     if (hasIncomingReal)
       activeChatId = incomingChatId;
     const effectiveUserId = resolveUserId(isRealChatId(chatId) ? chatId : undefined, userId);
@@ -6967,7 +6974,7 @@ function attachWeftV4Backend(host) {
       case "get_state": {
         const session = await getSessionOrPreview(chatId);
         await refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId);
-        pushUpdate(session, userId, "init_state");
+        pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
         return;
       }
       case "update_config": {

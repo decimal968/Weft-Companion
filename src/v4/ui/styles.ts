@@ -481,25 +481,57 @@ button.wc-status-pill{cursor:pointer;}
 }
 .wc-chip.active .wc-chip-count{color:var(--wc-accent-text);}
 
-/* Action Choice Cards (color-coded left bar) */
+/* Action Choice Cards (upgraded narrative CYOA tiles) */
 .wc-action-btn{
   width:100%;
   text-align:left;
   padding:11px 12px 11px 14px;
   min-height:48px;
   border-radius:14px;
-  border:1px solid var(--wc-border);
+  border:1px solid color-mix(in oklab,var(--wc-k,var(--wc-accent)) 22%,var(--wc-border));
   border-left:3.5px solid var(--wc-k,var(--wc-accent));
-  background:var(--wc-surface-alt);
+  background:linear-gradient(110deg,color-mix(in oklab,var(--wc-k,var(--wc-accent)) 8%,var(--wc-surface-alt)) 0%,var(--wc-surface-alt) 58%);
   color:var(--wc-text);
   cursor:pointer;
   display:flex;
   flex-direction:column;
-  gap:4px;
+  gap:6px;
 }
-.wc-action-btn:active{background:var(--wc-surface-lift);transform:scale(0.992);}
-.wc-action-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:0.72rem;color:var(--wc-text-dim);}
-.wc-action-text{font-size:0.86rem;line-height:1.38;color:var(--wc-text);text-wrap:pretty;}
+.wc-action-btn:active{background:var(--wc-surface-lift);transform:scale(0.988);}
+.wc-action-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.wc-action-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:0.72rem;color:var(--wc-text-dim);min-width:0;}
+.wc-action-kind{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 8px;
+  border-radius:999px;
+  font-size:0.68rem;
+  font-weight:750;
+  text-transform:uppercase;
+  letter-spacing:0.05em;
+  color:var(--wc-k,var(--wc-accent-text));
+  background:color-mix(in oklab,var(--wc-k,var(--wc-accent)) 16%,transparent);
+  border:1px solid color-mix(in oklab,var(--wc-k,var(--wc-accent)) 36%,transparent);
+}
+.wc-action-ctx{font-size:0.72rem;color:var(--wc-text-mute);font-weight:500;}
+.wc-action-go{font-size:1.1rem;line-height:1;color:var(--wc-text-mute);flex-shrink:0;}
+.wc-action-text{font-size:0.87rem;line-height:1.42;color:var(--wc-text);text-wrap:pretty;}
+.wc-act-em{font-style:italic;color:var(--wc-text-dim);}
+.wc-act-q{color:var(--wc-text);font-weight:550;}
+.wc-heat-dots{display:inline-flex;gap:2px;margin-left:3px;align-items:center;}
+.wc-heat-dot{width:5px;height:5px;border-radius:50%;background:color-mix(in oklab,var(--wc-warn) 28%,transparent);}
+.wc-heat-dot.on{background:var(--wc-warn);}
+.wc-action-foot{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  padding-top:6px;
+  border-top:1px dashed color-mix(in oklab,var(--wc-border-strong) 75%,transparent);
+  font-size:0.74rem;
+  color:var(--wc-text-dim);
+}
 .wc-k-careful{--wc-k:#45d093;}
 .wc-k-investigate{--wc-k:#69a9f5;}
 .wc-k-social{--wc-k:#e8a34c;}

@@ -585,25 +585,57 @@ button.wc-status-pill{cursor:pointer;}
 }
 .wc-chip.active .wc-chip-count{color:var(--wc-accent-text);}
 
-/* Action Choice Cards (color-coded left bar) */
+/* Action Choice Cards (upgraded narrative CYOA tiles) */
 .wc-action-btn{
   width:100%;
   text-align:left;
   padding:11px 12px 11px 14px;
   min-height:48px;
   border-radius:14px;
-  border:1px solid var(--wc-border);
+  border:1px solid color-mix(in oklab,var(--wc-k,var(--wc-accent)) 22%,var(--wc-border));
   border-left:3.5px solid var(--wc-k,var(--wc-accent));
-  background:var(--wc-surface-alt);
+  background:linear-gradient(110deg,color-mix(in oklab,var(--wc-k,var(--wc-accent)) 8%,var(--wc-surface-alt)) 0%,var(--wc-surface-alt) 58%);
   color:var(--wc-text);
   cursor:pointer;
   display:flex;
   flex-direction:column;
-  gap:4px;
+  gap:6px;
 }
-.wc-action-btn:active{background:var(--wc-surface-lift);transform:scale(0.992);}
-.wc-action-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:0.72rem;color:var(--wc-text-dim);}
-.wc-action-text{font-size:0.86rem;line-height:1.38;color:var(--wc-text);text-wrap:pretty;}
+.wc-action-btn:active{background:var(--wc-surface-lift);transform:scale(0.988);}
+.wc-action-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.wc-action-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:0.72rem;color:var(--wc-text-dim);min-width:0;}
+.wc-action-kind{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 8px;
+  border-radius:999px;
+  font-size:0.68rem;
+  font-weight:750;
+  text-transform:uppercase;
+  letter-spacing:0.05em;
+  color:var(--wc-k,var(--wc-accent-text));
+  background:color-mix(in oklab,var(--wc-k,var(--wc-accent)) 16%,transparent);
+  border:1px solid color-mix(in oklab,var(--wc-k,var(--wc-accent)) 36%,transparent);
+}
+.wc-action-ctx{font-size:0.72rem;color:var(--wc-text-mute);font-weight:500;}
+.wc-action-go{font-size:1.1rem;line-height:1;color:var(--wc-text-mute);flex-shrink:0;}
+.wc-action-text{font-size:0.87rem;line-height:1.42;color:var(--wc-text);text-wrap:pretty;}
+.wc-act-em{font-style:italic;color:var(--wc-text-dim);}
+.wc-act-q{color:var(--wc-text);font-weight:550;}
+.wc-heat-dots{display:inline-flex;gap:2px;margin-left:3px;align-items:center;}
+.wc-heat-dot{width:5px;height:5px;border-radius:50%;background:color-mix(in oklab,var(--wc-warn) 28%,transparent);}
+.wc-heat-dot.on{background:var(--wc-warn);}
+.wc-action-foot{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  padding-top:6px;
+  border-top:1px dashed color-mix(in oklab,var(--wc-border-strong) 75%,transparent);
+  font-size:0.74rem;
+  color:var(--wc-text-dim);
+}
 .wc-k-careful{--wc-k:#45d093;}
 .wc-k-investigate{--wc-k:#69a9f5;}
 .wc-k-social{--wc-k:#e8a34c;}
@@ -1244,6 +1276,13 @@ var HOME_CARD_LABELS = {
 function esc(value) {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
+function formatActionText(raw) {
+  let safe = esc(raw);
+  safe = safe.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  safe = safe.replace(/\*([^*\n]+)\*/g, `<em class="wc-act-em">$1</em>`);
+  safe = safe.replace(/&quot;((?:(?!&quot;)[^\n]){1,360})&quot;/g, `<span class="wc-act-q">“$1”</span>`);
+  return safe;
+}
 function initialChar(name) {
   const ch = name.trim().charAt(0);
   return ch ? ch.toUpperCase() : "?";
@@ -1443,15 +1482,19 @@ function renderHome(state) {
            ${actions.map((a) => {
     const kindKey = a.source === "story" ? (a.kind ?? "careful").toLowerCase() : a.source;
     const modLabel = a.modifier !== null ? `${a.modifier >= 0 ? "+" : ""}${a.modifier}` : null;
+    const heatDots = a.heat && Number.isFinite(Number(a.heat)) && Number(a.heat) > 0 ? `<span class="wc-heat-dots" aria-hidden="true">${[1, 2, 3].map((i) => `<span class="wc-heat-dot${i <= Number(a.heat) ? " on" : ""}"></span>`).join("")}</span>` : "";
     return `<button class="wc-action-btn wc-k-${esc(kindKey)}" data-action="tap_choice" data-id="${esc(a.id)}" type="button">
-                 <div class="wc-action-meta">
-                   <span class="wc-pill">${esc(a.source === "story" ? a.kind ?? "choice" : a.source)}</span>
-                   ${a.context ? `<span>${esc(a.context)}</span>` : ""}
-                   ${modLabel ? `<span class="wc-pill accent wc-num">${ICONS.dice} DC12 ${esc(modLabel)}</span>` : ""}
-                   ${a.heat ? `<span class="wc-pill warn wc-num">${ICONS.flame} ${esc(a.heat)}</span>` : ""}
+                 <div class="wc-action-head">
+                   <div class="wc-action-meta">
+                     <span class="wc-action-kind">${esc(a.source === "story" ? a.kind ?? "choice" : a.source)}</span>
+                     ${a.context ? `<span class="wc-action-ctx">${esc(a.context)}</span>` : ""}
+                     ${modLabel ? `<span class="wc-pill accent wc-num">${ICONS.dice} DC12 ${esc(modLabel)}</span>` : ""}
+                     ${a.heat ? `<span class="wc-pill warn wc-num">${ICONS.flame} ${esc(a.heat)}${heatDots}</span>` : ""}
+                   </div>
+                   <span class="wc-action-go" aria-hidden="true">›</span>
                  </div>
-                 <div class="wc-action-text">${esc(a.text)}</div>
-                 ${a.stakes || a.requirement ? `<div class="wc-mute">${esc([a.stakes, a.requirement ? `Req: ${a.requirement}` : ""].filter(Boolean).join(" · "))}</div>` : ""}
+                 <div class="wc-action-text">${formatActionText(a.text)}</div>
+                 ${a.stakes || a.requirement ? `<div class="wc-action-foot">${a.stakes ? `<span>${esc(a.stakes)}</span>` : ""}${a.requirement ? `<span class="wc-pill">Req: ${esc(a.requirement)}</span>` : ""}</div>` : ""}
                </button>`;
   }).join("")}
          </div>
@@ -1982,6 +2025,7 @@ function renderMore(state, ui) {
         ${state.backups.length ? `<div class="wc-stack">${state.backups.slice(0, 6).map((b) => `<div class="wc-row-between"><div style="min-width:0;flex:1"><div style="font-size:0.8rem;font-weight:600">${esc(b.reason)}</div><div class="wc-mute wc-num">${esc(b.kind)} · ${esc(b.createdAt.slice(0, 16).replace("T", " "))}</div></div>${b.kind === "preset" || b.kind === "chat" && isRealChat ? `<button class="wc-btn xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>` : ""}</div>`).join("")}</div>` : ""}
         <div class="wc-pre">${esc(state.diagnostics.recent.slice(-10).map((e) => `[${e.area}] ${e.state}: ${e.code}`).join(`
 `) || "No diagnostic events.")}</div>
+        <div class="wc-mute wc-num" data-layout-diag></div>
       </div>
     </details>
   `;
@@ -2128,6 +2172,11 @@ class WeftJournalShell {
         }
       }
       this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
+      const diagEl = this.bodyEl.querySelector("[data-layout-diag]");
+      if (diagEl) {
+        const pStyle = parent ? window.getComputedStyle(parent) : null;
+        diagEl.textContent = `Layout: shell=${Math.round(this.shellEl.getBoundingClientRect().height)} top=${Math.round(rect.top)} ih=${ih} vv=${Math.round(vvh)} ph=${parent?.clientHeight ?? 0} pov=${pStyle?.overflowY ?? "?"}`;
+      }
     });
   };
   markBusy(actionKey) {
@@ -2783,9 +2832,22 @@ function setup(ctx) {
   if (mountRoot) {
     shell = new WeftJournalShell(ctx, mountRoot);
     if (drawerTab?.onActivate) {
+      let activateTimers = [];
       const unsubActivate = drawerTab.onActivate(() => {
+        for (const t of activateTimers)
+          clearTimeout(t);
+        activateTimers = [];
         shell?.scheduleMeasure();
-        ctx.sendToBackend({ type: "get_state", chatId: activeChatId ?? undefined });
+        activateTimers.push(setTimeout(() => shell?.scheduleMeasure(), 120));
+        activateTimers.push(setTimeout(() => shell?.scheduleMeasure(), 350));
+        const liveChatId = ctx.composer?.getState ? ctx.composer.getState().chatId ?? null : activeChatId;
+        activeChatId = liveChatId;
+        ctx.sendToBackend({ type: "get_state", chatId: liveChatId });
+      });
+      cleanupFns.push(() => {
+        for (const t of activateTimers)
+          clearTimeout(t);
+        activateTimers = [];
       });
       if (unsubActivate)
         cleanupFns.push(unsubActivate);
@@ -2848,8 +2910,8 @@ function setup(ctx) {
     if ((type === "init_state" || type === "state_updated") && payload.publicView) {
       const statePayload = payload;
       const isChatSwitch = statePayload.reason === "chat_switch";
-      if (isChatSwitch && statePayload.chatId && statePayload.chatId !== "__preview__") {
-        activeChatId = statePayload.chatId;
+      if (isChatSwitch) {
+        activeChatId = statePayload.chatId && statePayload.chatId !== "__preview__" ? statePayload.chatId : null;
       } else if (statePayload.chatId && activeChatId && statePayload.chatId !== "__preview__" && statePayload.chatId !== activeChatId) {
         return;
       } else if (!activeChatId && statePayload.chatId && statePayload.chatId !== "__preview__") {
@@ -2871,15 +2933,16 @@ function setup(ctx) {
   cleanupFns.push(unsubBackend);
   if (ctx.composer?.onChange && Number(ctx.host?.capabilities?.["composer-v1"] ?? 1) >= 1) {
     const unsubComposer = ctx.composer.onChange((st) => {
-      if (st.chatId && st.chatId !== activeChatId) {
-        activeChatId = st.chatId;
+      const nextId = st.chatId ?? null;
+      if (nextId !== activeChatId) {
+        activeChatId = nextId;
         ctx.sendToBackend({ type: "get_state", chatId: activeChatId });
       }
     });
     cleanupFns.push(unsubComposer);
   }
   ctx.ready?.();
-  ctx.sendToBackend({ type: "get_state", chatId: activeChatId ?? undefined });
+  ctx.sendToBackend({ type: "get_state", chatId: activeChatId });
   if (!activeChatId && ctx.composer?.getState) {
     let tries = 0;
     const timer = setInterval(() => {

@@ -575,7 +575,12 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
   subscribe("CHAT_SWITCHED", async payload => {
     await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : "";
-    if (!isRealChatId(chatId)) return;
+    if (!isRealChatId(chatId)) {
+      activeChatId = "";
+      await refreshPreset("", undefined, payload.userId);
+      pushUpdate(createChatSession("__preview__"), undefined, "init_state", "chat_switch");
+      return;
+    }
     activeChatId = chatId;
     const session = await store.getSession(chatId);
     await refreshPreset(chatId, undefined, payload.userId);
@@ -601,10 +606,20 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     await store.ready;
 
     const type = String(payload.type ?? "");
+    const explicitEmptyChat =
+      type === "get_state" &&
+      (payload.chatId === null || payload.chatId === "");
     const incomingChatId = typeof payload.chatId === "string" ? payload.chatId : "";
     const hasIncomingReal = isRealChatId(incomingChatId);
+    if (explicitEmptyChat) activeChatId = "";
     const hasActiveReal = isRealChatId(activeChatId);
-    const chatId = hasIncomingReal ? incomingChatId : hasActiveReal ? activeChatId : "__preview__";
+    const chatId = explicitEmptyChat
+      ? "__preview__"
+      : hasIncomingReal
+        ? incomingChatId
+        : hasActiveReal
+          ? activeChatId
+          : "__preview__";
     if (hasIncomingReal) activeChatId = incomingChatId;
     const effectiveUserId = resolveUserId(isRealChatId(chatId) ? chatId : undefined, userId);
 
@@ -620,7 +635,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       case "get_state": {
         const session = await getSessionOrPreview(chatId);
         await refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId);
-        pushUpdate(session, userId, "init_state");
+        pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
         return;
       }
 

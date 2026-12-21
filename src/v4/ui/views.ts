@@ -68,6 +68,15 @@ export function esc(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
+/** Formats CYOA prose safely: escapes ALL raw HTML first, then wraps *action*, **bold**, and "dialogue". */
+export function formatActionText(raw: string): string {
+  let safe = esc(raw);
+  safe = safe.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  safe = safe.replace(/\*([^*\n]+)\*/g, `<em class="wc-act-em">$1</em>`);
+  safe = safe.replace(/&quot;((?:(?!&quot;)[^\n]){1,360})&quot;/g, `<span class="wc-act-q">“$1”</span>`);
+  return safe;
+}
+
 function initialChar(name: string): string {
   const ch = name.trim().charAt(0);
   return ch ? ch.toUpperCase() : "?";
@@ -316,7 +325,7 @@ export function renderHome(state: BackendStatePayload): string {
        </div>`
     : "";
 
-  // Action Center (color-coded)
+  // Action Center (upgraded CYOA cards — strictly escaped before inline emphasis)
   const actions = pv.latestActions;
   cards.actions = actions.length
     ? `<div class="wc-card">
@@ -329,15 +338,24 @@ export function renderHome(state: BackendStatePayload): string {
              .map(a => {
                const kindKey = a.source === "story" ? (a.kind ?? "careful").toLowerCase() : a.source;
                const modLabel = a.modifier !== null ? `${a.modifier >= 0 ? "+" : ""}${a.modifier}` : null;
+               const heatDots =
+                 a.heat && Number.isFinite(Number(a.heat)) && Number(a.heat) > 0
+                   ? `<span class="wc-heat-dots" aria-hidden="true">${[1, 2, 3]
+                       .map(i => `<span class="wc-heat-dot${i <= Number(a.heat) ? " on" : ""}"></span>`)
+                       .join("")}</span>`
+                   : "";
                return `<button class="wc-action-btn wc-k-${esc(kindKey)}" data-action="tap_choice" data-id="${esc(a.id)}" type="button">
-                 <div class="wc-action-meta">
-                   <span class="wc-pill">${esc(a.source === "story" ? (a.kind ?? "choice") : a.source)}</span>
-                   ${a.context ? `<span>${esc(a.context)}</span>` : ""}
-                   ${modLabel ? `<span class="wc-pill accent wc-num">${ICONS.dice} DC12 ${esc(modLabel)}</span>` : ""}
-                   ${a.heat ? `<span class="wc-pill warn wc-num">${ICONS.flame} ${esc(a.heat)}</span>` : ""}
+                 <div class="wc-action-head">
+                   <div class="wc-action-meta">
+                     <span class="wc-action-kind">${esc(a.source === "story" ? (a.kind ?? "choice") : a.source)}</span>
+                     ${a.context ? `<span class="wc-action-ctx">${esc(a.context)}</span>` : ""}
+                     ${modLabel ? `<span class="wc-pill accent wc-num">${ICONS.dice} DC12 ${esc(modLabel)}</span>` : ""}
+                     ${a.heat ? `<span class="wc-pill warn wc-num">${ICONS.flame} ${esc(a.heat)}${heatDots}</span>` : ""}
+                   </div>
+                   <span class="wc-action-go" aria-hidden="true">›</span>
                  </div>
-                 <div class="wc-action-text">${esc(a.text)}</div>
-                 ${a.stakes || a.requirement ? `<div class="wc-mute">${esc([a.stakes, a.requirement ? `Req: ${a.requirement}` : ""].filter(Boolean).join(" · "))}</div>` : ""}
+                 <div class="wc-action-text">${formatActionText(a.text)}</div>
+                 ${a.stakes || a.requirement ? `<div class="wc-action-foot">${a.stakes ? `<span>${esc(a.stakes)}</span>` : ""}${a.requirement ? `<span class="wc-pill">Req: ${esc(a.requirement)}</span>` : ""}</div>` : ""}
                </button>`;
              })
              .join("")}
@@ -1009,6 +1027,7 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
         <div class="wc-pre">${esc(
           state.diagnostics.recent.slice(-10).map(e => `[${e.area}] ${e.state}: ${e.code}`).join("\n") || "No diagnostic events.",
         )}</div>
+        <div class="wc-mute wc-num" data-layout-diag></div>
       </div>
     </details>
   `;

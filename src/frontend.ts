@@ -26,9 +26,20 @@ export function setup(ctx: SpindleFrontendHost): () => void {
   if (mountRoot) {
     shell = new WeftJournalShell(ctx, mountRoot);
     if (drawerTab?.onActivate) {
+      let activateTimers: ReturnType<typeof setTimeout>[] = [];
       const unsubActivate = drawerTab.onActivate(() => {
+        for (const t of activateTimers) clearTimeout(t);
+        activateTimers = [];
         shell?.scheduleMeasure();
-        ctx.sendToBackend({ type: "get_state", chatId: activeChatId ?? undefined });
+        activateTimers.push(setTimeout(() => shell?.scheduleMeasure(), 120));
+        activateTimers.push(setTimeout(() => shell?.scheduleMeasure(), 350));
+        const liveChatId = ctx.composer?.getState ? (ctx.composer.getState().chatId ?? null) : activeChatId;
+        activeChatId = liveChatId;
+        ctx.sendToBackend({ type: "get_state", chatId: liveChatId });
+      });
+      cleanupFns.push(() => {
+        for (const t of activateTimers) clearTimeout(t);
+        activateTimers = [];
       });
       if (unsubActivate) cleanupFns.push(unsubActivate);
     }
@@ -94,8 +105,11 @@ export function setup(ctx: SpindleFrontendHost): () => void {
     if ((type === "init_state" || type === "state_updated") && payload.publicView) {
       const statePayload = payload as unknown as BackendStatePayload;
       const isChatSwitch = statePayload.reason === "chat_switch";
-      if (isChatSwitch && statePayload.chatId && statePayload.chatId !== "__preview__") {
-        activeChatId = statePayload.chatId;
+      if (isChatSwitch) {
+        activeChatId =
+          statePayload.chatId && statePayload.chatId !== "__preview__"
+            ? statePayload.chatId
+            : null;
       } else if (
         statePayload.chatId &&
         activeChatId &&
@@ -123,8 +137,9 @@ export function setup(ctx: SpindleFrontendHost): () => void {
 
   if (ctx.composer?.onChange && Number(ctx.host?.capabilities?.["composer-v1"] ?? 1) >= 1) {
     const unsubComposer = ctx.composer.onChange(st => {
-      if (st.chatId && st.chatId !== activeChatId) {
-        activeChatId = st.chatId;
+      const nextId = st.chatId ?? null;
+      if (nextId !== activeChatId) {
+        activeChatId = nextId;
         ctx.sendToBackend({ type: "get_state", chatId: activeChatId });
       }
     });
@@ -132,7 +147,7 @@ export function setup(ctx: SpindleFrontendHost): () => void {
   }
 
   ctx.ready?.();
-  ctx.sendToBackend({ type: "get_state", chatId: activeChatId ?? undefined });
+  ctx.sendToBackend({ type: "get_state", chatId: activeChatId });
 
   if (!activeChatId && ctx.composer?.getState) {
     let tries = 0;
