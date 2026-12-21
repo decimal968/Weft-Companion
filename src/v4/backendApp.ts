@@ -73,7 +73,18 @@ import {
   runPostTurnDirectorSafe,
 } from "./backendHelpers";
 
-import { runPreTurnDirector } from "./director";
+import {
+  appendMeterHistory,
+  buildAuditFixNote,
+  buildPreviouslyOnRecap,
+  collectWorldPulse,
+  diffCharacterMeters,
+  runPreTurnDirector,
+  snapshotCharacterMeters,
+  type MeterDeltaEntry,
+  type PreviouslyOnRecap,
+  type WorldPulseItem,
+} from "./director";
 
 export interface DecisionConnectionSummary {
   id: string;
@@ -116,6 +127,12 @@ export interface BackendStatePayload {
   deadlines: ReturnType<typeof questDeadlines>;
   decisionLog: ChatSessionRecord["decisionLog"];
   auditFlags: ChatSessionRecord["auditFlags"];
+  directorQueue: ChatSessionRecord["meta"]["directorQueue"];
+  lastRecall: ChatSessionRecord["meta"]["lastRecall"];
+  worldPulse: WorldPulseItem[];
+  lastWorldTick: ChatSessionRecord["meta"]["lastWorldTick"];
+  meterHistory: MeterDeltaEntry[];
+  previouslyOn: PreviouslyOnRecap | null;
   decisionCatalog: DecisionCatalogState;
   preset: {
     presetId: string | null;
@@ -450,6 +467,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const config = store.getConfig();
     const conflicts = detectPresetConflicts(preset, config);
     const minute = session.story.world.clock?.minuteOfDay ?? null;
+    const deadlines = minute !== null ? questDeadlines(session.story.rpg, minute) : [];
     const effectiveUid = resolveUserId(isRealChatId(session.chatId) ? session.chatId : undefined, userId);
 
     return {
@@ -464,9 +482,19 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       rawRpg: session.story.rpg,
       rawCodex: session.story.codex,
       rawComms: session.story.communications,
-      deadlines: minute !== null ? questDeadlines(session.story.rpg, minute) : [],
+      deadlines,
       decisionLog: session.decisionLog,
       auditFlags: session.auditFlags,
+      directorQueue: session.meta.directorQueue ?? [],
+      lastRecall: session.meta.lastRecall ?? null,
+      worldPulse: collectWorldPulse(session.story, {
+        maxItems: 6,
+        includeOnCooldown: true,
+        cooldowns: session.meta.worldTickCooldowns ?? {},
+      }),
+      lastWorldTick: session.meta.lastWorldTick ?? null,
+      meterHistory: session.meta.meterHistory ?? [],
+      previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, { deadlines }),
       decisionCatalog: getCachedDecisionCatalog(effectiveUid),
       preset: {
         presetId: preset.presetId,
@@ -574,6 +602,8 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
 
     const hadTap = Boolean(session.meta.verifiedChoiceTap);
     const prevLogLen = session.decisionLog.length;
+    const prevRecallTurn = session.meta.lastRecall?.turn ?? -1;
+    const prevTickTurn = session.meta.lastWorldTick?.turn ?? -1;
 
     const tx = lifecycle.beginFromInterceptor({
       chatId,
@@ -604,6 +634,8 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     lifecycle.attachDirectorOutcome(tx, {
       sceneMode: outcome.sceneMode,
       proposedCooldowns: outcome.proposedCooldowns,
+      proposedWorldTickCooldowns: outcome.proposedWorldTickCooldowns,
+      consumedDirectorNoteIds: outcome.consumedDirectorNoteIds,
     });
 
     diagnostics.record(
@@ -612,13 +644,17 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       outcome.skippedReason ?? "DIRECTOR_APPLIED",
     );
 
-    // Persist if tap was consumed/cleared, dice rolled, module injected, OOC detected, or Decision log updated.
-    // Proposed cooldowns remain deferred in lifecycle until GENERATION_ENDED succeeds.
+    // Persist if tap was consumed/cleared, dice rolled, module injected, recall updated, world tick recorded, OOC detected, or Decision log updated.
+    // Proposed cooldowns, worldTickCooldowns, and directorQueue consumption remain deferred until GENERATION_ENDED succeeds.
     if (
       outcome.diceRoll ||
       outcome.injectedModules.length > 0 ||
+      outcome.recalledCount > 0 ||
+      outcome.worldTickCount > 0 ||
       outcome.isOoc ||
       (hadTap && !session.meta.verifiedChoiceTap) ||
+      (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn ||
+      (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn ||
       session.decisionLog.length !== prevLogLen
     ) {
       await safeSaveSession(session);
@@ -722,6 +758,8 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       userMessage: tx?.userMessage || lastPostUserMsg.get(chatId) || "",
       sceneMode: tx?.sceneMode ?? null,
       proposedCooldowns: tx?.proposedCooldowns,
+      proposedWorldTickCooldowns: tx?.proposedWorldTickCooldowns,
+      consumedDirectorNoteIds: tx?.consumedDirectorNoteIds,
       userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
@@ -1142,6 +1180,110 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         return;
       }
 
+      case "queue_director_note": {
+        const realId = requireChat();
+        if (!realId) return;
+        const text = typeof payload.text === "string" ? payload.text.trim().slice(0, 280) : "";
+        if (!text) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Enter a note for the next turn." }, userId);
+          return;
+        }
+        const validKinds = new Set(["custom", "pace", "complication", "atmosphere", "comms", "timer", "guardrail"]);
+        const kind =
+          typeof payload.kind === "string" && validKinds.has(payload.kind)
+            ? (payload.kind as ChatSessionRecord["meta"]["directorQueue"][number]["kind"])
+            : "custom";
+        const session = await store.getSession(realId);
+        if (!Array.isArray(session.meta.directorQueue)) session.meta.directorQueue = [];
+        if (session.meta.directorQueue.length >= 5) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Director Queue holds up to 5 notes." }, userId);
+          return;
+        }
+        session.meta.directorQueue.push({
+          id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          text,
+          kind,
+          createdAt: new Date().toISOString(),
+        });
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Queued for next turn (one-shot)." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "queue_audit_fix": {
+        const realId = requireChat();
+        if (!realId) return;
+        const flagId =
+          typeof payload.flagId === "string"
+            ? payload.flagId
+            : typeof payload.id === "string"
+              ? payload.id
+              : "";
+        if (!flagId) return;
+        const session = await store.getSession(realId);
+        const flag = session.auditFlags.find(f => f.id === flagId);
+        if (!flag) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Quality alert not found." }, userId);
+          return;
+        }
+        if (!Array.isArray(session.meta.directorQueue)) session.meta.directorQueue = [];
+        if (session.meta.directorQueue.some(n => n.sourceFlagId === flag.id)) {
+          host.sendToFrontend({ type: "toast", level: "info", text: "Fix is already armed in Director's Queue." }, userId);
+          pushUpdate(session, userId);
+          return;
+        }
+        const fixText = buildAuditFixNote(flag, {
+          expectedClock: session.story.world.clock?.raw ?? null,
+        });
+        if (session.meta.directorQueue.some(n => n.text === fixText)) {
+          flag.fixQueuedAt = new Date().toISOString();
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({ type: "toast", level: "info", text: "Matching guardrail is already armed." }, userId);
+          pushUpdate(session, userId);
+          return;
+        }
+        if (session.meta.directorQueue.length >= 5) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Director Queue is full (5/5). Clear or remove a note first." }, userId);
+          return;
+        }
+        session.meta.directorQueue.push({
+          id: `dir_fix_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          text: fixText,
+          kind: "guardrail",
+          createdAt: new Date().toISOString(),
+          sourceFlagId: flag.id,
+        });
+        flag.fixQueuedAt = new Date().toISOString();
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Fix armed for next regen or turn." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "remove_director_note": {
+        const realId = requireChat(true);
+        if (!realId || typeof payload.id !== "string") return;
+        const session = await store.getSession(realId);
+        if (Array.isArray(session.meta.directorQueue)) {
+          session.meta.directorQueue = session.meta.directorQueue.filter(n => n.id !== payload.id);
+        }
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "clear_director_queue": {
+        const realId = requireChat(true);
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        session.meta.directorQueue = [];
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Director Queue cleared." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
       case "recover_chat": {
         const realId = requireChat();
         if (!realId) return;
@@ -1228,7 +1370,12 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         if (!realId || typeof payload.id !== "string") return;
         const session = await store.getSession(realId);
         try {
+          const beforeMeters = snapshotCharacterMeters(session.story);
           session.story.cast = editManualCharacter(session.story.cast, payload.id, (payload.patch ?? {}) as ManualCharacterPatch);
+          const manualDeltas = diffCharacterMeters(beforeMeters, session.story, session.story.turn, "manual");
+          if (manualDeltas.length > 0) {
+            session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, manualDeltas);
+          }
           await safeSaveSession(session, userId);
           pushUpdate(session, userId);
         } catch (err) {

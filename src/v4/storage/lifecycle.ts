@@ -22,6 +22,8 @@ export interface PendingGeneration {
   userMessage: string;
   sceneMode: string | null;
   proposedCooldowns: Record<string, number>;
+  proposedWorldTickCooldowns: Record<string, number>;
+  consumedDirectorNoteIds: string[];
   verifiedTap: {
     actionId: string;
     text: string;
@@ -59,6 +61,8 @@ export class GenerationLifecycleTracker {
       userMessage: input.userMessage,
       sceneMode: null,
       proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
       verifiedTap: input.verifiedTap ?? null,
       startedAt: Date.now(),
     };
@@ -74,10 +78,21 @@ export class GenerationLifecycleTracker {
 
   attachDirectorOutcome(
     tx: PendingGeneration,
-    outcome: { sceneMode: string | null; proposedCooldowns: Record<string, number> },
+    outcome: {
+      sceneMode: string | null;
+      proposedCooldowns: Record<string, number>;
+      proposedWorldTickCooldowns?: Record<string, number>;
+      consumedDirectorNoteIds?: string[];
+    },
   ): void {
     tx.sceneMode = outcome.sceneMode;
     tx.proposedCooldowns = { ...outcome.proposedCooldowns };
+    tx.proposedWorldTickCooldowns = outcome.proposedWorldTickCooldowns
+      ? { ...outcome.proposedWorldTickCooldowns }
+      : {};
+    tx.consumedDirectorNoteIds = outcome.consumedDirectorNoteIds
+      ? [...outcome.consumedDirectorNoteIds]
+      : [];
   }
 
   attachStarted(payload: {
@@ -103,6 +118,8 @@ export class GenerationLifecycleTracker {
         userMessage: "",
         sceneMode: null,
         proposedCooldowns: {},
+        proposedWorldTickCooldowns: {},
+        consumedDirectorNoteIds: [],
         verifiedTap: null,
         startedAt: Date.now(),
       };

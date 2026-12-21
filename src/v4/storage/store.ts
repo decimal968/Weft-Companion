@@ -47,6 +47,21 @@ export interface AuditFlagEntry {
   message: string;
   confidence: number | null;
   dismissed: boolean;
+  excerpt?: string | null;
+  suggestedFix?: string | null;
+  fixQueuedAt?: string | null;
+}
+
+import type { MeterDeltaEntry } from "../director/chronicle";
+import type { LastRecallSummary } from "../director/recall";
+import type { LastWorldTickSummary } from "../director/worldTick";
+
+export interface DirectorNote {
+  id: string;
+  text: string;
+  kind: "custom" | "pace" | "complication" | "atmosphere" | "comms" | "timer" | "guardrail";
+  createdAt: string;
+  sourceFlagId?: string;
 }
 
 export interface ChatRuntimeMeta {
@@ -61,6 +76,12 @@ export interface ChatRuntimeMeta {
     modifier: number;
     tappedAt: number;
   } | null;
+  directorQueue: DirectorNote[];
+  lastRecall: LastRecallSummary | null;
+  lastAssistantProse?: string | null;
+  worldTickCooldowns?: Record<string, number>;
+  lastWorldTick?: LastWorldTickSummary | null;
+  meterHistory?: MeterDeltaEntry[];
 }
 
 export interface ChatCheckpoint {
@@ -109,6 +130,12 @@ export function createEmptyMeta(): ChatRuntimeMeta {
     lastDecisionAt: null,
     lastError: null,
     verifiedChoiceTap: null,
+    directorQueue: [],
+    lastRecall: null,
+    lastAssistantProse: null,
+    worldTickCooldowns: {},
+    lastWorldTick: null,
+    meterHistory: [],
   };
 }
 
@@ -320,6 +347,14 @@ export class WeftV4Store {
     } else {
       // Defensive fill for older partial records
       if (!session.meta) session.meta = createEmptyMeta();
+      if (!Array.isArray(session.meta.directorQueue)) session.meta.directorQueue = [];
+      if (session.meta.lastRecall === undefined) session.meta.lastRecall = null;
+      if (session.meta.lastAssistantProse === undefined) session.meta.lastAssistantProse = null;
+      if (!session.meta.worldTickCooldowns || typeof session.meta.worldTickCooldowns !== "object") {
+        session.meta.worldTickCooldowns = {};
+      }
+      if (session.meta.lastWorldTick === undefined) session.meta.lastWorldTick = null;
+      if (!Array.isArray(session.meta.meterHistory)) session.meta.meterHistory = [];
       if (!Array.isArray(session.decisionLog)) session.decisionLog = [];
       if (!Array.isArray(session.auditFlags)) session.auditFlags = [];
       if (!Array.isArray(session.checkpoints)) session.checkpoints = [];

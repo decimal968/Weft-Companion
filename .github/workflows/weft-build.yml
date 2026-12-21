@@ -94,6 +94,18 @@ jobs:
       - name: Weft v4 lifecycle, bridge, director and UI tests
         run: bun tests/v4-lifecycle-bridge.mjs
 
+      - name: Weft v4 contextual recall and director queue tests
+        run: bun tests/v4-recall-queue.mjs
+
+      - name: Weft v4 active guardrails and fix queue tests
+        run: bun tests/v4-guardrails.mjs
+
+      - name: Weft v4 living offscreen cast and world tick tests
+        run: bun tests/v4-world-tick.mjs
+
+      - name: Weft v4 story chronicle and recap tests
+        run: bun tests/v4-chronicle.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

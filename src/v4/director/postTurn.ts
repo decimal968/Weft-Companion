@@ -39,6 +39,17 @@ import {
   type ChatSessionRecord,
 } from "../storage/store";
 
+import {
+  appendMeterHistory,
+  diffCharacterMeters,
+  snapshotCharacterMeters,
+} from "./chronicle";
+import {
+  analyzeProseGuardrails,
+  buildAuditFixNote,
+  extractVisibleProse,
+} from "./guardrails";
+
 export interface PostTurnInput {
   host: SpindleBackendHost;
   session: ChatSessionRecord;
@@ -50,6 +61,8 @@ export interface PostTurnInput {
   userMessage: string;
   sceneMode?: string | null;
   proposedCooldowns?: Record<string, number>;
+  proposedWorldTickCooldowns?: Record<string, number>;
+  consumedDirectorNoteIds?: string[];
   userId?: string;
   onImmediateUpdate?: () => void;
 }
@@ -89,6 +102,8 @@ export async function runPostTurnPipeline(
   session.meta.verifiedChoiceTap = null;
 
   // Phase 1: Deterministic parse & reconcile FIRST
+  const previousClockRaw = session.story.world.clock?.raw ?? null;
+  const metersBeforeWeft = snapshotCharacterMeters(session.story);
   const parsed = parseWeftTurn(content);
   const nextTurn = session.story.turn + 1;
   const reconciled = reconcileStoryTurn(session.story, parsed, nextTurn, {
@@ -107,11 +122,33 @@ export async function runPostTurnPipeline(
 
   session.story = reconciled.state;
 
-  // Commit deferred module cooldowns and update slow-burn intimacy turn counter
+  // Record explicit Weft relationship meter deltas
+  const weftDeltas = diffCharacterMeters(metersBeforeWeft, session.story, nextTurn, "weft");
+  if (weftDeltas.length > 0) {
+    session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, weftDeltas);
+  }
+
+  // Commit deferred module cooldowns, consume one-shot director notes, and update slow-burn counter
   if (input.proposedCooldowns) {
     for (const [modId, usedTurn] of Object.entries(input.proposedCooldowns)) {
       session.meta.moduleCooldowns[modId] = usedTurn;
     }
+  }
+  if (input.proposedWorldTickCooldowns) {
+    if (!session.meta.worldTickCooldowns || typeof session.meta.worldTickCooldowns !== "object") {
+      session.meta.worldTickCooldowns = {};
+    }
+    for (const [tickKey, usedTurn] of Object.entries(input.proposedWorldTickCooldowns)) {
+      session.meta.worldTickCooldowns[tickKey] = usedTurn;
+    }
+  }
+  if (
+    input.consumedDirectorNoteIds &&
+    input.consumedDirectorNoteIds.length > 0 &&
+    Array.isArray(session.meta.directorQueue)
+  ) {
+    const consumedSet = new Set(input.consumedDirectorNoteIds);
+    session.meta.directorQueue = session.meta.directorQueue.filter(n => !consumedSet.has(n.id));
   }
   if (input.sceneMode === "intimate") {
     session.meta.intimacyTurnCount = (session.meta.intimacyTurnCount ?? 0) + 1;
@@ -119,72 +156,77 @@ export async function runPostTurnPipeline(
     session.meta.intimacyTurnCount = 0;
   }
 
-  // Record deterministic audits (dice arithmetic + RPG formula + clock + reply-length telemetry)
+  // Record deterministic audits (dice arithmetic + RPG formula + clock + prose guardrails)
   let auditsAdded = 0;
   for (const roll of parsed.rpg.dice) {
     if (roll.arithmeticValid === false) {
+      const msg = `${roll.who ?? "Roll"}: ${roll.roll ?? "?"} + ${roll.modifier ?? "?"} != ${roll.total ?? "?"}`;
       appendAuditFlag(session, {
         id: `aud_${nextTurn}_dice_${auditsAdded}`,
         turn: nextTurn,
         kind: "dice_arithmetic",
-        message: `${roll.who ?? "Roll"}: ${roll.roll ?? "?"} + ${roll.modifier ?? "?"} != ${roll.total ?? "?"}`,
+        message: msg,
         confidence: 1,
         dismissed: false,
+        suggestedFix: buildAuditFixNote({ kind: "dice_arithmetic", message: msg, suggestedFix: null }),
       });
       auditsAdded++;
     }
   }
   for (const disc of session.story.rpg.formulaDiscrepancies) {
+    const msg = `${disc.resource.toUpperCase()} max reported ${disc.reported}, expected ${disc.expected}`;
     appendAuditFlag(session, {
       id: `aud_${nextTurn}_formula_${disc.resource}`,
       turn: nextTurn,
       kind: "formula",
-      message: `${disc.resource.toUpperCase()} max reported ${disc.reported}, expected ${disc.expected}`,
+      message: msg,
       confidence: 1,
       dismissed: false,
+      suggestedFix: buildAuditFixNote({ kind: "formula", message: msg, suggestedFix: null }),
     });
     auditsAdded++;
   }
   if (config.features.clockValidator && reconciled.warnings.includes("CLOCK_MOVED_BACKWARD")) {
+    const clockMsg = previousClockRaw
+      ? `Scene clock moved backward from ${previousClockRaw}.`
+      : "Scene clock moved backward relative to the previous turn.";
     appendAuditFlag(session, {
       id: `aud_${nextTurn}_clock_back`,
       turn: nextTurn,
       kind: "clock",
-      message: "Scene clock moved backward relative to the previous turn.",
+      message: clockMsg,
       confidence: 1,
       dismissed: false,
+      suggestedFix: buildAuditFixNote(
+        { kind: "clock", message: clockMsg, suggestedFix: null },
+        { expectedClock: previousClockRaw },
+      ),
     });
     auditsAdded++;
   }
   if (config.features.slopTelemetry) {
-    const lengthCaps: Record<string, number> = {
-      tiny: 150,
-      brief: 150,
-      short: 250,
-      medium: 400,
-      long: 600,
-      xl: 900,
-    };
-    const replyLenKey = String(presetVars.reply_length ?? "off").toLowerCase();
-    const wordCap = lengthCaps[replyLenKey];
-    if (wordCap) {
-      const proseOnly = content
-        .replace(/<(scene|choices|prop|World_State|Relations|Timeskip|Status|NPC_Inner_Chatter|codex|lore|item|phone|discord|twitter|document|dice|quests?|inventory)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-        .replace(/<[^>]+>/g, " ")
-        .trim();
-      const words = proseOnly ? proseOnly.split(/\s+/).filter(Boolean).length : 0;
-      if (words > Math.round(wordCap * 1.35)) {
-        appendAuditFlag(session, {
-          id: `aud_${nextTurn}_slop_len`,
-          turn: nextTurn,
-          kind: "slop",
-          message: `Reply ran ~${words} prose words (target ≤${wordCap} for '${replyLenKey}').`,
-          confidence: null,
-          dismissed: false,
-        });
-        auditsAdded++;
-      }
+    const analysis = analyzeProseGuardrails({
+      content,
+      previousProse: session.meta.lastAssistantProse ?? null,
+      replyLengthKey: String(presetVars.reply_length ?? "off"),
+      antiSlopLevel: String(presetVars.anti_slop ?? ""),
+    });
+    for (const finding of analysis.findings) {
+      appendAuditFlag(session, {
+        id: `aud_${nextTurn}_slop_${finding.code}`,
+        turn: nextTurn,
+        kind: "slop",
+        message: finding.message,
+        confidence: null,
+        dismissed: false,
+        excerpt: finding.excerpt,
+        suggestedFix: finding.suggestedFix,
+      });
+      auditsAdded++;
     }
+    session.meta.lastAssistantProse = analysis.prose.slice(0, 1200) || null;
+  } else {
+    session.meta.lastAssistantProse = extractVisibleProse(content).slice(0, 1200) || null;
   }
 
   if (messageId) {
@@ -315,6 +357,7 @@ export async function runPostTurnPipeline(
         if (primaryNpc) {
           const liveNpc = session.story.cast.characters.find(c => c.id === primaryNpc.id);
           if (liveNpc) {
+            const metersBeforeDecision = snapshotCharacterMeters(session.story);
             for (const [qKey, meter] of [
               ["bond_shift", "bond"],
               ["spark_shift", "spark"],
@@ -350,6 +393,18 @@ export async function runPostTurnPipeline(
                 metersAdjusted++;
               }
             }
+            if (metersAdjusted > 0) {
+              const decDeltas = diffCharacterMeters(
+                metersBeforeDecision,
+                session.story,
+                nextTurn,
+                "decision",
+                { milestoneCharacterIds: milestone ? new Set([liveNpc.id]) : undefined },
+              );
+              if (decDeltas.length > 0) {
+                session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, decDeltas);
+              }
+            }
           }
         }
 
@@ -370,6 +425,7 @@ export async function runPostTurnPipeline(
               message: label,
               confidence: Number(ans.probability.toFixed(2)),
               dismissed: false,
+              suggestedFix: buildAuditFixNote({ kind, message: label, suggestedFix: null }),
             });
             auditsAdded++;
           }

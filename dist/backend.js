@@ -3827,6 +3827,8 @@ function createDefaultConfig() {
     postTurnTimeoutMs: 8000,
     composerSendMode: "insert",
     autoRevealSpoilers: false,
+    memoryRecallMode: "full",
+    memoryRecallIncludeSecrets: true,
     features: {
       preTurnDirector: true,
       dynamicModuleRouter: true,
@@ -3837,7 +3839,9 @@ function createDefaultConfig() {
       semanticAuditor: true,
       clockValidator: true,
       xmlAutoHealer: true,
-      slopTelemetry: true
+      slopTelemetry: true,
+      memoryRecall: true,
+      worldTick: true
     },
     ownership: {
       relations: "assisted",
@@ -3983,6 +3987,12 @@ function normalizeConfig(raw) {
   }
   if (typeof raw.autoRevealSpoilers === "boolean")
     base.autoRevealSpoilers = raw.autoRevealSpoilers;
+  if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
+    base.memoryRecallMode = raw.memoryRecallMode;
+  }
+  if (typeof raw.memoryRecallIncludeSecrets === "boolean") {
+    base.memoryRecallIncludeSecrets = raw.memoryRecallIncludeSecrets;
+  }
   if (isRecord(raw.features)) {
     for (const key of Object.keys(base.features)) {
       if (typeof raw.features[key] === "boolean") {
@@ -4132,7 +4142,13 @@ function createEmptyMeta() {
     moduleCooldowns: {},
     lastDecisionAt: null,
     lastError: null,
-    verifiedChoiceTap: null
+    verifiedChoiceTap: null,
+    directorQueue: [],
+    lastRecall: null,
+    lastAssistantProse: null,
+    worldTickCooldowns: {},
+    lastWorldTick: null,
+    meterHistory: []
   };
 }
 function createChatSession(chatId) {
@@ -4315,6 +4331,19 @@ class WeftV4Store {
     } else {
       if (!session.meta)
         session.meta = createEmptyMeta();
+      if (!Array.isArray(session.meta.directorQueue))
+        session.meta.directorQueue = [];
+      if (session.meta.lastRecall === undefined)
+        session.meta.lastRecall = null;
+      if (session.meta.lastAssistantProse === undefined)
+        session.meta.lastAssistantProse = null;
+      if (!session.meta.worldTickCooldowns || typeof session.meta.worldTickCooldowns !== "object") {
+        session.meta.worldTickCooldowns = {};
+      }
+      if (session.meta.lastWorldTick === undefined)
+        session.meta.lastWorldTick = null;
+      if (!Array.isArray(session.meta.meterHistory))
+        session.meta.meterHistory = [];
       if (!Array.isArray(session.decisionLog))
         session.decisionLog = [];
       if (!Array.isArray(session.auditFlags))
@@ -5390,6 +5419,8 @@ class GenerationLifecycleTracker {
       userMessage: input.userMessage,
       sceneMode: null,
       proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
       verifiedTap: input.verifiedTap ?? null,
       startedAt: Date.now()
     };
@@ -5404,6 +5435,8 @@ class GenerationLifecycleTracker {
   attachDirectorOutcome(tx, outcome) {
     tx.sceneMode = outcome.sceneMode;
     tx.proposedCooldowns = { ...outcome.proposedCooldowns };
+    tx.proposedWorldTickCooldowns = outcome.proposedWorldTickCooldowns ? { ...outcome.proposedWorldTickCooldowns } : {};
+    tx.consumedDirectorNoteIds = outcome.consumedDirectorNoteIds ? [...outcome.consumedDirectorNoteIds] : [];
   }
   attachStarted(payload) {
     const chatId = payload.chatId ?? "";
@@ -5422,6 +5455,8 @@ class GenerationLifecycleTracker {
         userMessage: "",
         sceneMode: null,
         proposedCooldowns: {},
+        proposedWorldTickCooldowns: {},
+        consumedDirectorNoteIds: [],
         verifiedTap: null,
         startedAt: Date.now()
       };
@@ -5900,6 +5935,169 @@ function detectPresetConflicts(snapshot, config) {
     proposedFixes
   };
 }
+// src/v4/director/chronicle.ts
+var MAX_METER_HISTORY = 40;
+var METER_KEYS = ["bond", "spark", "heat"];
+function snapshotCharacterMeters(story) {
+  const map = new Map;
+  for (const char of story.cast.characters) {
+    map.set(char.id, {
+      name: char.name,
+      bond: char.meters.bond ? { value: char.meters.bond.value, stage: char.meters.bond.stage } : null,
+      spark: char.meters.spark ? { value: char.meters.spark.value, stage: char.meters.spark.stage } : null,
+      heat: char.meters.heat ? { value: char.meters.heat.value, stage: char.meters.heat.stage } : null
+    });
+  }
+  return map;
+}
+function diffCharacterMeters(before, story, turn, source, opts) {
+  const entries = [];
+  for (const char of story.cast.characters) {
+    const prevChar = before.get(char.id);
+    for (const meter of METER_KEYS) {
+      const next = char.meters[meter];
+      if (!next)
+        continue;
+      const prev = prevChar?.[meter] ?? null;
+      if (prev && prev.value === next.value && prev.stage === next.stage)
+        continue;
+      if (!prev && !prevChar)
+        continue;
+      const delta = prev ? next.value - prev.value : null;
+      if (delta === 0 && prev?.stage === next.stage)
+        continue;
+      entries.push({
+        id: `md_${turn}_${char.id}_${meter}_${source}`,
+        turn,
+        characterId: char.id,
+        characterName: char.name,
+        meter,
+        before: prev?.value ?? null,
+        after: next.value,
+        delta,
+        stage: next.stage,
+        stageChanged: Boolean(prev && prev.stage !== next.stage),
+        source,
+        milestone: Boolean(opts?.milestoneCharacterIds?.has(char.id))
+      });
+    }
+  }
+  return entries;
+}
+function appendMeterHistory(existing, incoming, maxEntries = MAX_METER_HISTORY) {
+  const base = Array.isArray(existing) ? [...existing] : [];
+  if (incoming.length === 0)
+    return base;
+  for (const entry of incoming) {
+    const dupIdx = base.findIndex((e) => e.turn === entry.turn && e.characterId === entry.characterId && e.meter === entry.meter && e.source === entry.source);
+    if (dupIdx >= 0) {
+      base[dupIdx] = entry;
+    } else {
+      base.unshift(entry);
+    }
+  }
+  return base.slice(0, maxEntries);
+}
+function formatMeterDelta(entry) {
+  const label = entry.meter[0].toUpperCase() + entry.meter.slice(1);
+  const deltaStr = entry.delta === null ? `set ${entry.after}` : `${entry.delta > 0 ? "+" : ""}${entry.delta} (${entry.after})`;
+  const stageBit = entry.stageChanged ? ` \u2192 ${entry.stage}` : "";
+  const msBit = entry.milestone ? " \u2605" : "";
+  return `${entry.characterName} \xB7 ${label} ${deltaStr}${stageBit}${msBit}`;
+}
+function formatTurnBeat(change) {
+  const parts = [];
+  if (change.locationChanged)
+    parts.push("moved scene");
+  if (change.elapsedMinutes !== null && change.elapsedMinutes > 0)
+    parts.push(`+${change.elapsedMinutes}m`);
+  if (change.timeskipsAdded > 0)
+    parts.push("timeskip");
+  if (change.castAdded.length > 0)
+    parts.push(`+${change.castAdded.length} cast`);
+  if (change.becamePresent.length > 0 && change.castAdded.length === 0) {
+    parts.push(`${change.becamePresent.length} arrived`);
+  }
+  if (change.threadsAdded.length > 0)
+    parts.push(`+${change.threadsAdded.length} thread`);
+  if (change.timersAdded.length > 0)
+    parts.push(`+${change.timersAdded.length} timer`);
+  if (change.seedsAdded.length > 0)
+    parts.push(`+${change.seedsAdded.length} seed`);
+  if (change.newLore.length > 0)
+    parts.push(`+${change.newLore.length} lore`);
+  if (change.newDocuments > 0)
+    parts.push(`+${change.newDocuments} doc`);
+  if (change.newArtifacts > 0)
+    parts.push(`+${change.newArtifacts} prop`);
+  if (change.newDiceCount > 0)
+    parts.push(`${change.newDiceCount} roll${change.newDiceCount === 1 ? "" : "s"}`);
+  const commsCount = change.phoneMessagesAdded + change.discordMessagesAdded + change.twitterPostsAdded;
+  if (commsCount > 0)
+    parts.push(`+${commsCount} msg`);
+  return parts.length > 0 ? `T${change.turn}: ${parts.join(", ")}` : `T${change.turn}: scene beat`;
+}
+function buildPreviouslyOnRecap(story, meterHistory, opts) {
+  if (story.turn <= 0)
+    return null;
+  const w = story.world;
+  const arcLabel = w.arc ?? "Ongoing";
+  const phaseLabel = w.phase ? ` \xB7 ${w.phase}` : "";
+  const headline = `Turn ${story.turn} \xB7 ${arcLabel}${phaseLabel}`;
+  const settingParts = [];
+  if (w.place?.raw)
+    settingParts.push(w.place.raw);
+  if (w.clock?.raw)
+    settingParts.push(w.clock.raw);
+  if (w.weather)
+    settingParts.push(w.weather);
+  const settingLine = settingParts.join(" \u2014 ") || "Scene location not yet recorded.";
+  const presentNames = story.cast.characters.filter((c) => c.presence === "present").slice(0, 6).map((c) => c.name);
+  const recentBeats = [...story.turnHistory].slice(-4).reverse().map(formatTurnBeat);
+  const meterShifts = (Array.isArray(meterHistory) ? meterHistory : []).slice(0, 4).map((entry) => `T${entry.turn} \xB7 ${formatMeterDelta(entry)}`);
+  const openHooks = [];
+  for (const timer of w.timers.filter((t) => t.status === "active").slice(0, 3)) {
+    openHooks.push(timer.remainingTurns !== null ? `Timer: ${timer.label} (${timer.remainingTurns}t left)` : `Timer: ${timer.label}`);
+  }
+  for (const dl of (opts?.deadlines ?? []).slice(0, 2)) {
+    openHooks.push(`Deadline: ${dl.objectiveText} (by ${dl.deadline})`);
+  }
+  for (const thread of w.threads.filter((t) => t.status === "active").slice(0, 2)) {
+    openHooks.push(`Thread: ${thread.text}`);
+  }
+  const lines = [
+    `Previously on\u2026 (${headline})`,
+    `Scene: ${settingLine}`
+  ];
+  if (presentNames.length > 0)
+    lines.push(`Present: ${presentNames.join(", ")}`);
+  if (meterShifts.length > 0) {
+    lines.push("Relationship shifts:");
+    for (const s of meterShifts)
+      lines.push(`- ${s}`);
+  }
+  if (openHooks.length > 0) {
+    lines.push("Open hooks:");
+    for (const h of openHooks)
+      lines.push(`- ${h}`);
+  }
+  if (recentBeats.length > 0) {
+    lines.push("Recent beats:");
+    for (const b of recentBeats)
+      lines.push(`- ${b}`);
+  }
+  return {
+    turn: story.turn,
+    headline,
+    settingLine,
+    presentNames,
+    recentBeats,
+    meterShifts,
+    openHooks,
+    plainText: lines.join(`
+`)
+  };
+}
 // src/v4/director/dice.ts
 function rollVerifiedChoice(actionId, kind, randomInt) {
   const modifier = choiceModifier(kind);
@@ -5923,6 +6121,946 @@ function rollVerifiedChoice(actionId, kind, randomInt) {
     directive
   };
 }
+// src/v4/director/guardrails.ts
+var LENGTH_CAPS = {
+  tiny: 150,
+  brief: 150,
+  short: 250,
+  medium: 400,
+  long: 600,
+  xl: 900
+};
+var PROSE_STRIP_BLOCKS = "scene|choices|prop|World_State|Relations|Timeskip|Status|NPC_Inner_Chatter|codex|lore|item|phone|discord|twitter|document|dice|quests?|inventory|think|thinking|details|place|weather|timer|seed|thread";
+var SLOP_PATTERNS = [
+  {
+    label: "contrastive-negation",
+    strictOnly: true,
+    regex: /\bnot\s+[a-z'\u2019-]+(?:\s+[a-z'\u2019-]+){0,3},\s*(?:but|just|only)\s+[a-z'\u2019-]+/i
+  },
+  { label: "ozone-cliche", regex: /\b(?:smell|scent)\s+of\s+ozone\b/i },
+  { label: "breath-didnt-know", regex: /\bbreath\s+(?:he|she|they|you)\s+didn['\u2019]t\s+(?:know|realize)\b/i },
+  { label: "shiver-spine", regex: /\bsends?\s+a\s+shiver\s+down\b/i },
+  { label: "testament-to", regex: /\ba\s+testament\s+to\b/i },
+  { label: "unspoken-understanding", regex: /\bunspoken\s+(?:understanding|agreement|promise)\b/i },
+  { label: "electricity-air", regex: /\belectricity\s+(?:crackl|hum|arc)/i },
+  {
+    label: "stock-cliche",
+    regex: /\b(?:moth\s+to\s+a\s+flame|cat\s+that\s+got\s+the\s+cream|predatory\s+grin|knuckles\s+turned?\s+white|barely\s+above\s+a\s+whisper)\b/i
+  },
+  { label: "purple-filler", regex: /\b(?:a\s+(?:tapestry|symphony)\s+of|ministrations)\b/i }
+];
+var SURPRISE_PROMPTS = {
+  anatomy: "Reveal one grounded physical detail, tell, scar, or involuntary habit of an active character that fits the moment.",
+  powers: "Let an established ability, skill, or weird world mechanic flare up or behave in a minor unexpected way.",
+  personality: "Have an active character show an unexpected but consistent facet \u2014 humor, stubbornness, pettiness, or quiet tenderness.",
+  initiative: "Have an NPC take a concrete independent action (ask, decide, interrupt, or leave) instead of passively waiting for the player.",
+  setting: "Shift the immediate environment with a tangible complication \u2014 weather, a bystander, noise, lighting, or an inconvenient arrival.",
+  mishap: "Introduce a small, believable setback or minor accident (dropped item, missed cue, jammed latch, wrong wording) that adds friction."
+};
+function clipText(text, maxLen) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen)
+    return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
+}
+function captureExcerpt(prose, index, matchLen, maxLen = 110) {
+  const pad = 26;
+  const start = Math.max(0, index - pad);
+  const end = Math.min(prose.length, index + matchLen + pad);
+  let slice = prose.slice(start, end).replace(/\s+/g, " ").trim();
+  if (start > 0)
+    slice = `\u2026${slice}`;
+  if (end < prose.length)
+    slice = `${slice}\u2026`;
+  return clipText(slice, maxLen);
+}
+function extractVisibleProse(content) {
+  if (!content)
+    return "";
+  return content.replace(new RegExp(`<(${PROSE_STRIP_BLOCKS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, "gi"), " ").replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim();
+}
+function splitSentences(prose) {
+  return prose.split(/(?<=[.!?])\s+|\n+/).map((s) => s.replace(/^["\u201C'\u2018*_\s]+|["\u201D'\u2019*_\s]+$/g, "").trim()).filter((s) => s.length >= 12);
+}
+function normalizeForEcho(sentence) {
+  return sentence.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+}
+function openingKey(sentence) {
+  const words = sentence.toLowerCase().replace(/[^a-z0-9'\u2019\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (words.length < 3)
+    return null;
+  return `${words[0]} ${words[1]}`;
+}
+function analyzeProseGuardrails(input) {
+  const prose = extractVisibleProse(input.content);
+  const wordCount = prose ? prose.split(/\s+/).filter(Boolean).length : 0;
+  const findings = [];
+  const replyLenKey = String(input.replyLengthKey ?? "off").toLowerCase();
+  const wordCap = LENGTH_CAPS[replyLenKey];
+  if (wordCap && wordCount > Math.round(wordCap * 1.35)) {
+    findings.push({
+      code: "len",
+      kind: "slop",
+      message: `Reply ran ~${wordCount} prose words (target \u2264${wordCap} for '${replyLenKey}').`,
+      excerpt: null,
+      suggestedFix: clipText(`Length guardrail: Keep this reply tight and under ${wordCap} prose words ('${replyLenKey}'). Cut filler and stop cleanly on one beat.`, 260)
+    });
+  }
+  const antiSlopRaw = String(input.antiSlopLevel ?? "").trim().toLowerCase();
+  const checkStyle = antiSlopRaw !== "off";
+  const strictMode = antiSlopRaw === "" || antiSlopRaw === "strict";
+  if (checkStyle && prose) {
+    const hitLabels = [];
+    let firstExcerpt = null;
+    for (const pattern of SLOP_PATTERNS) {
+      if (pattern.strictOnly && !strictMode)
+        continue;
+      const match = pattern.regex.exec(prose);
+      if (match) {
+        hitLabels.push(pattern.label);
+        if (!firstExcerpt) {
+          firstExcerpt = captureExcerpt(prose, match.index, match[0].length);
+        }
+      }
+    }
+    if (hitLabels.length > 0) {
+      const labelList = hitLabels.slice(0, 3).join(", ");
+      const hasContrastive = hitLabels.includes("contrastive-negation");
+      findings.push({
+        code: "cliche",
+        kind: "slop",
+        message: `Style clich\xE9 hit (${labelList}).`,
+        excerpt: firstExcerpt,
+        suggestedFix: clipText(hasContrastive ? `Style guardrail: Avoid contrastive negation ('not X, just/but Y') and stock clich\xE9s (${labelList}). Use concrete sensory verbs and plain phrasing.` : `Style guardrail: Avoid stock AI clich\xE9s (${labelList}). Replace them with specific, grounded sensory detail.`, 260)
+      });
+    }
+    const sentences = splitSentences(prose);
+    const openerCounts = new Map;
+    let runOpener = null;
+    let runCount = 0;
+    let worstRepeated = null;
+    for (const sentence of sentences) {
+      const key = openingKey(sentence);
+      if (!key) {
+        runOpener = null;
+        runCount = 0;
+        continue;
+      }
+      const prev = openerCounts.get(key);
+      const nextCount = (prev?.count ?? 0) + 1;
+      openerCounts.set(key, { count: nextCount, sample: prev?.sample ?? sentence });
+      if (key === runOpener) {
+        runCount++;
+      } else {
+        runOpener = key;
+        runCount = 1;
+      }
+      if (runCount >= 3 || nextCount >= 4) {
+        if (!worstRepeated || nextCount > worstRepeated.count) {
+          worstRepeated = { key, count: Math.max(runCount, nextCount), sample: sentence };
+        }
+      }
+    }
+    if (worstRepeated) {
+      findings.push({
+        code: "opener",
+        kind: "slop",
+        message: `Repeated sentence opener "${worstRepeated.key}\u2026" (${worstRepeated.count}\xD7).`,
+        excerpt: clipText(worstRepeated.sample, 110),
+        suggestedFix: clipText(`Variety guardrail: Stop repeating the sentence opener "${worstRepeated.key}\u2026". Vary sentence rhythm and lead with concrete action or dialogue.`, 260)
+      });
+    }
+    if (input.previousProse && input.previousProse.trim()) {
+      const prevNormalized = new Set(splitSentences(input.previousProse).map(normalizeForEcho).filter((s) => s.length >= 32));
+      let echoed = null;
+      for (const sentence of sentences) {
+        const norm = normalizeForEcho(sentence);
+        if (norm.length >= 32 && prevNormalized.has(norm)) {
+          echoed = sentence;
+          break;
+        }
+      }
+      if (echoed) {
+        findings.push({
+          code: "echo",
+          kind: "slop",
+          message: "Repeated a sentence verbatim from the previous turn.",
+          excerpt: clipText(echoed, 110),
+          suggestedFix: "Anti-repetition guardrail: Do NOT recycle phrasing, opening beats, or closing lines from the previous reply. Advance the scene with fresh wording."
+        });
+      }
+    }
+  }
+  return { prose, wordCount, findings };
+}
+function buildAuditFixNote(flag, opts) {
+  const stored = flag.suggestedFix?.trim();
+  if (stored)
+    return clipText(stored, 280);
+  switch (flag.kind) {
+    case "godmode":
+      return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
+    case "omniscience":
+      return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
+    case "address_slip":
+      return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
+    case "backbone_fold":
+      return "Temperament guardrail: Hold guarded or stubborn NPCs to their actual wants and boundaries. Do not let them yield quickly just to appease the player.";
+    case "clock": {
+      const anchor = opts?.expectedClock?.trim();
+      return anchor ? clipText(`Timeline guardrail: Keep the scene clock anchored at or forward from ${anchor}. Do not move time backward.`, 280) : "Timeline guardrail: Keep the scene clock strictly moving forward from the previous turn. Do not jump backward in time.";
+    }
+    case "dice_arithmetic":
+      return "Roll guardrail: Recheck dice arithmetic strictly (raw d20 + modifier = total) and report exact numbers in <dice>.";
+    case "formula":
+      return clipText(`Stats guardrail: Align <Status> resource maximums with the expected RPG formula (${flag.message}).`, 280);
+    case "slop":
+    default:
+      return "Style guardrail: Write tight, grounded prose without stock clich\xE9s, contrastive negation ('not X, just Y'), or recycled phrasing from the previous turn.";
+  }
+}
+// src/v4/director/recall.ts
+var STOPWORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "that",
+  "this",
+  "from",
+  "into",
+  "your",
+  "have",
+  "has",
+  "had",
+  "was",
+  "were",
+  "are",
+  "but",
+  "not",
+  "you",
+  "she",
+  "her",
+  "his",
+  "him",
+  "they",
+  "them",
+  "their",
+  "what",
+  "when",
+  "where",
+  "which",
+  "who",
+  "how",
+  "why",
+  "will",
+  "would",
+  "could",
+  "should",
+  "can",
+  "about",
+  "over",
+  "just",
+  "then",
+  "than",
+  "out",
+  "back",
+  "down",
+  "here",
+  "there",
+  "now",
+  "one",
+  "two",
+  "all",
+  "any",
+  "some",
+  "more",
+  "very",
+  "look",
+  "looks",
+  "ask",
+  "asks",
+  "tell",
+  "tells",
+  "say",
+  "says",
+  "said",
+  "walk",
+  "walks",
+  "check",
+  "checks",
+  "take",
+  "takes",
+  "give",
+  "gives",
+  "make",
+  "makes",
+  "know",
+  "think",
+  "feel",
+  "want",
+  "still",
+  "like",
+  "dont",
+  "cant",
+  "wont",
+  "didnt",
+  "does",
+  "did",
+  "going",
+  "around",
+  "before",
+  "after",
+  "near",
+  "keep",
+  "again",
+  "been"
+]);
+function normalizeText(value) {
+  return value.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+function stripMarkup(value) {
+  return value.replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+}
+function truncate(value, maxLen) {
+  const clean = value.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen)
+    return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
+}
+function extractKeywords(text) {
+  const normalized = normalizeText(text);
+  const out = new Set;
+  if (!normalized)
+    return out;
+  for (const token of normalized.split(" ")) {
+    if (token.length < 3 || STOPWORDS.has(token))
+      continue;
+    out.add(token);
+  }
+  return out;
+}
+function keywordHits(haystack, keywords) {
+  if (!haystack || keywords.size === 0)
+    return 0;
+  const hayTokens = extractKeywords(haystack);
+  let hits = 0;
+  for (const kw of keywords) {
+    if (hayTokens.has(kw))
+      hits++;
+  }
+  return hits;
+}
+function phraseInText(phrase, normalizedHaystack) {
+  const clean = normalizeText(phrase);
+  if (clean.length < 6 || !normalizedHaystack)
+    return false;
+  return normalizedHaystack.includes(clean);
+}
+function extractWorldInfoText(messages, activatedWorldInfo) {
+  const parts = [];
+  for (const msg of messages) {
+    if (msg.__isWorldInfoEntry === true) {
+      const txt = extractMessageText(msg.content);
+      if (txt.trim())
+        parts.push(txt);
+    }
+  }
+  if (Array.isArray(activatedWorldInfo)) {
+    for (const entry of activatedWorldInfo) {
+      if (typeof entry === "string" && entry.trim()) {
+        parts.push(entry);
+      } else if (isRecord(entry)) {
+        for (const key of ["content", "text", "value", "entry"]) {
+          if (typeof entry[key] === "string" && entry[key].trim()) {
+            parts.push(entry[key]);
+          }
+        }
+      }
+    }
+  }
+  return parts.join(`
+`);
+}
+function isAlreadyPresent(candidate, normRecent, normWorldInfo) {
+  if (candidate.id.startsWith("timer:")) {
+    return candidate.dedupKeys.some((k) => phraseInText(k, normRecent));
+  }
+  for (const key of candidate.dedupKeys) {
+    if (key.trim().length < 6)
+      continue;
+    if (phraseInText(key, normWorldInfo))
+      return true;
+    if (phraseInText(key, normRecent))
+      return true;
+  }
+  return false;
+}
+function buildRecallCandidates(story, options) {
+  const mode = options.mode ?? "full";
+  const includeSecrets = options.includeSecrets !== false;
+  const maxCandidates = Math.max(1, options.maxCandidates ?? 8);
+  const currentTurn = story.turn;
+  const userNorm = normalizeText(options.userText);
+  const userKeywords = extractKeywords(options.userText);
+  const placeText = story.world.place?.raw ?? "";
+  const placeKeywords = extractKeywords(placeText);
+  const sceneKeywords = new Set([...userKeywords, ...placeKeywords]);
+  const normRecent = normalizeText(options.recentHistoryText ?? "");
+  const normWorldInfo = normalizeText(options.worldInfoText ?? "");
+  const raw = [];
+  let dedupSkipped = 0;
+  const pushCandidate = (candidate) => {
+    if (candidate.score <= 0)
+      return;
+    if (isAlreadyPresent(candidate, normRecent, normWorldInfo)) {
+      dedupSkipped++;
+      return;
+    }
+    raw.push(candidate);
+  };
+  for (const char of story.cast.characters) {
+    const nameNorm = normalizeText(char.name);
+    const aliasHit = char.aliases.some((a) => {
+      const an = normalizeText(a);
+      return an.length >= 2 && userNorm.includes(an);
+    });
+    const nameHit = nameNorm.length >= 2 && userNorm.includes(nameNorm);
+    const isPresent = char.presence === "present";
+    const roleHits = keywordHits(char.roles.join(" "), userKeywords);
+    if (!nameHit && !aliasHit && !isPresent && roleHits === 0)
+      continue;
+    let score = 0;
+    if (nameHit || aliasHit)
+      score += 6;
+    if (isPresent)
+      score += 3;
+    if (char.pinned)
+      score += 2;
+    score += Math.min(2, roleHits);
+    if (currentTurn - char.lastUpdatedTurn >= 3)
+      score += 1.5;
+    const bits = [];
+    const meterParts = [];
+    if (char.meters.bond) {
+      meterParts.push(`Bond ${char.meters.bond.value}${char.meters.bond.stage ? ` (${char.meters.bond.stage})` : ""}${char.locks.bond ? " [locked]" : ""}`);
+    }
+    if (char.meters.spark) {
+      meterParts.push(`Spark ${char.meters.spark.value}${char.meters.spark.stage ? ` (${char.meters.spark.stage})` : ""}${char.locks.spark ? " [locked]" : ""}`);
+    }
+    if (char.meters.heat) {
+      meterParts.push(`Heat ${char.meters.heat.value}${char.meters.heat.stage ? ` (${char.meters.heat.stage})` : ""}${char.locks.heat ? " [locked]" : ""}`);
+    }
+    if (meterParts.length)
+      bits.push(meterParts.join(", "));
+    if (char.addresses.length > 0) {
+      const addr = char.addresses.slice(0, 2).map((a) => `${a.speaker}\u2192"${a.term}"`).join(", ");
+      bits.push(`Address: ${addr}`);
+    } else if (char.rawAddresses.length > 0) {
+      bits.push(`Address: ${char.rawAddresses.slice(0, 2).join(", ")}`);
+    }
+    if (char.presence === "offscreen" && char.activity) {
+      bits.push(`Last offscreen: ${truncate(char.activity, 70)}`);
+    }
+    let hasSpoiler = false;
+    if (mode === "full") {
+      if (char.want)
+        bits.push(`Want: ${truncate(char.want, 64)}`);
+      if (includeSecrets && char.secret) {
+        bits.push(`Secret (unrevealed to player): ${truncate(char.secret, 72)}`);
+        hasSpoiler = true;
+      }
+    }
+    if (bits.length === 0)
+      continue;
+    const dedupKeys = [];
+    if (char.secret && mode === "full")
+      dedupKeys.push(truncate(char.secret, 36));
+    if (char.want && mode === "full")
+      dedupKeys.push(truncate(char.want, 36));
+    if (char.activity)
+      dedupKeys.push(truncate(char.activity, 36));
+    pushCandidate({
+      id: `cast:${char.id}`,
+      kind: "cast",
+      label: char.name,
+      text: `Cast \xB7 ${char.name} (T${char.firstSeenTurn}\u2192T${char.lastUpdatedTurn}): ${bits.join(". ")}`,
+      score,
+      spoiler: hasSpoiler,
+      turn: char.lastUpdatedTurn,
+      dedupKeys
+    });
+  }
+  for (const timer of story.world.timers) {
+    if (timer.status !== "active")
+      continue;
+    const hits = keywordHits(`${timer.label} ${timer.detail ?? ""}`, sceneKeywords);
+    let score = 3.5 + hits * 2;
+    if (timer.remainingTurns !== null && timer.remainingTurns <= 3)
+      score += 2.5;
+    if (currentTurn - timer.firstSeenTurn >= 4)
+      score += 1;
+    const meta = [
+      timer.remainingTurns !== null ? `${timer.remainingTurns}t left` : "unresolved",
+      `since T${timer.firstSeenTurn}`
+    ].join(", ");
+    pushCandidate({
+      id: `timer:${timer.id}`,
+      kind: "world",
+      label: timer.label,
+      text: `Timer \xB7 ${truncate(timer.label, 60)} (${meta})${timer.detail ? `: ${truncate(timer.detail, 70)}` : ""}`,
+      score,
+      spoiler: false,
+      turn: timer.lastSeenTurn,
+      dedupKeys: [timer.label]
+    });
+  }
+  for (const seed of story.world.seeds) {
+    if (seed.status !== "active")
+      continue;
+    const age = seed.ageTurns ?? 0;
+    const hits = keywordHits(`${seed.label} ${seed.detail ?? ""}`, sceneKeywords);
+    if (hits === 0 && age < 4)
+      continue;
+    pushCandidate({
+      id: `seed:${seed.id}`,
+      kind: "world",
+      label: seed.label,
+      text: `Seed \xB7 ${truncate(seed.label, 60)}${seed.ageTurns !== null ? ` (age ${seed.ageTurns}t)` : ""}${seed.detail ? `: ${truncate(seed.detail, 70)}` : ""}`,
+      score: 2 + hits * 2.2 + (age >= 6 ? 1 : 0),
+      spoiler: false,
+      turn: seed.lastSeenTurn,
+      dedupKeys: [seed.label]
+    });
+  }
+  for (const thread of story.world.threads) {
+    if (thread.status !== "active")
+      continue;
+    const hits = keywordHits(thread.text, sceneKeywords);
+    if (hits === 0)
+      continue;
+    pushCandidate({
+      id: `thread:${thread.id}`,
+      kind: "world",
+      label: truncate(thread.text, 40),
+      text: `Thread (T${thread.firstSeenTurn}): ${truncate(thread.text, 100)}`,
+      score: 1.5 + hits * 2.2,
+      spoiler: false,
+      turn: thread.lastSeenTurn,
+      dedupKeys: [truncate(thread.text, 36)]
+    });
+  }
+  if (mode === "full" && placeKeywords.size > 0) {
+    const pastVisit = [...story.world.timeline].reverse().find((entry) => currentTurn - entry.turn >= 4 && entry.place && keywordHits(entry.place, placeKeywords) > 0 && entry.summary);
+    if (pastVisit && pastVisit.summary) {
+      pushCandidate({
+        id: `timeline:${pastVisit.turn}`,
+        kind: "world",
+        label: `Past visit T${pastVisit.turn}`,
+        text: `Past beat at ${truncate(pastVisit.place ?? "here", 36)} (T${pastVisit.turn}): ${truncate(pastVisit.summary, 80)}`,
+        score: 2.4,
+        spoiler: false,
+        turn: pastVisit.turn,
+        dedupKeys: [truncate(pastVisit.summary, 36)]
+      });
+    }
+  }
+  if (mode === "full") {
+    for (const lore of story.codex.lore) {
+      const defText = lore.definition ?? "";
+      const termNorm = normalizeText(lore.term);
+      const exactTerm = termNorm.length >= 3 && userNorm.includes(termNorm);
+      const hits = keywordHits(`${lore.term} ${defText}`, userKeywords);
+      if (!exactTerm && hits === 0)
+        continue;
+      pushCandidate({
+        id: `lore:${lore.key}`,
+        kind: "codex",
+        label: lore.term,
+        text: `Lore \xB7 ${truncate(lore.term, 40)} (T${lore.firstSeenTurn}): ${truncate(defText, 95)}`,
+        score: (exactTerm ? 6 : 0) + hits * 1.8,
+        spoiler: false,
+        turn: lore.lastSeenTurn,
+        dedupKeys: [lore.term, ...defText ? [truncate(defText, 36)] : []]
+      });
+    }
+    for (const doc of story.codex.documents) {
+      const cleanBody = stripMarkup(doc.content);
+      const hits = keywordHits(`${doc.title ?? ""} ${cleanBody}`, userKeywords);
+      if (hits === 0)
+        continue;
+      pushCandidate({
+        id: `doc:${doc.id}`,
+        kind: "codex",
+        label: doc.title ?? doc.kind,
+        text: `Doc \xB7 ${truncate(doc.title ?? doc.kind, 40)} (T${doc.firstSeenTurn}): ${truncate(cleanBody, 95)}`,
+        score: 1.5 + hits * 2.1,
+        spoiler: false,
+        turn: doc.lastSeenTurn,
+        dedupKeys: [doc.title ?? "", truncate(cleanBody, 36)].filter(Boolean)
+      });
+    }
+    for (const art of story.codex.artifacts) {
+      const cleanBody = stripMarkup(art.content);
+      const hits = keywordHits(`${art.title ?? ""} ${art.sender ?? ""} ${cleanBody}`, userKeywords);
+      if (hits === 0)
+        continue;
+      pushCandidate({
+        id: `art:${art.id}`,
+        kind: "codex",
+        label: art.title ?? art.kind,
+        text: `Artifact \xB7 ${truncate(art.title ?? art.kind, 40)} (T${art.firstSeenTurn}): ${truncate(cleanBody, 85)}`,
+        score: 1.5 + hits * 2,
+        spoiler: false,
+        turn: art.lastSeenTurn,
+        dedupKeys: [art.title ?? "", truncate(cleanBody, 36)].filter(Boolean)
+      });
+    }
+  }
+  for (const eff of story.rpg.effects) {
+    if (currentTurn - eff.firstSeenTurn < 1 && eff.durationMinutes === null)
+      continue;
+    const hits = keywordHits(`${eff.name} ${eff.raw}`, userKeywords);
+    pushCandidate({
+      id: `effect:${eff.name.toLowerCase()}`,
+      kind: "rpg",
+      label: eff.name,
+      text: `Effect \xB7 ${truncate(eff.name, 40)}${eff.durationMinutes !== null ? ` (${eff.durationMinutes} min)` : ""}`,
+      score: 2.2 + hits * 2,
+      spoiler: false,
+      turn: eff.lastSeenTurn,
+      dedupKeys: [eff.name]
+    });
+  }
+  for (const quest of story.rpg.quests) {
+    const qText = `${quest.title} ${quest.kind ?? ""} ${quest.objectives.map((o) => o.text).join(" ")}`;
+    const hits = keywordHits(qText, sceneKeywords);
+    if (hits === 0 && !quest.objectives.some((o) => o.deadline))
+      continue;
+    const openObj = quest.objectives.find((o) => o.completed !== true)?.text ?? "";
+    pushCandidate({
+      id: `quest:${quest.title.toLowerCase()}`,
+      kind: "rpg",
+      label: quest.title,
+      text: `Quest \xB7 ${truncate(quest.title, 44)}${openObj ? `: ${truncate(openObj, 70)}` : ""}`,
+      score: 1.8 + hits * 2.1,
+      spoiler: false,
+      turn: story.rpg.turn,
+      dedupKeys: [quest.title]
+    });
+  }
+  const gearAndBag = [
+    ...story.rpg.inventory,
+    ...story.rpg.weapons,
+    ...story.rpg.armor,
+    ...story.rpg.accessories
+  ];
+  for (const item of gearAndBag) {
+    const itemName = item.name;
+    const itemNote = "type" in item ? item.type ?? "" : "";
+    const hits = keywordHits(`${itemName} ${itemNote}`, userKeywords);
+    const exactName = normalizeText(itemName).length >= 3 && userNorm.includes(normalizeText(itemName));
+    if (!exactName && hits === 0)
+      continue;
+    const qty = "quantity" in item && item.quantity && item.quantity > 1 ? ` x${item.quantity}` : "";
+    pushCandidate({
+      id: `item:${itemName.toLowerCase()}`,
+      kind: "rpg",
+      label: itemName,
+      text: `Item \xB7 ${truncate(itemName, 44)}${qty}${itemNote ? ` (${truncate(itemNote, 24)})` : ""}`,
+      score: (exactName ? 5.5 : 0) + hits * 1.9,
+      spoiler: false,
+      turn: story.rpg.turn,
+      dedupKeys: [itemName]
+    });
+  }
+  for (const thread of story.communications.phoneThreads) {
+    const olderMsgs = thread.messages.filter((m) => m.turn < currentTurn);
+    if (olderMsgs.length === 0)
+      continue;
+    const contactNorm = normalizeText(thread.contact);
+    const contactHit = contactNorm.length >= 2 && userNorm.includes(contactNorm);
+    const presentHit = story.cast.characters.some((c) => c.presence === "present" && normalizeText(c.name) === contactNorm);
+    const msgHits = keywordHits(olderMsgs.slice(-3).map((m) => m.text).join(" "), userKeywords);
+    if (!contactHit && !presentHit && msgHits === 0)
+      continue;
+    const lastMsg = olderMsgs[olderMsgs.length - 1];
+    pushCandidate({
+      id: `phone:${thread.key}`,
+      kind: "comms",
+      label: `Phone \xB7 ${thread.contact}`,
+      text: `Phone \xB7 ${truncate(thread.contact, 30)} (T${lastMsg.turn}): Last text \u2014 "${truncate(lastMsg.text, 85)}"`,
+      score: (contactHit ? 5 : 0) + (presentHit ? 2 : 0) + msgHits * 1.6,
+      spoiler: false,
+      turn: lastMsg.turn,
+      dedupKeys: [truncate(lastMsg.text, 34)]
+    });
+  }
+  for (const channel of story.communications.discordChannels) {
+    const olderMsgs = channel.messages.filter((m) => m.turn < currentTurn);
+    if (olderMsgs.length === 0)
+      continue;
+    const hits = keywordHits(`${channel.name} ${channel.server ?? ""} ${olderMsgs.slice(-3).map((m) => m.text).join(" ")}`, userKeywords);
+    if (hits === 0)
+      continue;
+    const lastMsg = olderMsgs[olderMsgs.length - 1];
+    pushCandidate({
+      id: `discord:${channel.key}`,
+      kind: "comms",
+      label: `#${channel.name}`,
+      text: `Discord \xB7 #${truncate(channel.name, 26)} (T${lastMsg.turn}): ${truncate(lastMsg.author ?? "?", 18)}: "${truncate(lastMsg.text, 75)}"`,
+      score: 1.5 + hits * 1.8,
+      spoiler: false,
+      turn: lastMsg.turn,
+      dedupKeys: [truncate(lastMsg.text, 34)]
+    });
+  }
+  if (mode === "full") {
+    for (const post of story.communications.twitterPosts) {
+      if (post.lastTurn >= currentTurn)
+        continue;
+      const hits = keywordHits(`${post.author ?? ""} ${post.handle ?? ""} ${post.text}`, userKeywords);
+      if (hits === 0)
+        continue;
+      pushCandidate({
+        id: `twitter:${post.key}`,
+        kind: "comms",
+        label: post.handle ?? post.author ?? "Post",
+        text: `Social \xB7 ${truncate(post.handle ?? post.author ?? "post", 24)} (T${post.firstSeenTurn}): "${truncate(post.text, 80)}"`,
+        score: 1.2 + hits * 1.8,
+        spoiler: false,
+        turn: post.lastTurn,
+        dedupKeys: [truncate(post.text, 34)]
+      });
+    }
+  }
+  raw.sort((a, b) => b.score - a.score || a.turn - b.turn || a.id.localeCompare(b.id));
+  const unique = [];
+  const seen = new Set;
+  for (const item of raw) {
+    if (seen.has(item.id))
+      continue;
+    seen.add(item.id);
+    unique.push(item);
+    if (unique.length >= maxCandidates)
+      break;
+  }
+  return {
+    items: unique,
+    dedupSkipped,
+    totalCandidates: raw.length
+  };
+}
+function selectRecallItems(candidates, opts) {
+  const maxItems = Math.max(1, opts?.maxItems ?? 5);
+  const maxChars = Math.max(120, opts?.maxChars ?? 620);
+  const promotedId = opts?.promotedId ?? null;
+  const ordered = promotedId ? [
+    ...candidates.filter((c) => c.id === promotedId),
+    ...candidates.filter((c) => c.id !== promotedId)
+  ] : [...candidates];
+  const picked = [];
+  let used = 0;
+  for (const item of ordered) {
+    if (picked.length >= maxItems)
+      break;
+    const line = `- ${item.text}`;
+    if (picked.length > 0 && used + line.length + 1 > maxChars)
+      continue;
+    picked.push(item);
+    used += line.length + 1;
+  }
+  return picked;
+}
+function formatRecallBlock(items) {
+  if (items.length === 0)
+    return "";
+  return [
+    "[Relevant Memory]",
+    ...items.map((item) => `- ${item.text}`)
+  ].join(`
+`);
+}
+
+// src/v4/director/worldTick.ts
+var DEFAULT_MAX_ITEMS = 2;
+var DEFAULT_MAX_CHARS = 280;
+var NPC_COOLDOWN_TURNS = 3;
+var TIMER_COOLDOWN_TURNS = 2;
+var SEED_COOLDOWN_TURNS = 4;
+function clip(value, maxLen) {
+  const clean = value.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen)
+    return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
+}
+function hasRecentTimeskip(story) {
+  return story.world.timeskips.some((ts) => ts.turn === story.turn);
+}
+function collectWorldPulse(story, opts) {
+  const currentTurn = story.turn;
+  const nextTurn = opts?.nextTurn ?? currentTurn + 1;
+  const cooldowns = opts?.cooldowns ?? {};
+  const includeOnCooldown = opts?.includeOnCooldown ?? true;
+  const timeskipBoost = hasRecentTimeskip(story) ? 18 : 0;
+  const isCoolingDown = (key, minGap) => {
+    if (includeOnCooldown)
+      return false;
+    const last = cooldowns[key];
+    if (typeof last !== "number")
+      return false;
+    return nextTurn - last < minGap;
+  };
+  const candidates = [];
+  for (const timer of story.world.timers) {
+    if (timer.status !== "active")
+      continue;
+    if (timer.remainingTurns === null || timer.remainingTurns > 2)
+      continue;
+    const cooldownKey = `timer:${timer.id}`;
+    if (isCoolingDown(cooldownKey, TIMER_COOLDOWN_TURNS))
+      continue;
+    const overdue = timer.remainingTurns <= 0;
+    const dueNext = timer.remainingTurns === 1;
+    const statusText = overdue ? "due now" : dueNext ? "due next turn" : "2 turns left";
+    const summary = clip(timer.detail ? `${timer.label} (${statusText}) \u2014 ${timer.detail}` : `${timer.label} (${statusText})`, 120);
+    candidates.push({
+      id: `pulse_timer_${timer.id}`,
+      cooldownKey,
+      kind: "timer_due",
+      label: timer.label,
+      summary,
+      urgent: overdue || dueNext,
+      staleTurns: Math.max(0, currentTurn - timer.lastSeenTurn),
+      score: (overdue ? 100 : dueNext ? 88 : 66) + timeskipBoost * 0.5,
+      actionLabel: overdue ? "Resolve now" : "Escalate",
+      actionKind: "timer",
+      actionNote: clip(overdue ? `Trigger or resolve the overdue timer now: "${timer.label}".` : `Naturally escalate or foreshadow the approaching timer: "${timer.label}" (${statusText}).`, 260)
+    });
+  }
+  for (const seed of story.world.seeds) {
+    if (seed.status !== "active")
+      continue;
+    const effectiveAge = seed.ageTurns !== null ? seed.ageTurns : Math.max(0, currentTurn - seed.firstSeenTurn);
+    const threshold = timeskipBoost > 0 ? 3 : 5;
+    if (effectiveAge < threshold)
+      continue;
+    const cooldownKey = `seed:${seed.id}`;
+    if (isCoolingDown(cooldownKey, SEED_COOLDOWN_TURNS))
+      continue;
+    const summary = clip(seed.detail ? `${seed.label} (planted ${effectiveAge}t ago) \u2014 ${seed.detail}` : `${seed.label} (planted ${effectiveAge}t ago)`, 120);
+    candidates.push({
+      id: `pulse_seed_${seed.id}`,
+      cooldownKey,
+      kind: "seed_ripe",
+      label: seed.label,
+      summary,
+      urgent: effectiveAge >= 9,
+      staleTurns: effectiveAge,
+      score: Math.min(78, 42 + effectiveAge * 3) + timeskipBoost * 0.7,
+      actionLabel: "Foreshadow",
+      actionKind: "complication",
+      actionNote: clip(`Weave a subtle callback or payoff for the ripening plot seed: "${seed.label}".`, 260)
+    });
+  }
+  for (const npc of story.cast.characters) {
+    if (npc.presence !== "offscreen")
+      continue;
+    const lastActive = npc.lastPresentTurn ?? npc.lastUpdatedTurn ?? npc.firstSeenTurn;
+    const awayTurns = Math.max(0, currentTurn - lastActive);
+    const hasIntent = Boolean(npc.activity || npc.want);
+    const minAway = timeskipBoost > 0 ? 1 : npc.pinned ? 2 : 3;
+    if (awayTurns < minAway && !npc.pinned)
+      continue;
+    if (!hasIntent && !npc.pinned && awayTurns < 5)
+      continue;
+    const cooldownKey = `npc:${npc.id}`;
+    if (isCoolingDown(cooldownKey, NPC_COOLDOWN_TURNS))
+      continue;
+    const bits = [`offscreen ${awayTurns}t`];
+    if (npc.activity)
+      bits.push(`last: ${npc.activity}`);
+    if (npc.want)
+      bits.push(`wants: ${npc.want}`);
+    const summary = clip(`${npc.name} (${bits.join(" \xB7 ")})`, 130);
+    candidates.push({
+      id: `pulse_npc_${npc.id}`,
+      cooldownKey,
+      kind: "offscreen_npc",
+      label: npc.name,
+      summary,
+      urgent: Boolean(npc.pinned && awayTurns >= 6),
+      staleTurns: awayTurns,
+      score: (npc.pinned ? 26 : 0) + (npc.activity ? 16 : 0) + (npc.want ? 12 : 0) + Math.min(30, awayTurns * 4) + timeskipBoost,
+      actionLabel: "Ping / Text",
+      actionKind: "comms",
+      actionNote: clip(npc.activity ? `Give ${npc.name} an offscreen ripple (a quick text, call, or brief mention) reflecting their last activity: ${npc.activity}.` : `Give ${npc.name} a natural offscreen ripple (a brief text, sighting, or update) staying true to their motives.`, 260)
+    });
+  }
+  candidates.sort((a, b) => b.score - a.score || b.staleTurns - a.staleTurns || a.label.localeCompare(b.label));
+  const limit = opts?.maxItems ?? 8;
+  return candidates.slice(0, limit);
+}
+function planWorldTick(input) {
+  const npcLivesActive = Boolean(input.npcLivesActive);
+  const timeskipTriggered = hasRecentTimeskip(input.story);
+  const maxItems = input.maxItems ?? DEFAULT_MAX_ITEMS;
+  const maxChars = input.maxChars ?? DEFAULT_MAX_CHARS;
+  const pool = collectWorldPulse(input.story, {
+    maxItems: 6,
+    includeOnCooldown: false,
+    cooldowns: input.cooldowns,
+    nextTurn: input.nextTurn
+  });
+  if (pool.length === 0) {
+    return {
+      items: [],
+      proposedCooldowns: {},
+      npcLivesActive,
+      timeskipTriggered,
+      directive: null
+    };
+  }
+  const chosen = [];
+  const proposedCooldowns = {};
+  let usedChars = 0;
+  const pickedKinds = new Set;
+  for (const item of pool) {
+    if (chosen.length >= maxItems)
+      break;
+    if (chosen.length > 0 && pickedKinds.has(item.kind) && pool.some((p) => !pickedKinds.has(p.kind))) {
+      continue;
+    }
+    const lineLen = item.summary.length + 3;
+    if (chosen.length > 0 && usedChars + lineLen > maxChars)
+      continue;
+    chosen.push(item);
+    pickedKinds.add(item.kind);
+    proposedCooldowns[item.cooldownKey] = input.nextTurn;
+    usedChars += lineLen;
+  }
+  if (chosen.length === 0) {
+    const first = pool[0];
+    chosen.push(first);
+    proposedCooldowns[first.cooldownKey] = input.nextTurn;
+  }
+  const header = npcLivesActive ? "[World Tick \xB7 Continuity Anchor (npc_lives active)]" : timeskipTriggered ? "[World Tick \xB7 Time Passed]" : "[World Tick \xB7 Offscreen Motion]";
+  const guidance = npcLivesActive ? "Keep offscreen lives and due timers coherent if naturally relevant (optional background ripple):" : "Consider weaving at most one subtle background ripple from below if it fits naturally:";
+  const directive = [
+    header,
+    guidance,
+    ...chosen.map((item) => `- ${item.summary}`)
+  ].join(`
+`);
+  return {
+    items: chosen,
+    proposedCooldowns,
+    npcLivesActive,
+    timeskipTriggered,
+    directive
+  };
+}
+
 // src/v4/director/interceptor.ts
 var SEX_PACE_MIN_TURNS = {
   quick: 1,
@@ -5973,6 +7111,10 @@ async function runPreTurnDirector(input) {
       sceneMode: null,
       injectedModules: [],
       proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
       diceRoll: null,
       surpriseSource: null
     };
@@ -5986,6 +7128,10 @@ async function runPreTurnDirector(input) {
       sceneMode: null,
       injectedModules: [],
       proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
       diceRoll: null,
       surpriseSource: null
     };
@@ -6000,6 +7146,10 @@ async function runPreTurnDirector(input) {
       sceneMode: null,
       injectedModules: [],
       proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
       diceRoll: null,
       surpriseSource: null
     };
@@ -6007,6 +7157,9 @@ async function runPreTurnDirector(input) {
   const directiveLines = [];
   const injectedModules = [];
   const proposedCooldowns = {};
+  let proposedWorldTickCooldowns = {};
+  const consumedDirectorNoteIds = [];
+  let worldTickCount = 0;
   let isOoc = false;
   let sceneMode = null;
   let diceRoll = null;
@@ -6027,6 +7180,34 @@ async function runPreTurnDirector(input) {
       session.meta.verifiedChoiceTap = null;
     } else if (!isFresh || genType === "normal") {
       session.meta.verifiedChoiceTap = null;
+    }
+  }
+  const historyForRecall = collectStoryHistory(messages, 2, 3200);
+  const worldInfoText = extractWorldInfoText(messages, context.activatedWorldInfo);
+  const recallPool = config.features.memoryRecall && session.story.turn > 0 ? buildRecallCandidates(session.story, {
+    userText,
+    recentHistoryText: historyForRecall.map((h) => h.text).join(`
+`),
+    worldInfoText,
+    mode: config.memoryRecallMode,
+    includeSecrets: config.memoryRecallIncludeSecrets,
+    maxCandidates: 8
+  }) : { items: [], dedupSkipped: 0, totalCandidates: 0 };
+  let promotedRecallId = null;
+  let recallSource = "deterministic";
+  if ((genType === "normal" || genType === "regenerate") && Array.isArray(session.meta.directorQueue) && session.meta.directorQueue.length > 0) {
+    const queueLines = [];
+    for (const note of session.meta.directorQueue.slice(0, 5)) {
+      const clean = note.text.trim();
+      if (!clean)
+        continue;
+      queueLines.push(`- ${clean}`);
+      consumedDirectorNoteIds.push(note.id);
+    }
+    if (queueLines.length > 0) {
+      directiveLines.push(`[Director Queue \xB7 This Turn Only]
+${queueLines.join(`
+`)}`);
     }
   }
   const budgets = effectiveDecisionBudgets(config);
@@ -6086,6 +7267,23 @@ async function runPreTurnDirector(input) {
         }
       };
     }
+    const recallChoiceIds = recallPool.items.slice(0, 5);
+    const recallKeyMap = new Map;
+    if (config.features.memoryRecall && recallChoiceIds.length >= 2) {
+      const criteria = {
+        none: "No extra past memory is especially crucial right now."
+      };
+      recallChoiceIds.forEach((item, idx) => {
+        const key = `m${idx + 1}`;
+        recallKeyMap.set(key, item.id);
+        criteria[key] = `${item.kind}: ${item.label}`.slice(0, 80);
+      });
+      questions.recall_focus = {
+        type: "choice",
+        instructions: "Which single past memory card is most important to keep consistent for this beat?",
+        criteria
+      };
+    }
     const started = Date.now();
     try {
       const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
@@ -6124,6 +7322,10 @@ async function runPreTurnDirector(input) {
           sceneMode: null,
           injectedModules: [],
           proposedCooldowns: {},
+          proposedWorldTickCooldowns: {},
+          consumedDirectorNoteIds: [],
+          recalledCount: 0,
+          worldTickCount: 0,
           diceRoll,
           surpriseSource: null
         };
@@ -6140,6 +7342,14 @@ async function runPreTurnDirector(input) {
       const propAns = readNoulAnswer(answers.needs_prop);
       const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
       const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
+      if (recallKeyMap.size > 0 && answers.recall_focus) {
+        const recallAns = readChoiceAnswer(answers.recall_focus, ["none", ...recallKeyMap.keys()]);
+        if (recallAns && recallAns.choice !== "none" && recallAns.confidence >= 0.45) {
+          promotedRecallId = recallKeyMap.get(recallAns.choice) ?? null;
+          if (promotedRecallId)
+            recallSource = "decision";
+        }
+      }
       if (config.features.dynamicModuleRouter) {
         const sorted = [...modules].filter((m) => m.enabled && m.mode === "dynamic" && m.content.trim()).sort((a, b) => b.priority - a.priority);
         for (const mod of sorted) {
@@ -6204,11 +7414,62 @@ async function runPreTurnDirector(input) {
       });
     }
   }
+  const recalledItems = config.features.memoryRecall ? selectRecallItems(recallPool.items, {
+    maxItems: 5,
+    maxChars: 620,
+    promotedId: promotedRecallId
+  }) : [];
+  if (recalledItems.length > 0) {
+    directiveLines.push(formatRecallBlock(recalledItems));
+  }
+  if (config.features.memoryRecall && session.story.turn > 0) {
+    session.meta.lastRecall = {
+      turn,
+      mode: config.memoryRecallMode,
+      items: recalledItems.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        label: item.label,
+        text: item.text,
+        turn: item.turn,
+        score: Number(item.score.toFixed(1)),
+        source: recallSource
+      })),
+      dedupSkipped: recallPool.dedupSkipped,
+      totalCandidates: recallPool.totalCandidates,
+      source: recallSource
+    };
+  }
+  if (config.features.worldTick && (genType === "normal" || genType === "regenerate") && session.story.turn > 0) {
+    const npcLivesActive = Number(presetVars.npc_lives ?? 0) === 1;
+    const tickPlan = planWorldTick({
+      story: session.story,
+      cooldowns: session.meta.worldTickCooldowns ?? {},
+      nextTurn: turn,
+      npcLivesActive
+    });
+    if (tickPlan.directive && tickPlan.items.length > 0) {
+      directiveLines.push(tickPlan.directive);
+      proposedWorldTickCooldowns = tickPlan.proposedCooldowns;
+      worldTickCount = tickPlan.items.length;
+      session.meta.lastWorldTick = {
+        turn,
+        npcLivesActive: tickPlan.npcLivesActive,
+        timeskipTriggered: tickPlan.timeskipTriggered,
+        items: tickPlan.items.map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          label: item.label,
+          summary: item.summary
+        }))
+      };
+    }
+  }
   if (config.features.surpriseRoller && config.ownership.surprise === "managed") {
     const presetPct = typeof presetVars.surprise_chance === "number" && Number.isFinite(presetVars.surprise_chance) ? Math.max(0, Math.min(1, presetVars.surprise_chance / 100)) : config.surpriseChance;
     surpriseSource = pickSurpriseSource({ ...config, surpriseChance: presetPct }, input.random);
     if (surpriseSource) {
-      directiveLines.push(`[Surprise Beat] Weave one grounded, character-true surprise rooted in: ${surpriseSource}.`);
+      directiveLines.push(`[Surprise Beat \xB7 ${surpriseSource}] ${SURPRISE_PROMPTS[surpriseSource]}`);
     }
   }
   if (directiveLines.length === 0) {
@@ -6219,6 +7480,10 @@ async function runPreTurnDirector(input) {
       sceneMode,
       injectedModules,
       proposedCooldowns,
+      proposedWorldTickCooldowns,
+      consumedDirectorNoteIds,
+      recalledCount: recalledItems.length,
+      worldTickCount,
       diceRoll,
       surpriseSource
     };
@@ -6241,6 +7506,10 @@ async function runPreTurnDirector(input) {
     sceneMode,
     injectedModules,
     proposedCooldowns,
+    proposedWorldTickCooldowns,
+    consumedDirectorNoteIds,
+    recalledCount: recalledItems.length,
+    worldTickCount,
     diceRoll,
     surpriseSource
   };
@@ -6265,6 +7534,8 @@ async function runPostTurnPipeline(input) {
     };
   }
   session.meta.verifiedChoiceTap = null;
+  const previousClockRaw = session.story.world.clock?.raw ?? null;
+  const metersBeforeWeft = snapshotCharacterMeters(session.story);
   const parsed = parseWeftTurn(content);
   const nextTurn = session.story.turn + 1;
   const reconciled = reconcileStoryTurn(session.story, parsed, nextTurn, {
@@ -6280,10 +7551,26 @@ async function runPostTurnPipeline(input) {
     };
   }
   session.story = reconciled.state;
+  const weftDeltas = diffCharacterMeters(metersBeforeWeft, session.story, nextTurn, "weft");
+  if (weftDeltas.length > 0) {
+    session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, weftDeltas);
+  }
   if (input.proposedCooldowns) {
     for (const [modId, usedTurn] of Object.entries(input.proposedCooldowns)) {
       session.meta.moduleCooldowns[modId] = usedTurn;
     }
+  }
+  if (input.proposedWorldTickCooldowns) {
+    if (!session.meta.worldTickCooldowns || typeof session.meta.worldTickCooldowns !== "object") {
+      session.meta.worldTickCooldowns = {};
+    }
+    for (const [tickKey, usedTurn] of Object.entries(input.proposedWorldTickCooldowns)) {
+      session.meta.worldTickCooldowns[tickKey] = usedTurn;
+    }
+  }
+  if (input.consumedDirectorNoteIds && input.consumedDirectorNoteIds.length > 0 && Array.isArray(session.meta.directorQueue)) {
+    const consumedSet = new Set(input.consumedDirectorNoteIds);
+    session.meta.directorQueue = session.meta.directorQueue.filter((n) => !consumedSet.has(n.id));
   }
   if (input.sceneMode === "intimate") {
     session.meta.intimacyTurnCount = (session.meta.intimacyTurnCount ?? 0) + 1;
@@ -6293,65 +7580,68 @@ async function runPostTurnPipeline(input) {
   let auditsAdded = 0;
   for (const roll of parsed.rpg.dice) {
     if (roll.arithmeticValid === false) {
+      const msg = `${roll.who ?? "Roll"}: ${roll.roll ?? "?"} + ${roll.modifier ?? "?"} != ${roll.total ?? "?"}`;
       appendAuditFlag(session, {
         id: `aud_${nextTurn}_dice_${auditsAdded}`,
         turn: nextTurn,
         kind: "dice_arithmetic",
-        message: `${roll.who ?? "Roll"}: ${roll.roll ?? "?"} + ${roll.modifier ?? "?"} != ${roll.total ?? "?"}`,
+        message: msg,
         confidence: 1,
-        dismissed: false
+        dismissed: false,
+        suggestedFix: buildAuditFixNote({ kind: "dice_arithmetic", message: msg, suggestedFix: null })
       });
       auditsAdded++;
     }
   }
   for (const disc of session.story.rpg.formulaDiscrepancies) {
+    const msg = `${disc.resource.toUpperCase()} max reported ${disc.reported}, expected ${disc.expected}`;
     appendAuditFlag(session, {
       id: `aud_${nextTurn}_formula_${disc.resource}`,
       turn: nextTurn,
       kind: "formula",
-      message: `${disc.resource.toUpperCase()} max reported ${disc.reported}, expected ${disc.expected}`,
+      message: msg,
       confidence: 1,
-      dismissed: false
+      dismissed: false,
+      suggestedFix: buildAuditFixNote({ kind: "formula", message: msg, suggestedFix: null })
     });
     auditsAdded++;
   }
   if (config.features.clockValidator && reconciled.warnings.includes("CLOCK_MOVED_BACKWARD")) {
+    const clockMsg = previousClockRaw ? `Scene clock moved backward from ${previousClockRaw}.` : "Scene clock moved backward relative to the previous turn.";
     appendAuditFlag(session, {
       id: `aud_${nextTurn}_clock_back`,
       turn: nextTurn,
       kind: "clock",
-      message: "Scene clock moved backward relative to the previous turn.",
+      message: clockMsg,
       confidence: 1,
-      dismissed: false
+      dismissed: false,
+      suggestedFix: buildAuditFixNote({ kind: "clock", message: clockMsg, suggestedFix: null }, { expectedClock: previousClockRaw })
     });
     auditsAdded++;
   }
   if (config.features.slopTelemetry) {
-    const lengthCaps = {
-      tiny: 150,
-      brief: 150,
-      short: 250,
-      medium: 400,
-      long: 600,
-      xl: 900
-    };
-    const replyLenKey = String(presetVars.reply_length ?? "off").toLowerCase();
-    const wordCap = lengthCaps[replyLenKey];
-    if (wordCap) {
-      const proseOnly = content.replace(/<(scene|choices|prop|World_State|Relations|Timeskip|Status|NPC_Inner_Chatter|codex|lore|item|phone|discord|twitter|document|dice|quests?|inventory)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").trim();
-      const words = proseOnly ? proseOnly.split(/\s+/).filter(Boolean).length : 0;
-      if (words > Math.round(wordCap * 1.35)) {
-        appendAuditFlag(session, {
-          id: `aud_${nextTurn}_slop_len`,
-          turn: nextTurn,
-          kind: "slop",
-          message: `Reply ran ~${words} prose words (target \u2264${wordCap} for '${replyLenKey}').`,
-          confidence: null,
-          dismissed: false
-        });
-        auditsAdded++;
-      }
+    const analysis = analyzeProseGuardrails({
+      content,
+      previousProse: session.meta.lastAssistantProse ?? null,
+      replyLengthKey: String(presetVars.reply_length ?? "off"),
+      antiSlopLevel: String(presetVars.anti_slop ?? "")
+    });
+    for (const finding of analysis.findings) {
+      appendAuditFlag(session, {
+        id: `aud_${nextTurn}_slop_${finding.code}`,
+        turn: nextTurn,
+        kind: "slop",
+        message: finding.message,
+        confidence: null,
+        dismissed: false,
+        excerpt: finding.excerpt,
+        suggestedFix: finding.suggestedFix
+      });
+      auditsAdded++;
     }
+    session.meta.lastAssistantProse = analysis.prose.slice(0, 1200) || null;
+  } else {
+    session.meta.lastAssistantProse = extractVisibleProse(content).slice(0, 1200) || null;
   }
   if (messageId) {
     recordCheckpoint(session, messageId, session.story);
@@ -6453,6 +7743,7 @@ async function runPostTurnPipeline(input) {
         if (primaryNpc) {
           const liveNpc = session.story.cast.characters.find((c) => c.id === primaryNpc.id);
           if (liveNpc) {
+            const metersBeforeDecision = snapshotCharacterMeters(session.story);
             for (const [qKey, meter] of [
               ["bond_shift", "bond"],
               ["spark_shift", "spark"],
@@ -6488,6 +7779,12 @@ async function runPostTurnPipeline(input) {
                 metersAdjusted++;
               }
             }
+            if (metersAdjusted > 0) {
+              const decDeltas = diffCharacterMeters(metersBeforeDecision, session.story, nextTurn, "decision", { milestoneCharacterIds: milestone ? new Set([liveNpc.id]) : undefined });
+              if (decDeltas.length > 0) {
+                session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, decDeltas);
+              }
+            }
           }
         }
         const auditMap = [
@@ -6505,7 +7802,8 @@ async function runPostTurnPipeline(input) {
               kind,
               message: label,
               confidence: Number(ans.probability.toFixed(2)),
-              dismissed: false
+              dismissed: false,
+              suggestedFix: buildAuditFixNote({ kind, message: label, suggestedFix: null })
             });
             auditsAdded++;
           }
@@ -6781,6 +8079,7 @@ function attachWeftV4Backend(host) {
     const config = store.getConfig();
     const conflicts = detectPresetConflicts(preset, config);
     const minute = session.story.world.clock?.minuteOfDay ?? null;
+    const deadlines = minute !== null ? questDeadlines(session.story.rpg, minute) : [];
     const effectiveUid = resolveUserId(isRealChatId(session.chatId) ? session.chatId : undefined, userId);
     return {
       type,
@@ -6794,9 +8093,19 @@ function attachWeftV4Backend(host) {
       rawRpg: session.story.rpg,
       rawCodex: session.story.codex,
       rawComms: session.story.communications,
-      deadlines: minute !== null ? questDeadlines(session.story.rpg, minute) : [],
+      deadlines,
       decisionLog: session.decisionLog,
       auditFlags: session.auditFlags,
+      directorQueue: session.meta.directorQueue ?? [],
+      lastRecall: session.meta.lastRecall ?? null,
+      worldPulse: collectWorldPulse(session.story, {
+        maxItems: 6,
+        includeOnCooldown: true,
+        cooldowns: session.meta.worldTickCooldowns ?? {}
+      }),
+      lastWorldTick: session.meta.lastWorldTick ?? null,
+      meterHistory: session.meta.meterHistory ?? [],
+      previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, { deadlines }),
       decisionCatalog: getCachedDecisionCatalog(effectiveUid),
       preset: {
         presetId: preset.presetId,
@@ -6894,6 +8203,8 @@ function attachWeftV4Backend(host) {
       lastPostUserMsg.set(chatId, userText);
     const hadTap = Boolean(session.meta.verifiedChoiceTap);
     const prevLogLen = session.decisionLog.length;
+    const prevRecallTurn = session.meta.lastRecall?.turn ?? -1;
+    const prevTickTurn = session.meta.lastWorldTick?.turn ?? -1;
     const tx = lifecycle.beginFromInterceptor({
       chatId,
       generationType: genType,
@@ -6918,10 +8229,12 @@ function attachWeftV4Backend(host) {
     });
     lifecycle.attachDirectorOutcome(tx, {
       sceneMode: outcome.sceneMode,
-      proposedCooldowns: outcome.proposedCooldowns
+      proposedCooldowns: outcome.proposedCooldowns,
+      proposedWorldTickCooldowns: outcome.proposedWorldTickCooldowns,
+      consumedDirectorNoteIds: outcome.consumedDirectorNoteIds
     });
     diagnostics.record("interceptor", outcome.skippedReason ? "ready" : "working", outcome.skippedReason ?? "DIRECTOR_APPLIED");
-    if (outcome.diceRoll || outcome.injectedModules.length > 0 || outcome.isOoc || hadTap && !session.meta.verifiedChoiceTap || session.decisionLog.length !== prevLogLen) {
+    if (outcome.diceRoll || outcome.injectedModules.length > 0 || outcome.recalledCount > 0 || outcome.worldTickCount > 0 || outcome.isOoc || hadTap && !session.meta.verifiedChoiceTap || (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn || (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn || session.decisionLog.length !== prevLogLen) {
       await safeSaveSession(session);
     }
     return outcome.result;
@@ -6998,6 +8311,8 @@ function attachWeftV4Backend(host) {
       userMessage: tx?.userMessage || lastPostUserMsg.get(chatId) || "",
       sceneMode: tx?.sceneMode ?? null,
       proposedCooldowns: tx?.proposedCooldowns,
+      proposedWorldTickCooldowns: tx?.proposedWorldTickCooldowns,
+      consumedDirectorNoteIds: tx?.consumedDirectorNoteIds,
       userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
@@ -7347,6 +8662,105 @@ function attachWeftV4Backend(host) {
         }
         return;
       }
+      case "queue_director_note": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const text = typeof payload.text === "string" ? payload.text.trim().slice(0, 280) : "";
+        if (!text) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Enter a note for the next turn." }, userId);
+          return;
+        }
+        const validKinds = new Set(["custom", "pace", "complication", "atmosphere", "comms", "timer", "guardrail"]);
+        const kind = typeof payload.kind === "string" && validKinds.has(payload.kind) ? payload.kind : "custom";
+        const session = await store.getSession(realId);
+        if (!Array.isArray(session.meta.directorQueue))
+          session.meta.directorQueue = [];
+        if (session.meta.directorQueue.length >= 5) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Director Queue holds up to 5 notes." }, userId);
+          return;
+        }
+        session.meta.directorQueue.push({
+          id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          text,
+          kind,
+          createdAt: new Date().toISOString()
+        });
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Queued for next turn (one-shot)." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "queue_audit_fix": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const flagId = typeof payload.flagId === "string" ? payload.flagId : typeof payload.id === "string" ? payload.id : "";
+        if (!flagId)
+          return;
+        const session = await store.getSession(realId);
+        const flag = session.auditFlags.find((f) => f.id === flagId);
+        if (!flag) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Quality alert not found." }, userId);
+          return;
+        }
+        if (!Array.isArray(session.meta.directorQueue))
+          session.meta.directorQueue = [];
+        if (session.meta.directorQueue.some((n) => n.sourceFlagId === flag.id)) {
+          host.sendToFrontend({ type: "toast", level: "info", text: "Fix is already armed in Director's Queue." }, userId);
+          pushUpdate(session, userId);
+          return;
+        }
+        const fixText = buildAuditFixNote(flag, {
+          expectedClock: session.story.world.clock?.raw ?? null
+        });
+        if (session.meta.directorQueue.some((n) => n.text === fixText)) {
+          flag.fixQueuedAt = new Date().toISOString();
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({ type: "toast", level: "info", text: "Matching guardrail is already armed." }, userId);
+          pushUpdate(session, userId);
+          return;
+        }
+        if (session.meta.directorQueue.length >= 5) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Director Queue is full (5/5). Clear or remove a note first." }, userId);
+          return;
+        }
+        session.meta.directorQueue.push({
+          id: `dir_fix_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          text: fixText,
+          kind: "guardrail",
+          createdAt: new Date().toISOString(),
+          sourceFlagId: flag.id
+        });
+        flag.fixQueuedAt = new Date().toISOString();
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Fix armed for next regen or turn." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "remove_director_note": {
+        const realId = requireChat(true);
+        if (!realId || typeof payload.id !== "string")
+          return;
+        const session = await store.getSession(realId);
+        if (Array.isArray(session.meta.directorQueue)) {
+          session.meta.directorQueue = session.meta.directorQueue.filter((n) => n.id !== payload.id);
+        }
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "clear_director_queue": {
+        const realId = requireChat(true);
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        session.meta.directorQueue = [];
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Director Queue cleared." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
       case "recover_chat": {
         const realId = requireChat();
         if (!realId)
@@ -7433,7 +8847,12 @@ function attachWeftV4Backend(host) {
           return;
         const session = await store.getSession(realId);
         try {
+          const beforeMeters = snapshotCharacterMeters(session.story);
           session.story.cast = editManualCharacter(session.story.cast, payload.id, payload.patch ?? {});
+          const manualDeltas = diffCharacterMeters(beforeMeters, session.story, session.story.turn, "manual");
+          if (manualDeltas.length > 0) {
+            session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, manualDeltas);
+          }
           await safeSaveSession(session, userId);
           pushUpdate(session, userId);
         } catch (err) {

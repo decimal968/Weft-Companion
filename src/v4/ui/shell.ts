@@ -621,6 +621,58 @@ export class WeftJournalShell {
         this.send({ type: "dismiss_flag", id: target.dataset.id });
         return;
 
+      case "queue_audit_fix":
+        if (!target.dataset.id) return;
+        this.send({ type: "queue_audit_fix", flagId: target.dataset.id });
+        return;
+
+      case "queue_director_note": {
+        const input = this.bodyEl.querySelector<HTMLInputElement>("#wc-director-note-input");
+        const text = input?.value.trim() ?? "";
+        if (!text) {
+          this.showToast("error", "Enter a nudge for the next turn.");
+          return;
+        }
+        this.send({ type: "queue_director_note", text, kind: "custom" });
+        if (input) input.value = "";
+        return;
+      }
+
+      case "quick_director_note": {
+        const text = target.dataset.text?.trim() ?? "";
+        const kind = target.dataset.kind ?? "custom";
+        if (!text) return;
+        this.send({ type: "queue_director_note", text, kind });
+        return;
+      }
+
+      case "remove_director_note":
+        if (!target.dataset.id) return;
+        this.send({ type: "remove_director_note", id: target.dataset.id });
+        return;
+
+      case "clear_director_queue":
+        this.send({ type: "clear_director_queue" });
+        return;
+
+      case "copy_recap": {
+        const recapText = this.state.previouslyOn?.plainText ?? "";
+        if (!recapText) {
+          this.showToast("info", "No story recap available yet.");
+          return;
+        }
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(recapText).then(
+            () => this.showToast("ok", "Recap copied to clipboard."),
+            () => this.showToast("info", "Clipboard blocked — recap logged to console."),
+          );
+        } else {
+          console.log("[Weft Recap]\n" + recapText);
+          this.showToast("info", "Recap printed to console.");
+        }
+        return;
+      }
+
       case "set_theme": {
         const theme = target.dataset.theme as CompanionTheme;
         this.send({ type: "update_config", config: { ...this.state.config, theme } });
@@ -815,6 +867,26 @@ export class WeftJournalShell {
       this.send({
         type: "update_config",
         config: { ...this.state.config, decisionModel: el.value.trim() },
+      });
+    } else if (action === "set_recall_mode" && el instanceof HTMLSelectElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, memoryRecallMode: el.value },
+      });
+    } else if (action === "toggle_recall_secrets" && el instanceof HTMLInputElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, memoryRecallIncludeSecrets: el.checked },
+      });
+    } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {
+      const key = el.dataset.key;
+      if (!key) return;
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          features: { ...this.state.config.features, [key]: el.checked },
+        },
       });
     } else if (action === "set_ownership" && el instanceof HTMLSelectElement) {
       const key = el.dataset.key;

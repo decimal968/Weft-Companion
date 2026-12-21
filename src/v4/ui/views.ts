@@ -430,6 +430,7 @@ export function renderHome(state: BackendStatePayload): string {
     `;
 
   // Quality Alerts
+  const queue = state.directorQueue ?? [];
   const activeFlags = state.auditFlags.filter(f => !f.dismissed).slice(0, 4);
   const flagsHtml = activeFlags.length
     ? `<div class="wc-card warn-card">
@@ -439,15 +440,24 @@ export function renderHome(state: BackendStatePayload): string {
          </div>
          <div class="wc-stack">
            ${activeFlags
-             .map(
-               f => `<div class="wc-row-between" style="padding:8px 10px;border-radius:10px;background:var(--wc-surface);border:1px solid var(--wc-border)">
-                 <div style="min-width:0;flex:1">
+             .map(f => {
+               const fixArmed = queue.some(n => n.sourceFlagId === f.id);
+               return `<div class="wc-stack" style="gap:6px;padding:9px 10px;border-radius:10px;background:var(--wc-surface);border:1px solid var(--wc-border)">
+                 <div style="min-width:0">
                    <div style="font-size:0.8rem;font-weight:650">${esc(f.message)}</div>
                    <div class="wc-mute wc-num">T${esc(f.turn)} · ${esc(f.kind)}${f.confidence !== null ? ` · ${(f.confidence * 100).toFixed(0)}%` : ""}</div>
+                   ${f.excerpt ? `<div class="wc-mute" style="margin-top:4px;padding:4px 8px;border-left:2px solid var(--wc-warn);font-style:italic;word-break:break-word">&ldquo;${esc(f.excerpt)}&rdquo;</div>` : ""}
                  </div>
-                 <button class="wc-btn xs" data-action="dismiss_flag" data-id="${esc(f.id)}" type="button">Dismiss</button>
-               </div>`,
-             )
+                 <div class="wc-row" style="justify-content:flex-end;gap:6px">
+                   ${
+                     fixArmed
+                       ? `<span class="wc-pill ok">Fix armed</span>`
+                       : `<button class="wc-btn xs primary" data-action="queue_audit_fix" data-id="${esc(f.id)}" type="button">Fix on Next Regen</button>`
+                   }
+                   <button class="wc-btn xs" data-action="dismiss_flag" data-id="${esc(f.id)}" type="button">Dismiss</button>
+                 </div>
+               </div>`;
+             })
              .join("")}
          </div>
        </div>`
@@ -597,11 +607,99 @@ export function renderHome(state: BackendStatePayload): string {
        </div>`
     : "";
 
+  // Director's Queue & Last Recall (live co-GM control)
+  const offscreenNpc = state.publicView.cast.find(c => c.presence === "offscreen") ?? null;
+  const topTimer = pv.world.activeTimers[0] ?? null;
+  const lastRecall = state.lastRecall;
+  const directorCardHtml =
+    state.chatId !== "__preview__"
+      ? `<div class="wc-card">
+           <div class="wc-card-head">
+             <span class="wc-card-title" style="display:inline-flex;align-items:center;gap:6px">${ICONS.spark} Director&rsquo;s Queue</span>
+             <span class="wc-row" style="gap:4px">
+               ${queue.length ? `<span class="wc-pill accent wc-num">${queue.length} armed</span><button class="wc-btn xs" data-action="clear_director_queue" type="button">Clear</button>` : `<span class="wc-pill">One-shot</span>`}
+             </span>
+           </div>
+           ${
+             queue.length
+               ? `<div class="wc-stack">
+                    ${queue
+                      .map(
+                        n => `<div class="wc-row-between" style="padding:7px 10px;border-radius:10px;background:${n.kind === "guardrail" ? "var(--wc-warn-soft)" : "var(--wc-accent-soft)"};border:1px solid color-mix(in oklab,${n.kind === "guardrail" ? "var(--wc-warn)" : "var(--wc-accent)"} 34%,transparent)">
+                          <span style="font-size:0.8rem;min-width:0;flex:1">${n.kind === "guardrail" ? `<span class="wc-pill warn" style="margin-right:6px">Fix</span>` : ""}${esc(n.text)}</span>
+                          <button class="wc-btn xs" data-action="remove_director_note" data-id="${esc(n.id)}" type="button" aria-label="Remove queued note">&times;</button>
+                        </div>`,
+                      )
+                      .join("")}
+                  </div>`
+               : ""
+           }
+           <div class="wc-chip-row">
+             <button class="wc-chip" data-action="quick_director_note" data-kind="pace" data-text="Slow down and linger on this moment without rushing or skipping ahead." type="button">Slow down</button>
+             <button class="wc-chip" data-action="quick_director_note" data-kind="complication" data-text="Introduce one grounded, character-true complication or friction point." type="button">Complication</button>
+             <button class="wc-chip" data-action="quick_director_note" data-kind="atmosphere" data-text="Shift the scene atmosphere subtly with weather, lighting, or ambient sound." type="button">Mood shift</button>
+             ${offscreenNpc ? `<button class="wc-chip" data-action="quick_director_note" data-kind="comms" data-text="Have ${esc(offscreenNpc.name)} send a brief, natural in-character text message." type="button">Text: ${esc(offscreenNpc.name)}</button>` : ""}
+             ${topTimer ? `<button class="wc-chip" data-action="quick_director_note" data-kind="timer" data-text="Naturally foreshadow or advance the active timer: ${esc(topTimer.label)}." type="button">Advance timer</button>` : ""}
+           </div>
+           <div class="wc-nowrap">
+             <input class="wc-input" id="wc-director-note-input" data-bind="directorNote" type="text" maxlength="280" placeholder="Secret nudge for next turn…" aria-label="Director note for next turn" />
+             <button class="wc-btn sm primary" data-action="queue_director_note" type="button">Queue</button>
+           </div>
+           ${
+             lastRecall
+               ? `<details class="wc-details" style="border-radius:12px" data-section="home_last_recall">
+                    <summary style="min-height:36px;padding:7px 10px;font-size:0.78rem">
+                      <span>Recalled ${lastRecall.items.length} memor${lastRecall.items.length === 1 ? "y" : "ies"} · T${esc(lastRecall.turn)}${lastRecall.dedupSkipped ? ` · ${esc(lastRecall.dedupSkipped)} deduped` : ""}</span>
+                      <span class="wc-row"><span class="wc-pill">${esc(lastRecall.source)}</span><span class="wc-details-chev">${ICONS.chevDown}</span></span>
+                    </summary>
+                    <div class="wc-details-body" style="padding:8px 10px;gap:6px">
+                      ${
+                        lastRecall.items.length
+                          ? lastRecall.items
+                              .map(
+                                item => `<div class="wc-var-item" style="padding:7px 9px;gap:3px">
+                                  <div class="wc-row-between"><strong style="font-size:0.76rem">${esc(item.label)}</strong><span class="wc-pill wc-num">${esc(item.kind)} · T${esc(item.turn)}</span></div>
+                                  <div class="wc-mute">${esc(item.text)}</div>
+                                </div>`,
+                              )
+                              .join("")
+                          : `<div class="wc-mute">No extra memories needed for that turn (${esc(lastRecall.dedupSkipped)} already in context).</div>`
+                      }
+                    </div>
+                  </details>`
+               : `<div class="wc-mute">${state.config.features.memoryRecall ? `Memory Recall active (${esc(state.config.memoryRecallMode === "full" ? "Full" : "State only")}) — will surface relevant facts automatically.` : "Memory Recall is turned off in More → Decision Director."}</div>`
+           }
+         </div>`
+      : "";
+
   const ordered = state.config.homeLayout.order
     .filter(id => !hidden.has(id) && cards[id])
     .map(id => cards[id]);
 
-  return `${flagsHtml}${ordered.join("")}`;
+  // Compact spoiler-safe "Previously On…" card when returning to an active story
+  const recap = state.previouslyOn;
+  const recapCardHtml =
+    recap && state.chatId !== "__preview__"
+      ? `<details class="wc-details" data-section="home_previously_on">
+           <summary>
+             <span style="display:inline-flex;align-items:center;gap:6px">${ICONS.codex} Previously On&hellip;</span>
+             <span class="wc-row"><span class="wc-pill wc-num">T${esc(recap.turn)}</span><span class="wc-details-chev">${ICONS.chevDown}</span></span>
+           </summary>
+           <div class="wc-details-body" style="gap:7px">
+             <div class="wc-subtle"><strong style="color:var(--wc-text)">${esc(recap.headline)}</strong></div>
+             <div class="wc-mute">${esc(recap.settingLine)}</div>
+             ${recap.presentNames.length ? `<div class="wc-row">${recap.presentNames.map(n => `<span class="wc-pill ok">${esc(n)}</span>`).join("")}</div>` : ""}
+             ${recap.meterShifts.length ? `<div class="wc-stack" style="gap:3px"><div class="wc-eyebrow">Relationship Shifts</div>${recap.meterShifts.map(s => `<div class="wc-mute wc-num">${esc(s)}</div>`).join("")}</div>` : ""}
+             ${recap.openHooks.length ? `<div class="wc-stack" style="gap:3px"><div class="wc-eyebrow">Open Hooks</div>${recap.openHooks.map(h => `<div class="wc-mute">${esc(h)}</div>`).join("")}</div>` : ""}
+             <div class="wc-row" style="justify-content:flex-end">
+               <button class="wc-btn xs" data-action="copy_recap" type="button">${ICONS.copy} Copy Recap</button>
+               <button class="wc-btn xs" data-action="go_tab" data-tab="world" type="button">Chronicle</button>
+             </div>
+           </div>
+         </details>`
+      : "";
+
+  return `${flagsHtml}${ordered.join("")}${recapCardHtml}${directorCardHtml}`;
 }
 
 export function renderCastList(state: BackendStatePayload, ui: UiLocalState): string {
@@ -780,6 +878,43 @@ export function renderWorld(state: BackendStatePayload, ui: UiLocalState): strin
       <button class="wc-btn primary" data-action="insert_timeskip" type="button">Insert [Skip: …] in Composer</button>
     </div>
 
+    ${
+      (state.worldPulse?.length ?? 0) > 0 || state.lastWorldTick
+        ? `<div class="wc-card">
+             <div class="wc-card-head">
+               <span class="wc-card-title" style="display:inline-flex;align-items:center;gap:6px">${ICONS.world} World Pulse &middot; Offscreen Lives</span>
+               <span class="wc-pill ${state.config.features.worldTick ? "ok" : ""}">${state.config.features.worldTick ? (state.lastWorldTick ? `T${esc(state.lastWorldTick.turn)}` : "Live") : "Off"}</span>
+             </div>
+             ${
+               state.worldPulse && state.worldPulse.length
+                 ? `<div class="wc-stack">
+                      ${state.worldPulse
+                        .slice(0, 5)
+                        .map(
+                          item => `<div class="wc-var-item">
+                            <div class="wc-row-between">
+                              <strong style="font-size:0.82rem;min-width:0;flex:1">${esc(item.label)}</strong>
+                              <span class="wc-pill wc-num ${item.urgent ? "warn" : ""}">${esc(item.kind === "timer_due" ? "Timer" : item.kind === "seed_ripe" ? `Seed ${item.staleTurns}t` : `Away ${item.staleTurns}t`)}</span>
+                            </div>
+                            <div class="wc-mute">${esc(item.summary)}</div>
+                            <div class="wc-row" style="justify-content:flex-end">
+                              <button class="wc-btn xs primary" data-action="quick_director_note" data-kind="${esc(item.actionKind)}" data-text="${esc(item.actionNote)}" type="button">${esc(item.actionLabel)}</button>
+                            </div>
+                          </div>`,
+                        )
+                        .join("")}
+                    </div>`
+                 : `<div class="wc-subtle">No stale offscreen cast, due timers, or ripening seeds right now.</div>`
+             }
+             ${
+               state.lastWorldTick
+                 ? `<div class="wc-mute wc-num">Last auto-tick T${esc(state.lastWorldTick.turn)}${state.lastWorldTick.npcLivesActive ? " · npc_lives anchor" : ""}${state.lastWorldTick.timeskipTriggered ? " · post-timeskip" : ""}: ${esc(state.lastWorldTick.items.map(i => i.label).join(", "))}</div>`
+                 : ""
+             }
+           </div>`
+        : ""
+    }
+
     <div class="wc-card">
       <div class="wc-card-head"><span class="wc-card-title">Plot Threads</span><span class="wc-pill wc-num">${w.threads.length}</span></div>
       <div class="wc-nowrap">
@@ -835,6 +970,41 @@ export function renderWorld(state: BackendStatePayload, ui: UiLocalState): strin
           .join("")}
       </div>
     </div>
+
+    ${
+      state.meterHistory && state.meterHistory.length
+        ? `<div class="wc-card">
+             <div class="wc-card-head">
+               <span class="wc-card-title">Relationship Chronicle</span>
+               <span class="wc-row">
+                 <span class="wc-pill wc-num">${state.meterHistory.length}</span>
+                 ${state.previouslyOn ? `<button class="wc-btn xs" data-action="copy_recap" type="button">${ICONS.copy} Recap</button>` : ""}
+               </span>
+             </div>
+             <div class="wc-stack">
+               ${state.meterHistory
+                 .slice(0, 14)
+                 .map(entry => {
+                   const positive = entry.delta !== null && entry.delta > 0;
+                   const negative = entry.delta !== null && entry.delta < 0;
+                   const pillCls = positive ? "ok" : negative ? "danger" : "";
+                   const deltaLabel =
+                     entry.delta === null
+                       ? `= ${entry.after}`
+                       : `${entry.delta > 0 ? "+" : ""}${entry.delta} → ${entry.after}`;
+                   return `<div class="wc-row-between" style="padding:6px 9px;border-radius:10px;background:var(--wc-surface-alt);border:1px solid var(--wc-border)">
+                     <div style="min-width:0;flex:1">
+                       <div style="font-size:0.8rem;font-weight:650">${esc(entry.characterName)} · <span style="text-transform:capitalize">${esc(entry.meter)}</span>${entry.milestone ? ` <span class="wc-pill accent">Milestone</span>` : ""}</div>
+                       <div class="wc-mute wc-num">T${esc(entry.turn)} · ${esc(entry.source)}${entry.stageChanged ? ` · Stage: ${esc(entry.stage)}` : ""}</div>
+                     </div>
+                     <span class="wc-pill wc-num ${pillCls}">${esc(deltaLabel)}</span>
+                   </div>`;
+                 })
+                 .join("")}
+             </div>
+           </div>`
+        : ""
+    }
 
     ${
       w.timeline.length
@@ -1071,6 +1241,35 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
           </select>
         </div>
         ${renderDecisionSetup(state, ui)}
+        <div class="wc-var-item">
+          <div class="wc-row-between">
+            <div>
+              <strong style="font-size:0.82rem">Contextual Memory Recall</strong>
+              <div class="wc-mute">Auto-deduped vs recent chat &amp; World Info</div>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="memoryRecall"${cfg.features.memoryRecall ? " checked" : ""} aria-label="Toggle Contextual Memory Recall" />
+          </div>
+          <div class="wc-toggle-row" style="min-height:36px">
+            <span style="font-size:0.8rem">Recall Mode</span>
+            <select class="wc-select" style="width:auto;min-width:168px" data-action="set_recall_mode" aria-label="Memory recall mode"${cfg.features.memoryRecall ? "" : " disabled"}>
+              <option value="full"${cfg.memoryRecallMode === "full" ? " selected" : ""}>Full (LumiBooks Codex off)</option>
+              <option value="state_only"${cfg.memoryRecallMode === "state_only" ? " selected" : ""}>State only (Codex on)</option>
+            </select>
+          </div>
+          <div class="wc-toggle-row" style="min-height:36px">
+            <span style="font-size:0.8rem">Include private NPC secrets</span>
+            <input class="wc-switch" type="checkbox" data-action="toggle_recall_secrets"${cfg.memoryRecallIncludeSecrets ? " checked" : ""}${cfg.features.memoryRecall ? "" : " disabled"} aria-label="Include unrevealed NPC secrets in recall" />
+          </div>
+        </div>
+        <div class="wc-var-item">
+          <div class="wc-row-between">
+            <div>
+              <strong style="font-size:0.82rem">Living Offscreen &amp; World Tick</strong>
+              <div class="wc-mute">Subtle ripples for due timers, ripe seeds &amp; away NPCs</div>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="worldTick"${cfg.features.worldTick ? " checked" : ""} aria-label="Toggle Living Offscreen and World Tick" />
+          </div>
+        </div>
         <button class="wc-btn primary" data-action="test_decision" type="button"${busy("test_decision")}>${ICONS.bolt} Test Decision Connection</button>
         ${ui.decisionTestMessage ? `<div class="wc-pill ${ui.decisionTestOk === true ? "ok" : ui.decisionTestOk === false ? "danger" : ""}" style="padding:8px 10px;border-radius:10px;white-space:normal">${esc(ui.decisionTestMessage)}</div>` : ""}
         <div class="wc-eyebrow">Surprise Sources</div>

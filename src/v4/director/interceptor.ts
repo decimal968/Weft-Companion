@@ -46,6 +46,15 @@ import {
 } from "../storage/store";
 
 import { rollVerifiedChoice, type ChoiceRollResult } from "./dice";
+import { SURPRISE_PROMPTS } from "./guardrails";
+import {
+  buildRecallCandidates,
+  extractWorldInfoText,
+  formatRecallBlock,
+  selectRecallItems,
+  type RecallCandidate,
+} from "./recall";
+import { planWorldTick } from "./worldTick";
 
 export interface PreTurnOutcome {
   result: SpindleInterceptorResult;
@@ -54,6 +63,10 @@ export interface PreTurnOutcome {
   sceneMode: string | null;
   injectedModules: string[];
   proposedCooldowns: Record<string, number>;
+  proposedWorldTickCooldowns: Record<string, number>;
+  consumedDirectorNoteIds: string[];
+  recalledCount: number;
+  worldTickCount: number;
   diceRoll: ChoiceRollResult | null;
   surpriseSource: SurpriseSourceKey | null;
 }
@@ -126,6 +139,10 @@ export async function runPreTurnDirector(input: {
       sceneMode: null,
       injectedModules: [],
       proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
       diceRoll: null,
       surpriseSource: null,
     };
@@ -140,6 +157,10 @@ export async function runPreTurnDirector(input: {
       sceneMode: null,
       injectedModules: [],
       proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
       diceRoll: null,
       surpriseSource: null,
     };
@@ -157,6 +178,10 @@ export async function runPreTurnDirector(input: {
       sceneMode: null,
       injectedModules: [],
       proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
       diceRoll: null,
       surpriseSource: null,
     };
@@ -165,6 +190,9 @@ export async function runPreTurnDirector(input: {
   const directiveLines: string[] = [];
   const injectedModules: string[] = [];
   const proposedCooldowns: Record<string, number> = {};
+  let proposedWorldTickCooldowns: Record<string, number> = {};
+  const consumedDirectorNoteIds: string[] = [];
+  let worldTickCount = 0;
   let isOoc = false;
   let sceneMode: string | null = null;
   let diceRoll: ChoiceRollResult | null = null;
@@ -201,6 +229,41 @@ export async function runPreTurnDirector(input: {
     } else if (!isFresh || genType === "normal") {
       // Clear stale or mismatched tap so it never fires on a later typed message
       session.meta.verifiedChoiceTap = null;
+    }
+  }
+
+  // 1b. Gather Contextual Memory Recall candidates (zero-permission dedup vs recent history & World Info)
+  const historyForRecall = collectStoryHistory(messages, 2, 3200);
+  const worldInfoText = extractWorldInfoText(messages, context.activatedWorldInfo);
+  const recallPool =
+    config.features.memoryRecall && session.story.turn > 0
+      ? buildRecallCandidates(session.story, {
+          userText,
+          recentHistoryText: historyForRecall.map(h => h.text).join("\n"),
+          worldInfoText,
+          mode: config.memoryRecallMode,
+          includeSecrets: config.memoryRecallIncludeSecrets,
+          maxCandidates: 8,
+        })
+      : { items: [] as RecallCandidate[], dedupSkipped: 0, totalCandidates: 0 };
+  let promotedRecallId: string | null = null;
+  let recallSource: "deterministic" | "decision" = "deterministic";
+
+  // 1c. One-shot Director's Queue (only normal/regenerate, consumed on successful GENERATION_ENDED)
+  if (
+    (genType === "normal" || genType === "regenerate") &&
+    Array.isArray(session.meta.directorQueue) &&
+    session.meta.directorQueue.length > 0
+  ) {
+    const queueLines: string[] = [];
+    for (const note of session.meta.directorQueue.slice(0, 5)) {
+      const clean = note.text.trim();
+      if (!clean) continue;
+      queueLines.push(`- ${clean}`);
+      consumedDirectorNoteIds.push(note.id);
+    }
+    if (queueLines.length > 0) {
+      directiveLines.push(`[Director Queue · This Turn Only]\n${queueLines.join("\n")}`);
     }
   }
 
@@ -271,6 +334,24 @@ export async function runPreTurnDirector(input: {
       };
     }
 
+    const recallChoiceIds = recallPool.items.slice(0, 5);
+    const recallKeyMap = new Map<string, string>();
+    if (config.features.memoryRecall && recallChoiceIds.length >= 2) {
+      const criteria: Record<string, string> = {
+        none: "No extra past memory is especially crucial right now.",
+      };
+      recallChoiceIds.forEach((item, idx) => {
+        const key = `m${idx + 1}`;
+        recallKeyMap.set(key, item.id);
+        criteria[key] = `${item.kind}: ${item.label}`.slice(0, 80);
+      });
+      questions.recall_focus = {
+        type: "choice",
+        instructions: "Which single past memory card is most important to keep consistent for this beat?",
+        criteria,
+      };
+    }
+
     const started = Date.now();
     try {
       const response = await evaluateWithBudget(
@@ -314,6 +395,10 @@ export async function runPreTurnDirector(input: {
           sceneMode: null,
           injectedModules: [],
           proposedCooldowns: {},
+          proposedWorldTickCooldowns: {},
+          consumedDirectorNoteIds: [],
+          recalledCount: 0,
+          worldTickCount: 0,
           diceRoll,
           surpriseSource: null,
         };
@@ -332,6 +417,14 @@ export async function runPreTurnDirector(input: {
       const propAns = readNoulAnswer(answers.needs_prop);
       const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
       const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
+
+      if (recallKeyMap.size > 0 && answers.recall_focus) {
+        const recallAns = readChoiceAnswer(answers.recall_focus, ["none", ...recallKeyMap.keys()]);
+        if (recallAns && recallAns.choice !== "none" && recallAns.confidence >= 0.45) {
+          promotedRecallId = recallKeyMap.get(recallAns.choice) ?? null;
+          if (promotedRecallId) recallSource = "decision";
+        }
+      }
 
       // Module routing with priority, cooldown & confidence gate
       // Cooldowns are returned as proposals and only committed on successful GENERATION_ENDED.
@@ -423,6 +516,67 @@ export async function runPreTurnDirector(input: {
     }
   }
 
+  // 2b. Inject budgeted Contextual Memory Recall items
+  const recalledItems = config.features.memoryRecall
+    ? selectRecallItems(recallPool.items, {
+        maxItems: 5,
+        maxChars: 620,
+        promotedId: promotedRecallId,
+      })
+    : [];
+  if (recalledItems.length > 0) {
+    directiveLines.push(formatRecallBlock(recalledItems));
+  }
+  if (config.features.memoryRecall && session.story.turn > 0) {
+    session.meta.lastRecall = {
+      turn,
+      mode: config.memoryRecallMode,
+      items: recalledItems.map(item => ({
+        id: item.id,
+        kind: item.kind,
+        label: item.label,
+        text: item.text,
+        turn: item.turn,
+        score: Number(item.score.toFixed(1)),
+        source: recallSource,
+      })),
+      dedupSkipped: recallPool.dedupSkipped,
+      totalCandidates: recallPool.totalCandidates,
+      source: recallSource,
+    };
+  }
+
+  // 2c. Living Offscreen Cast & World Tick (deferred cooldowns, zero extra Decision calls)
+  if (
+    config.features.worldTick &&
+    (genType === "normal" || genType === "regenerate") &&
+    session.story.turn > 0
+  ) {
+    const npcLivesActive = Number(presetVars.npc_lives ?? 0) === 1;
+    const tickPlan = planWorldTick({
+      story: session.story,
+      cooldowns: session.meta.worldTickCooldowns ?? {},
+      nextTurn: turn,
+      npcLivesActive,
+    });
+    if (tickPlan.directive && tickPlan.items.length > 0) {
+      directiveLines.push(tickPlan.directive);
+      proposedWorldTickCooldowns = tickPlan.proposedCooldowns;
+      worldTickCount = tickPlan.items.length;
+      session.meta.lastWorldTick = {
+        turn,
+        npcLivesActive: tickPlan.npcLivesActive,
+        timeskipTriggered: tickPlan.timeskipTriggered,
+        items: tickPlan.items.map(item => ({
+          id: item.id,
+          kind: item.kind,
+          label: item.label,
+          summary: item.summary,
+        })),
+      };
+    }
+  }
+
   // 3. Optional surprise nudge (only when Companion manages surprise)
   if (
     config.features.surpriseRoller &&
@@ -434,7 +588,7 @@ export async function runPreTurnDirector(input: {
     surpriseSource = pickSurpriseSource({ ...config, surpriseChance: presetPct }, input.random);
     if (surpriseSource) {
       directiveLines.push(
-        `[Surprise Beat] Weave one grounded, character-true surprise rooted in: ${surpriseSource}.`,
+        `[Surprise Beat · ${surpriseSource}] ${SURPRISE_PROMPTS[surpriseSource]}`,
       );
     }
   }
@@ -447,6 +601,10 @@ export async function runPreTurnDirector(input: {
       sceneMode,
       injectedModules,
       proposedCooldowns,
+      proposedWorldTickCooldowns,
+      consumedDirectorNoteIds,
+      recalledCount: recalledItems.length,
+      worldTickCount,
       diceRoll,
       surpriseSource,
     };
@@ -472,6 +630,10 @@ export async function runPreTurnDirector(input: {
     sceneMode,
     injectedModules,
     proposedCooldowns,
+    proposedWorldTickCooldowns,
+    consumedDirectorNoteIds,
+    recalledCount: recalledItems.length,
+    worldTickCount,
     diceRoll,
     surpriseSource,
   };

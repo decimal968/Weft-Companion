@@ -66,6 +66,7 @@ export const SURPRISE_SOURCE_KEYS = [
 export type SurpriseSourceKey = typeof SURPRISE_SOURCE_KEYS[number];
 
 export type ComposerSendMode = "insert" | "send" | "preview";
+export type MemoryRecallMode = "full" | "state_only";
 
 export interface MechanicOwnershipMap {
   relations: MechanicOwnership;
@@ -112,6 +113,8 @@ export interface CompanionFeatures {
   clockValidator: boolean;
   xmlAutoHealer: boolean;
   slopTelemetry: boolean;
+  memoryRecall: boolean;
+  worldTick: boolean;
 }
 
 export interface HomeLayoutConfig {
@@ -133,6 +136,8 @@ export interface CompanionConfig {
 
   composerSendMode: ComposerSendMode;
   autoRevealSpoilers: boolean;
+  memoryRecallMode: MemoryRecallMode;
+  memoryRecallIncludeSecrets: boolean;
 
   features: CompanionFeatures;
   ownership: MechanicOwnershipMap;
@@ -191,6 +196,8 @@ export function createDefaultConfig(): CompanionConfig {
     postTurnTimeoutMs: 8000,
     composerSendMode: "insert",
     autoRevealSpoilers: false,
+    memoryRecallMode: "full",
+    memoryRecallIncludeSecrets: true,
     features: {
       preTurnDirector: true,
       dynamicModuleRouter: true,
@@ -202,6 +209,8 @@ export function createDefaultConfig(): CompanionConfig {
       clockValidator: true,
       xmlAutoHealer: true,
       slopTelemetry: true,
+      memoryRecall: true,
+      worldTick: true,
     },
     ownership: {
       relations: "assisted",
@@ -349,6 +358,12 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
     base.composerSendMode = raw.composerSendMode;
   }
   if (typeof raw.autoRevealSpoilers === "boolean") base.autoRevealSpoilers = raw.autoRevealSpoilers;
+  if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
+    base.memoryRecallMode = raw.memoryRecallMode;
+  }
+  if (typeof raw.memoryRecallIncludeSecrets === "boolean") {
+    base.memoryRecallIncludeSecrets = raw.memoryRecallIncludeSecrets;
+  }
 
   if (isRecord(raw.features)) {
     for (const key of Object.keys(base.features) as (keyof CompanionFeatures)[]) {
