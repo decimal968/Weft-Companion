@@ -696,6 +696,49 @@ export class WeftJournalShell {
         this.send({ type: "test_decision" });
         return;
 
+      case "refresh_decision_connections":
+        if (!this.markBusy("refresh_decision_connections")) return;
+        this.send({ type: "refresh_decision_connections" });
+        return;
+
+      case "refresh_decision_models":
+        if (!this.markBusy("refresh_decision_models")) return;
+        this.send({
+          type: "refresh_decision_models",
+          connectionId: this.state.config.decisionConnectionId || undefined,
+        });
+        return;
+
+      case "save_decision_conn_id": {
+        const input = this.bodyEl.querySelector<HTMLInputElement>("#wc-decision-conn-input");
+        const nextId = input?.value.trim() ?? "";
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, decisionConnectionId: nextId, decisionModel: "" },
+        });
+        this.showToast("ok", nextId ? "Decision connection ID saved." : "Using Lumiverse default connection.");
+        return;
+      }
+
+      case "save_decision_model_id": {
+        const input = this.bodyEl.querySelector<HTMLInputElement>("#wc-decision-model-input");
+        const nextModel = input?.value.trim() ?? "";
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, decisionModel: nextModel },
+        });
+        this.showToast("ok", nextModel ? `Decision model set to ${nextModel}.` : "Using connection default model.");
+        return;
+      }
+
+      case "clear_decision_model_id":
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, decisionModel: "" },
+        });
+        this.showToast("ok", "Reset to connection default model.");
+        return;
+
       case "recover_chat":
         if (!this.markBusy("recover_chat")) return;
         this.send({ type: "recover_chat", mode: target.dataset.mode ?? "full" });
@@ -738,6 +781,8 @@ export class WeftJournalShell {
           `Chat bound: ${this.state.chatId !== "__preview__" ? "yes" : "no"}`,
           `Preset: ${this.state.preset.isWeft ? (this.state.preset.hasNpcLives ? "Weft v1.4.1" : "Weft") : this.state.preset.presetId ? "non-weft" : `none (${this.state.preset.error ?? "unlinked"})`}`,
           `Decisions API: ${this.state.capabilities.decisions ? "present" : "missing"}`,
+          `Decision connections: ${this.state.decisionCatalog?.connections.length ?? 0} (supported=${this.state.decisionCatalog?.supported ? "yes" : "no"})`,
+          `Decision selection: conn=${this.state.config.decisionConnectionId ? "custom" : "default"}, model=${this.state.config.decisionModel || "default"}`,
           `Profile: ${this.state.config.decisionProfile}`,
           layoutLine,
           `Events: ${this.state.diagnostics.recent.slice(-12).map(e => `${e.area}:${e.state}:${e.code}`).join(", ")}`,
@@ -761,6 +806,16 @@ export class WeftJournalShell {
       this.send({ type: "update_config", config: { ...this.state.config, composerSendMode: el.value } });
     } else if (action === "set_decision_profile" && el instanceof HTMLSelectElement) {
       this.send({ type: "update_config", config: { ...this.state.config, decisionProfile: el.value } });
+    } else if (action === "set_decision_connection" && el instanceof HTMLSelectElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, decisionConnectionId: el.value.trim(), decisionModel: "" },
+      });
+    } else if (action === "set_decision_model" && el instanceof HTMLSelectElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, decisionModel: el.value.trim() },
+      });
     } else if (action === "set_ownership" && el instanceof HTMLSelectElement) {
       const key = el.dataset.key;
       if (!key) return;

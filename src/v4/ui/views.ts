@@ -127,6 +127,151 @@ function rarityClass(rarity: string | null | undefined): string {
   return "";
 }
 
+function resolveActiveDecisionInfo(state: BackendStatePayload): {
+  defaultConn: BackendStatePayload["decisionCatalog"]["connections"][number] | null;
+  selectedConn: BackendStatePayload["decisionCatalog"]["connections"][number] | null;
+  effectiveConn: BackendStatePayload["decisionCatalog"]["connections"][number] | null;
+  savedConnMissing: boolean;
+  modelsForActive: BackendStatePayload["decisionCatalog"]["models"];
+} {
+  const catalog = state.decisionCatalog ?? {
+    supported: false,
+    connections: [],
+    modelsSupported: false,
+    modelsConnectionId: "",
+    models: [],
+    error: null,
+    modelsError: null,
+  };
+  const cfgId = state.config.decisionConnectionId.trim();
+  const defaultConn = catalog.connections.find(c => c.isDefault) ?? null;
+  const selectedConn = cfgId ? catalog.connections.find(c => c.id === cfgId) ?? null : null;
+  const effectiveConn = selectedConn ?? defaultConn ?? catalog.connections[0] ?? null;
+  const savedConnMissing = Boolean(cfgId && catalog.connections.length > 0 && !selectedConn);
+  const modelsForActive =
+    effectiveConn && catalog.modelsConnectionId === effectiveConn.id
+      ? catalog.models
+      : cfgId && catalog.modelsConnectionId === cfgId
+        ? catalog.models
+        : [];
+  return { defaultConn, selectedConn, effectiveConn, savedConnMissing, modelsForActive };
+}
+
+function renderDecisionSetup(state: BackendStatePayload, ui: UiLocalState): string {
+  const cfg = state.config;
+  const busy = (id: string) => (ui.busyActions.has(id) ? ` disabled aria-busy="true"` : "");
+  const catalog = state.decisionCatalog ?? {
+    supported: false,
+    connections: [],
+    modelsSupported: false,
+    modelsConnectionId: "",
+    models: [],
+    error: null,
+    modelsError: null,
+  };
+  const { defaultConn, selectedConn, effectiveConn, savedConnMissing, modelsForActive } =
+    resolveActiveDecisionInfo(state);
+  const showManualConn =
+    !catalog.supported ||
+    catalog.connections.length === 0 ||
+    savedConnMissing ||
+    Boolean(catalog.error);
+  const customModelMissing = Boolean(
+    cfg.decisionModel &&
+      modelsForActive.length > 0 &&
+      !modelsForActive.some(m => m.id === cfg.decisionModel),
+  );
+
+  let connHint = "";
+  if (!state.capabilities.decisions) {
+    connHint = "Host Decisions API is unavailable — Companion runs in deterministic mode.";
+  } else if (catalog.error) {
+    connHint = `Connection listing error: ${catalog.error}`;
+  } else if (selectedConn) {
+    const parts = [selectedConn.provider];
+    if (selectedConn.model) parts.push(selectedConn.model);
+    if (selectedConn.hasApiKey === false) parts.push("no API key");
+    else if (selectedConn.hasApiKey === true) parts.push("key set");
+    connHint = `Using: ${parts.join(" · ")}`;
+  } else if (savedConnMissing) {
+    connHint = `Saved connection ID "${cfg.decisionConnectionId}" was not found in Lumiverse — pick another or keep override.`;
+  } else if (defaultConn) {
+    const parts = [defaultConn.provider];
+    if (defaultConn.model) parts.push(defaultConn.model);
+    if (defaultConn.hasApiKey === false) parts.push("no API key");
+    connHint = `Lumiverse default: ${defaultConn.name} (${parts.join(" · ")})`;
+  } else if (!catalog.supported) {
+    connHint = "Host does not expose connection listing — blank uses Lumiverse default, or enter a Connection ID below.";
+  } else if (catalog.connections.length === 0) {
+    connHint = "No Decision connections found. Add one in Lumiverse Settings, then tap Refresh.";
+  } else {
+    connHint = `Using Lumiverse default (${effectiveConn?.name ?? "auto"}).`;
+  }
+
+  return `
+    <div class="wc-var-item">
+      <div class="wc-row-between">
+        <strong style="font-size:0.82rem">Connection</strong>
+        <button class="wc-btn xs" data-action="refresh_decision_connections" type="button"${busy("refresh_decision_connections")}>${ICONS.refresh} Refresh</button>
+      </div>
+      <select class="wc-select" data-action="set_decision_connection" aria-label="Decision connection"${!state.capabilities.decisions ? " disabled" : ""}>
+        <option value=""${!cfg.decisionConnectionId ? " selected" : ""}>Lumiverse default${defaultConn ? ` (${esc(defaultConn.name)})` : ""}</option>
+        ${catalog.connections
+          .map(c => {
+            const meta = [c.provider, c.model].filter(Boolean).join(" · ");
+            const flags = `${c.isDefault ? " ★" : ""}${c.hasApiKey === false ? " · no key" : ""}`;
+            return `<option value="${esc(c.id)}"${cfg.decisionConnectionId === c.id ? " selected" : ""}>${esc(c.name)}${meta ? ` (${esc(meta)})` : ""}${flags}</option>`;
+          })
+          .join("")}
+        ${savedConnMissing ? `<option value="${esc(cfg.decisionConnectionId)}" selected>${esc(cfg.decisionConnectionId)} (saved override)</option>` : ""}
+      </select>
+      <div class="wc-mute">${esc(connHint)}</div>
+      ${
+        showManualConn
+          ? `<div class="wc-nowrap" style="margin-top:2px">
+               <input class="wc-input" id="wc-decision-conn-input" type="text" placeholder="Manual Connection ID (blank = default)" value="${esc(cfg.decisionConnectionId)}" aria-label="Manual Decision Connection ID" />
+               <button class="wc-btn sm" data-action="save_decision_conn_id" type="button">Save</button>
+             </div>`
+          : ""
+      }
+    </div>
+
+    <div class="wc-var-item">
+      <div class="wc-row-between">
+        <strong style="font-size:0.82rem">Model</strong>
+        ${
+          catalog.modelsSupported && (effectiveConn || cfg.decisionConnectionId)
+            ? `<button class="wc-btn xs" data-action="refresh_decision_models" type="button"${busy("refresh_decision_models")}>${ICONS.refresh} Models</button>`
+            : ""
+        }
+      </div>
+      ${
+        modelsForActive.length > 0
+          ? `<select class="wc-select" data-action="set_decision_model" aria-label="Decision model">
+               <option value=""${!cfg.decisionModel ? " selected" : ""}>Connection default${effectiveConn?.model ? ` (${esc(effectiveConn.model)})` : ""}</option>
+               ${modelsForActive
+                 .map(m => `<option value="${esc(m.id)}"${cfg.decisionModel === m.id ? " selected" : ""}>${esc(m.label || m.id)}</option>`)
+                 .join("")}
+               ${customModelMissing ? `<option value="${esc(cfg.decisionModel)}" selected>${esc(cfg.decisionModel)} (custom)</option>` : ""}
+             </select>`
+          : ""
+      }
+      <div class="wc-nowrap">
+        <input class="wc-input" id="wc-decision-model-input" type="text" placeholder="${effectiveConn?.model ? `Default: ${esc(effectiveConn.model)}` : "Custom model ID (blank = default)"}" value="${esc(cfg.decisionModel)}" aria-label="Decision model override" />
+        <button class="wc-btn sm" data-action="save_decision_model_id" type="button">Save</button>
+        ${cfg.decisionModel ? `<button class="wc-btn sm" data-action="clear_decision_model_id" type="button">Clear</button>` : ""}
+      </div>
+      ${
+        catalog.modelsError
+          ? `<div class="wc-mute">Could not load models: ${esc(catalog.modelsError)}</div>`
+          : modelsForActive.length === 0
+            ? `<div class="wc-mute">${effectiveConn?.model ? `Default model: ${esc(effectiveConn.model)}. Leave blank to use it, or enter an override.` : "Leave blank to use the connection's default model, or enter a model ID."}</div>`
+            : `<div class="wc-mute wc-num">${modelsForActive.length} model(s) loaded for ${esc(effectiveConn?.name ?? catalog.modelsConnectionId)}.</div>`
+      }
+    </div>
+  `;
+}
+
 function presetErrorHint(error: string | null): string {
   if (!error) return "No preset bound to this chat";
   if (error === "NO_ACTIVE_PRESET") return "No preset linked to this chat";
@@ -233,9 +378,15 @@ export function renderHome(state: BackendStatePayload): string {
           <div class="wc-ready-row">
             <div class="wc-ready-left">
               <span class="wc-ready-label">Decision Director</span>
-              <span class="wc-ready-sub">${state.capabilities.decisions ? `Profile: ${esc(state.config.decisionProfile)}` : "Disconnected — deterministic mode"}</span>
+              <span class="wc-ready-sub">${(() => {
+                if (!state.capabilities.decisions) return "Disconnected — deterministic mode";
+                const info = resolveActiveDecisionInfo(state);
+                const modelBit = state.config.decisionModel || info.effectiveConn?.model || "";
+                const connBit = info.selectedConn?.name ?? (state.config.decisionConnectionId || info.defaultConn?.name || "default");
+                return `Profile: ${esc(state.config.decisionProfile)} · ${esc(connBit)}${modelBit ? ` / ${esc(modelBit)}` : ""}`;
+              })()}</span>
             </div>
-            <span class="wc-pill ${state.capabilities.decisions && state.config.decisionProfile !== "deterministic" ? "accent" : ""}">${state.capabilities.decisions ? "Ready" : "Off"}</span>
+            <button class="wc-pill ${state.capabilities.decisions && state.config.decisionProfile !== "deterministic" ? "accent" : ""}" data-action="go_section" data-tab="more" data-section="more_intelligence" type="button">${state.capabilities.decisions ? "Setup" : "Off"}</button>
           </div>
         </div>
         <div class="wc-row">
@@ -919,6 +1070,7 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
             ${DECISION_PROFILES.map(p => `<option value="${p}"${cfg.decisionProfile === p ? " selected" : ""}>${p[0].toUpperCase() + p.slice(1)}</option>`).join("")}
           </select>
         </div>
+        ${renderDecisionSetup(state, ui)}
         <button class="wc-btn primary" data-action="test_decision" type="button"${busy("test_decision")}>${ICONS.bolt} Test Decision Connection</button>
         ${ui.decisionTestMessage ? `<div class="wc-pill ${ui.decisionTestOk === true ? "ok" : ui.decisionTestOk === false ? "danger" : ""}" style="padding:8px 10px;border-radius:10px;white-space:normal">${esc(ui.decisionTestMessage)}</div>` : ""}
         <div class="wc-eyebrow">Surprise Sources</div>

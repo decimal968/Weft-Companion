@@ -535,30 +535,6 @@ function insertDirectorBlock(messages, directorText) {
 // src/v4/foundation/runtime.ts
 var FOUNDATION_VERSION = "4.0.0-alpha.1";
 var STORAGE_SCHEMA_VERSION = 1;
-class OperationTracker {
-  latest = new Map;
-  counter = 0;
-  begin(key) {
-    const id = ++this.counter;
-    this.latest.set(key, id);
-    return id;
-  }
-  isLatest(key, id) {
-    return this.latest.get(key) === id;
-  }
-  finish(key, id) {
-    if (this.isLatest(key, id)) {
-      this.latest.delete(key);
-    }
-  }
-  invalidate(key) {
-    this.latest.delete(key);
-  }
-  clear() {
-    this.latest.clear();
-  }
-}
-
 class Diagnostics {
   health = new Map;
   entries = [];
@@ -948,7 +924,7 @@ function reconcileCast(previous, story, turn, options = {}) {
       return null;
     }
     if (resolution.id) {
-      return state.characters.find((character2) => character2.id === resolution.id) ?? null;
+      return state.characters.find((character) => character.id === resolution.id) ?? null;
     }
     const character = createCharacterMemory(name, turn, state.characters);
     state.characters.push(character);
@@ -3531,7 +3507,7 @@ function parseOffscreenCharacter(body) {
     return null;
   const remainder = raw.slice(separator + 1).trim();
   const chunks = remainder.split("|").map(inlineText);
-  const meters2 = {
+  const meters = {
     bond: null,
     spark: null,
     heat: null
@@ -3542,7 +3518,7 @@ function parseOffscreenCharacter(body) {
     if (match) {
       const key = match[1].toLowerCase();
       const stage = (match[3] ?? match[4] ?? "").trim();
-      meters2[key] = parseMeter(stage ? `${match[2]} | ${stage}` : match[2]);
+      meters[key] = parseMeter(stage ? `${match[2]} | ${stage}` : match[2]);
       continue;
     }
     if (chunk)
@@ -3552,7 +3528,7 @@ function parseOffscreenCharacter(body) {
     name,
     presence: "offscreen",
     activity: activity.join(" | "),
-    meters: meters2
+    meters
   };
 }
 function parseAddressEntries(raw) {
@@ -4036,8 +4012,8 @@ function normalizeConfig(raw) {
     }
   }
   if (isRecord(raw.homeLayout)) {
-    const preset2 = typeof raw.homeLayout.preset === "string" && HOME_PRESETS.includes(raw.homeLayout.preset) ? raw.homeLayout.preset : base.homeLayout.preset;
-    base.homeLayout.preset = preset2;
+    const preset = typeof raw.homeLayout.preset === "string" && HOME_PRESETS.includes(raw.homeLayout.preset) ? raw.homeLayout.preset : base.homeLayout.preset;
+    base.homeLayout.preset = preset;
     if (Array.isArray(raw.homeLayout.order)) {
       const valid = raw.homeLayout.order.filter((id) => typeof id === "string" && HOME_CARD_IDS.includes(id));
       const unique = [...new Set(valid)];
@@ -4061,12 +4037,12 @@ function normalizeModules(raw) {
     return defaults;
   if (isRecord(raw) && !Array.isArray(raw)) {
     const byId = new Map(defaults.map((m) => [m.id, { ...m }]));
-    for (const [id, text2] of Object.entries(raw)) {
-      if (typeof text2 !== "string" || !text2.trim())
+    for (const [id, text] of Object.entries(raw)) {
+      if (typeof text !== "string" || !text.trim())
         continue;
       const existing = byId.get(id);
       if (existing) {
-        existing.content = text2;
+        existing.content = text;
       } else {
         byId.set(id, {
           id,
@@ -4078,7 +4054,7 @@ function normalizeModules(raw) {
           cooldownTurns: 0,
           minConfidence: 0.65,
           maxChars: 520,
-          content: text2
+          content: text
         });
       }
     }
@@ -4482,11 +4458,11 @@ function migrateV3ChatState(raw) {
       if (!name)
         continue;
       const id = createCharacterId(name, story.cast.characters);
-      const meters2 = emptyMeterMemory();
+      const meters = emptyMeterMemory();
       for (const key of ["bond", "spark", "heat"]) {
         const val = entry[key];
         if (typeof val === "number" && isValidMeterValue(Math.round(val))) {
-          meters2[key] = createRememberedMeter(key, Math.round(val), "migration", turn, null);
+          meters[key] = createRememberedMeter(key, Math.round(val), "migration", turn, null);
         }
       }
       const role = nonEmptyString(entry.role);
@@ -4506,7 +4482,7 @@ function migrateV3ChatState(raw) {
         thought: null,
         secret: nonEmptyString(entry.secret),
         activity: null,
-        meters: meters2,
+        meters,
         locks: {},
         pinned: false,
         manual: false,
@@ -4621,10 +4597,10 @@ function migrateV3ChatState(raw) {
     for (const it of raw.items) {
       if (!isRecord(it))
         continue;
-      const text2 = nonEmptyString(it.text);
-      if (!text2)
+      const text = nonEmptyString(it.text);
+      if (!text)
         continue;
-      const [name, desc, ...details] = text2.split("|").map((s) => s.trim());
+      const [name, desc, ...details] = text.split("|").map((s) => s.trim());
       if (!name)
         continue;
       story.rpg.discoveries.push({
@@ -4633,7 +4609,7 @@ function migrateV3ChatState(raw) {
         name,
         description: desc || null,
         details: details.filter(Boolean),
-        raw: text2,
+        raw: text,
         firstSeenTurn: typeof it.turn === "number" ? it.turn : turn,
         lastSeenTurn: typeof it.turn === "number" ? it.turn : turn,
         alreadyInBagOrGear: false
@@ -4693,20 +4669,20 @@ function parsePhone(input) {
       batteryRaw
     });
   }
-  const messages2 = [];
+  const messages = [];
   const headerContacts = new Set(headers.map((header) => header.contact).filter((value) => Boolean(value)));
   const fallbackContact = headerContacts.size === 1 ? [...headerContacts][0] : null;
   for (const node of bracketBlocks(input, "imsg")) {
     const body = node.body;
     const direction = bracketField(body, "side")?.toLowerCase();
-    const text2 = bracketText(body, "text");
-    if (!text2)
+    const text = bracketText(body, "text");
+    if (!text)
       continue;
-    messages2.push({
+    messages.push({
       contact: bracketField(body, "contact") ?? fallbackContact,
       direction: direction === "in" || direction === "out" ? direction : "unknown",
       time: bracketField(body, "time"),
-      text: text2,
+      text,
       status: bracketField(body, "status"),
       replyTo: bracketText(body, "reply_to"),
       reactions: bracketFields(body, "reaction")
@@ -4720,7 +4696,7 @@ function parsePhone(input) {
   }
   return {
     headers,
-    messages: messages2,
+    messages,
     typing,
     suggestedReplies: readSuggestedReplies(input, "imreplies")
   };
@@ -4769,18 +4745,18 @@ function parseDiscord(input) {
         members.push(member);
     }
   }
-  const messages2 = [];
+  const messages = [];
   for (const block of bracketBlocks(input, "dcmsg")) {
     const body = block.body;
-    const text2 = bracketText(body, "text");
-    if (!text2)
+    const text = bracketText(body, "text");
+    if (!text)
       continue;
     const color = bracketField(body, "color");
-    messages2.push({
+    messages.push({
       author: bracketField(body, "author"),
       color: color && /^#[0-9a-f]{6}$/i.test(color) ? color : null,
       time: bracketField(body, "time"),
-      text: text2,
+      text,
       replyTo: bracketText(body, "reply_to"),
       reactions: bracketFields(body, "reaction")
     });
@@ -4788,7 +4764,7 @@ function parseDiscord(input) {
   return {
     channels,
     members,
-    messages: messages2,
+    messages,
     suggestedReplies: readSuggestedReplies(input, "dcreplies")
   };
 }
@@ -4797,25 +4773,25 @@ function parseTwitter(input) {
   for (const block of bracketBlocks(input, "twpost")) {
     const replies = [];
     for (const reply of bracketBlocks(block.body, "twreply")) {
-      const text3 = bracketText(reply.body, "text");
-      if (!text3)
+      const text = bracketText(reply.body, "text");
+      if (!text)
         continue;
       replies.push({
         author: bracketField(reply.body, "author"),
         handle: bracketField(reply.body, "handle"),
         time: bracketField(reply.body, "time"),
-        text: text3
+        text
       });
     }
     const parent = removeBracketBlocks(block.body, ["replies", "twreply"]);
-    const text2 = bracketText(parent, "text");
-    if (!text2)
+    const text = bracketText(parent, "text");
+    if (!text)
       continue;
     posts.push({
       author: bracketField(parent, "author"),
       handle: bracketField(parent, "handle"),
       time: bracketField(parent, "time"),
-      text: text2,
+      text,
       metrics: bracketField(parent, "metrics"),
       replyCount: parseCount(bracketField(parent, "reply_count")),
       repostCount: parseCount(bracketField(parent, "retweet_count")),
@@ -4893,8 +4869,8 @@ function parseChoiceBlock(input) {
   for (const node of elements(block.body, "c")) {
     const kind = (node.attributes.k ?? "unknown").trim().toLowerCase();
     const parts = node.body.split("||").map((value) => value.trim());
-    const text2 = parts[0];
-    if (!text2) {
+    const text = parts[0];
+    if (!text) {
       warnings.push("EMPTY_STORY_CHOICE");
       continue;
     }
@@ -4907,7 +4883,7 @@ function parseChoiceBlock(input) {
       index: choices.length + 1,
       kind,
       heat,
-      text: text2,
+      text,
       stakes: parts[1] || null,
       requirement: parts.slice(2).join(" || ") || null,
       modifier: choiceModifier(kind),
@@ -5222,8 +5198,8 @@ function getActiveMessageContent(msg) {
   }
   return typeof msg.content === "string" ? msg.content : "";
 }
-function recoverStoryFromMessages(messages2, options) {
-  const assistantMessages = messages2.filter((m) => m.role === "assistant");
+function recoverStoryFromMessages(messages, options) {
+  const assistantMessages = messages.filter((m) => m.role === "assistant");
   let selected;
   if (options.mode === "quick") {
     const count = Math.max(1, options.limit ?? 4);
@@ -5243,12 +5219,12 @@ function recoverStoryFromMessages(messages2, options) {
   let skippedEmpty = 0;
   const warnings = new Set;
   for (const msg of selected) {
-    const text2 = getActiveMessageContent(msg);
-    if (!text2.trim()) {
+    const text = getActiveMessageContent(msg);
+    if (!text.trim()) {
       skippedEmpty++;
       continue;
     }
-    const parsed = parseWeftTurn(text2);
+    const parsed = parseWeftTurn(text);
     if (!parsed.hasStructure) {
       skippedEmpty++;
       continue;
@@ -5354,7 +5330,7 @@ function preserveManualState(previous, rebuilt) {
     }
   }
   if (inactiveThreadKeys.size > 0) {
-    next.world.activeThreads = next.world.activeThreads.filter((text2) => !inactiveThreadKeys.has(text2.trim().toLowerCase().replace(/\s+/g, " ")));
+    next.world.activeThreads = next.world.activeThreads.filter((text) => !inactiveThreadKeys.has(text.trim().toLowerCase().replace(/\s+/g, " ")));
   }
   const inactiveTimerKeys = new Set;
   for (const prevTimer of previous.world.timers) {
@@ -5466,9 +5442,9 @@ class GenerationLifecycleTracker {
   }
   discard(chatId, generationId) {
     if (generationId) {
-      const tx2 = this.byGenerationId.get(generationId);
+      const tx = this.byGenerationId.get(generationId);
       this.byGenerationId.delete(generationId);
-      if (tx2 && this.pendingByChat.get(chatId) === tx2) {
+      if (tx && this.pendingByChat.get(chatId) === tx) {
         this.pendingByChat.delete(chatId);
       }
       return;
@@ -5501,20 +5477,20 @@ function extractWeftVersionHint(name) {
   const match = /\bv?(\d+\.\d+\.\d+)\b/.exec(name);
   return match ? match[1] : null;
 }
-function snapshotFromPresetDTO(preset2, source) {
-  const schema = discoverPresetSchema(preset2);
-  const readings = readPresetVariables(preset2);
+function snapshotFromPresetDTO(preset, source) {
+  const schema = discoverPresetSchema(preset);
+  const readings = readPresetVariables(preset);
   const byName = {};
   for (const r of readings) {
     byName[r.definition.name] = r.value;
   }
   return {
-    presetId: preset2.id,
+    presetId: preset.id,
     source,
-    presetName: preset2.name,
-    cacheRevision: preset2.cache_revision,
+    presetName: preset.name,
+    cacheRevision: preset.cache_revision,
     isWeft: appearsToBeWeft(schema),
-    versionHint: extractWeftVersionHint(preset2.name),
+    versionHint: extractWeftVersionHint(preset.name),
     hasNpcLives: Boolean(findVariable(schema, "npc_lives")),
     schema,
     readings,
@@ -5634,36 +5610,36 @@ async function readActivePresetSnapshot(host, chatId, explicitPresetId, userId) 
       const shapeHint = active && typeof active === "object" ? `keys:${Object.keys(active).slice(0, 8).join(",")}` : `type:${typeof active}`;
       return emptyPresetSnapshot(`NO_ACTIVE_PRESET (${shapeHint})`);
     }
-    const preset2 = await callGetPreset(host.presets, presetId, userId);
-    if (!preset2) {
+    const preset = await callGetPreset(host.presets, presetId, userId);
+    if (!preset) {
       return emptyPresetSnapshot("PRESET_NOT_FOUND");
     }
-    return snapshotFromPresetDTO(normalizePresetShape(preset2), source);
+    return snapshotFromPresetDTO(normalizePresetShape(preset), source);
   } catch (err) {
     return emptyPresetSnapshot(err instanceof Error ? err.message : "PRESET_READ_FAILED");
   }
 }
-function normalizePresetShape(preset2) {
-  const raw = preset2;
-  const hasOrder = Array.isArray(preset2.prompt_order);
+function normalizePresetShape(preset) {
+  const raw = preset;
+  const hasOrder = Array.isArray(preset.prompt_order);
   const blocks = !hasOrder && Array.isArray(raw.blocks) ? raw.blocks : undefined;
-  const rawRev = typeof preset2.cache_revision === "number" ? preset2.cache_revision : typeof raw.cacheRevision === "number" ? raw.cacheRevision : 0;
+  const rawRev = typeof preset.cache_revision === "number" ? preset.cache_revision : typeof raw.cacheRevision === "number" ? raw.cacheRevision : 0;
   if (!hasOrder && blocks) {
     return {
-      ...preset2,
+      ...preset,
       cache_revision: rawRev,
       prompt_order: blocks
     };
   }
-  if (typeof preset2.cache_revision !== "number") {
+  if (typeof preset.cache_revision !== "number") {
     return {
-      ...preset2,
+      ...preset,
       cache_revision: rawRev
     };
   }
-  return preset2;
+  return preset;
 }
-async function applyPresetVariableChanges(host, store2, presetId, changes, reason = "Manual variable update", userId) {
+async function applyPresetVariableChanges(host, store, presetId, changes, reason = "Manual variable update", userId) {
   if (!host.presets) {
     return {
       ok: false,
@@ -5699,7 +5675,7 @@ async function applyPresetVariableChanges(host, store2, presetId, changes, reaso
     };
   }
   const current = normalizePresetShape(rawCurrent);
-  const backup = await store2.createBackup("preset", reason, {
+  const backup = await store.createBackup("preset", reason, {
     presetId: current.id,
     presetName: current.name,
     cacheRevision: current.cache_revision,
@@ -5726,11 +5702,11 @@ async function applyPresetVariableChanges(host, store2, presetId, changes, reaso
     };
   }
 }
-async function restorePresetFromBackup(host, store2, backupId, userId) {
+async function restorePresetFromBackup(host, store, backupId, userId) {
   if (!host.presets) {
     return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "PRESETS_API_UNAVAILABLE" };
   }
-  const backup = store2.getBackupById(backupId);
+  const backup = store.getBackupById(backupId);
   if (!backup || backup.kind !== "preset" || !backup.payload || typeof backup.payload !== "object") {
     return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "BACKUP_NOT_FOUND" };
   }
@@ -5781,7 +5757,7 @@ async function restorePresetFromBackup(host, store2, backupId, userId) {
   }
 }
 // src/v4/bridge/conflicts.ts
-function detectPresetConflicts(snapshot, config2) {
+function detectPresetConflicts(snapshot, config) {
   const conflicts = [];
   if (!snapshot.presetId || !snapshot.schema) {
     return {
@@ -5833,7 +5809,7 @@ function detectPresetConflicts(snapshot, config2) {
       return null;
     return { blockId: def.blockId, name: def.name, value };
   };
-  if (config2.ownership.dice === "managed" && val("dice_mode") && val("dice_mode") !== "off") {
+  if (config.ownership.dice === "managed" && val("dice_mode") && val("dice_mode") !== "off") {
     conflicts.push({
       id: "dice_overlap",
       severity: "conflict",
@@ -5845,7 +5821,7 @@ function detectPresetConflicts(snapshot, config2) {
       fix: makeFix("dice_mode", "off")
     });
   }
-  if (config2.ownership.surprise === "managed" && Number(val("surprise")) === 1) {
+  if (config.ownership.surprise === "managed" && Number(val("surprise")) === 1) {
     conflicts.push({
       id: "surprise_overlap",
       severity: "conflict",
@@ -5945,8 +5921,8 @@ var SEX_PACE_MIN_TURNS = {
   linger: 6,
   drawn: 10
 };
-function looksLikeOoc(text2) {
-  const trimmed = text2.trim();
+function looksLikeOoc(text) {
+  const trimmed = text.trim();
   return /^(\(\(|ooc\s*:|\[ooc\b|out[- ]of[- ]character)/i.test(trimmed);
 }
 function buildCompactStateLine(session) {
@@ -5967,22 +5943,22 @@ function buildCompactStateLine(session) {
     parts.push(`Timers: ${activeTimers.join("; ")}`);
   return parts.join(" | ");
 }
-function pickSurpriseSource(config2, random) {
+function pickSurpriseSource(config, random) {
   const roll = random ? random() : Math.random();
-  if (roll > config2.surpriseChance)
+  if (roll > config.surpriseChance)
     return null;
-  const enabled = SURPRISE_SOURCE_KEYS.filter((key) => config2.surpriseSources[key]);
+  const enabled = SURPRISE_SOURCE_KEYS.filter((key) => config.surpriseSources[key]);
   if (!enabled.length)
     return null;
   const idx = Math.floor((random ? random() : Math.random()) * enabled.length);
   return enabled[Math.min(idx, enabled.length - 1)];
 }
 async function runPreTurnDirector(input) {
-  const { host, session, config: config2, modules, presetVars, messages: messages2, context } = input;
+  const { host, session, config, modules, presetVars, messages, context } = input;
   const effectiveUserId = input.userId?.trim() || (typeof context.userId === "string" && context.userId.trim() ? context.userId.trim() : undefined);
-  if (!config2.enabled) {
+  if (!config.enabled) {
     return {
-      result: { messages: messages2 },
+      result: { messages },
       skippedReason: "DISABLED",
       isOoc: false,
       sceneMode: null,
@@ -5995,7 +5971,7 @@ async function runPreTurnDirector(input) {
   const genType = context.generationType ?? "normal";
   if (!isStoryGeneration(genType)) {
     return {
-      result: { messages: messages2 },
+      result: { messages },
       skippedReason: "NON_STORY_GENERATION",
       isOoc: false,
       sceneMode: null,
@@ -6005,11 +5981,11 @@ async function runPreTurnDirector(input) {
       surpriseSource: null
     };
   }
-  const latestUser = findLatestUserInput(messages2);
+  const latestUser = findLatestUserInput(messages);
   const userText = latestUser ? extractMessageText(latestUser.content) : "";
   if (userText && looksLikeOoc(userText)) {
     return {
-      result: { messages: messages2 },
+      result: { messages },
       skippedReason: "OOC_BYPASS",
       isOoc: true,
       sceneMode: null,
@@ -6033,8 +6009,8 @@ async function runPreTurnDirector(input) {
     const normTap = tap.text.trim().toLowerCase();
     const hasRollTag = new RegExp(`\\[roll\\s*:\\s*${tap.kind}\\s*\\]`, "i").test(userText);
     const matchesTap = hasRollTag || normTap.length > 0 && normUser === normTap;
-    const weftOwnsChoiceDice = String(presetVars.dice_mode ?? "off").toLowerCase() === "choices" && config2.ownership.dice !== "managed";
-    if (genType === "normal" && isFresh && matchesTap && config2.ownership.dice !== "disabled" && !weftOwnsChoiceDice) {
+    const weftOwnsChoiceDice = String(presetVars.dice_mode ?? "off").toLowerCase() === "choices" && config.ownership.dice !== "managed";
+    if (genType === "normal" && isFresh && matchesTap && config.ownership.dice !== "disabled" && !weftOwnsChoiceDice) {
       diceRoll = rollVerifiedChoice(tap.actionId, tap.kind);
       if (diceRoll) {
         directiveLines.push(diceRoll.directive);
@@ -6044,11 +6020,11 @@ async function runPreTurnDirector(input) {
       session.meta.verifiedChoiceTap = null;
     }
   }
-  const budgets = effectiveDecisionBudgets(config2);
+  const budgets = effectiveDecisionBudgets(config);
   const canEvaluate = budgets.enablePre && Boolean(host.decisions?.evaluate) && Boolean(userText.trim());
   const turn = session.story.turn + 1;
   if (canEvaluate && host.decisions?.evaluate) {
-    const history = collectStoryHistory(messages2, 6, 4000);
+    const history = collectStoryHistory(messages, 6, 4000);
     const questions = {
       is_ooc: {
         type: "noul",
@@ -6058,7 +6034,7 @@ async function runPreTurnDirector(input) {
         }
       }
     };
-    if (config2.features.dynamicModuleRouter) {
+    if (config.features.dynamicModuleRouter) {
       questions.scene_mode = {
         type: "choice",
         criteria: {
@@ -6078,7 +6054,7 @@ async function runPreTurnDirector(input) {
         }
       };
     }
-    if (config2.features.slowBurnGatekeeper) {
+    if (config.features.slowBurnGatekeeper) {
       questions.pushing_intimacy = {
         type: "noul",
         criteria: {
@@ -6100,8 +6076,8 @@ async function runPreTurnDirector(input) {
     try {
       const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
         ...effectiveUserId ? { userId: effectiveUserId } : {},
-        connection_id: config2.decisionConnectionId || undefined,
-        model: config2.decisionModel || undefined,
+        connection_id: config.decisionConnectionId || undefined,
+        model: config.decisionModel || undefined,
         state: {
           latestUser: userText.slice(0, 1200),
           recent: history.map((h) => ({ role: h.role, text: h.text.slice(0, 600) })),
@@ -6114,7 +6090,7 @@ async function runPreTurnDirector(input) {
       });
       const answers = response?.answers ?? {};
       const oocAns = readNoulAnswer(answers.is_ooc);
-      if (oocAns && oocAns.probability >= config2.thresholds.ooc) {
+      if (oocAns && oocAns.probability >= config.thresholds.ooc) {
         isOoc = true;
         appendDecisionLog(session, {
           id: `dec_${Date.now()}_pre`,
@@ -6128,7 +6104,7 @@ async function runPreTurnDirector(input) {
           errorCode: null
         });
         return {
-          result: { messages: messages2 },
+          result: { messages },
           skippedReason: "OOC_CLASSIFIED",
           isOoc: true,
           sceneMode: null,
@@ -6150,7 +6126,7 @@ async function runPreTurnDirector(input) {
       const propAns = readNoulAnswer(answers.needs_prop);
       const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
       const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
-      if (config2.features.dynamicModuleRouter) {
+      if (config.features.dynamicModuleRouter) {
         const sorted = [...modules].filter((m) => m.enabled && m.mode === "dynamic" && m.content.trim()).sort((a, b) => b.priority - a.priority);
         for (const mod of sorted) {
           const lastUsed = session.meta.moduleCooldowns[mod.id] ?? -999;
@@ -6158,9 +6134,9 @@ async function runPreTurnDirector(input) {
             continue;
           let matched = false;
           if (mod.trigger === "needs_prop") {
-            matched = Boolean(propAns && propAns.probability >= Math.max(config2.thresholds.moduleRoute, mod.minConfidence));
+            matched = Boolean(propAns && propAns.probability >= Math.max(config.thresholds.moduleRoute, mod.minConfidence));
           } else if (sceneMode && mod.trigger === sceneMode) {
-            matched = !modeAns || modeAns.confidence >= Math.max(config2.thresholds.moduleRoute, mod.minConfidence);
+            matched = !modeAns || modeAns.confidence >= Math.max(config.thresholds.moduleRoute, mod.minConfidence);
           }
           if (matched) {
             directiveLines.push(mod.content.slice(0, mod.maxChars));
@@ -6171,19 +6147,19 @@ async function runPreTurnDirector(input) {
           }
         }
       }
-      if (config2.features.slowBurnGatekeeper && intimacyAns && intimacyAns.probability >= config2.thresholds.intimacyGate && String(presetVars.intimacy_gate ?? "earned") === "earned") {
+      if (config.features.slowBurnGatekeeper && intimacyAns && intimacyAns.probability >= config.thresholds.intimacyGate && String(presetVars.intimacy_gate ?? "earned") === "earned") {
         const present = session.story.cast.characters.filter((c) => c.presence === "present");
         const bestBond = Math.max(0, ...present.map((c) => c.meters.bond?.value ?? 0));
         const bestSpark = Math.max(0, ...present.map((c) => c.meters.spark?.value ?? 0));
         const sexPace = String(presetVars.sex_pace ?? "normal");
         const minTurns = SEX_PACE_MIN_TURNS[sexPace] ?? 4;
-        if (present.length > 0 && (bestBond < config2.intimacyThresholds.minBond || bestSpark < config2.intimacyThresholds.minSpark)) {
-          directiveLines.push(`[Slow-Burn Gate] Keep escalation earned: Bond/Spark thresholds (${config2.intimacyThresholds.minBond}/${config2.intimacyThresholds.minSpark}) are not met yet. Lean into tension, deflection, or emotional footing instead.`);
+        if (present.length > 0 && (bestBond < config.intimacyThresholds.minBond || bestSpark < config.intimacyThresholds.minSpark)) {
+          directiveLines.push(`[Slow-Burn Gate] Keep escalation earned: Bond/Spark thresholds (${config.intimacyThresholds.minBond}/${config.intimacyThresholds.minSpark}) are not met yet. Lean into tension, deflection, or emotional footing instead.`);
         } else if (session.meta.intimacyTurnCount > 0 && session.meta.intimacyTurnCount < minTurns) {
           directiveLines.push(`[Slow-Burn Pacing] Active sex_pace is '${sexPace}'. Linger on the current stage without rushing ahead.`);
         }
       }
-      if (timerAns && timerAns.probability >= config2.thresholds.timerTrigger) {
+      if (timerAns && timerAns.probability >= config.thresholds.timerTrigger) {
         const topTimer = session.story.world.activeTimers[0];
         if (topTimer) {
           directiveLines.push(`[World Momentum] This beat can naturally advance the timer: "${topTimer.label}".`);
@@ -6214,16 +6190,16 @@ async function runPreTurnDirector(input) {
       });
     }
   }
-  if (config2.features.surpriseRoller && config2.ownership.surprise === "managed") {
-    const presetPct = typeof presetVars.surprise_chance === "number" && Number.isFinite(presetVars.surprise_chance) ? Math.max(0, Math.min(1, presetVars.surprise_chance / 100)) : config2.surpriseChance;
-    surpriseSource = pickSurpriseSource({ ...config2, surpriseChance: presetPct }, input.random);
+  if (config.features.surpriseRoller && config.ownership.surprise === "managed") {
+    const presetPct = typeof presetVars.surprise_chance === "number" && Number.isFinite(presetVars.surprise_chance) ? Math.max(0, Math.min(1, presetVars.surprise_chance / 100)) : config.surpriseChance;
+    surpriseSource = pickSurpriseSource({ ...config, surpriseChance: presetPct }, input.random);
     if (surpriseSource) {
       directiveLines.push(`[Surprise Beat] Weave one grounded, character-true surprise rooted in: ${surpriseSource}.`);
     }
   }
   if (directiveLines.length === 0) {
     return {
-      result: { messages: messages2 },
+      result: { messages },
       skippedReason: null,
       isOoc,
       sceneMode,
@@ -6240,7 +6216,7 @@ async function runPreTurnDirector(input) {
     ...directiveLines
   ].join(`
 `);
-  const insertion = insertDirectorBlock(messages2, blockText);
+  const insertion = insertDirectorBlock(messages, blockText);
   return {
     result: {
       messages: insertion.messages,
@@ -6264,8 +6240,8 @@ function readFallSpeed(presetVars) {
   return "slow";
 }
 async function runPostTurnPipeline(input) {
-  const { host, session, config: config2, presetVars, sourceId, messageId, content, userMessage } = input;
-  if (!config2.enabled || !content.trim()) {
+  const { host, session, config, presetVars, sourceId, messageId, content, userMessage } = input;
+  if (!config.enabled || !content.trim()) {
     return {
       applied: false,
       warnings: [],
@@ -6325,7 +6301,7 @@ async function runPostTurnPipeline(input) {
     });
     auditsAdded++;
   }
-  if (config2.features.clockValidator && reconciled.warnings.includes("CLOCK_MOVED_BACKWARD")) {
+  if (config.features.clockValidator && reconciled.warnings.includes("CLOCK_MOVED_BACKWARD")) {
     appendAuditFlag(session, {
       id: `aud_${nextTurn}_clock_back`,
       turn: nextTurn,
@@ -6336,7 +6312,7 @@ async function runPostTurnPipeline(input) {
     });
     auditsAdded++;
   }
-  if (config2.features.slopTelemetry) {
+  if (config.features.slopTelemetry) {
     const lengthCaps = {
       tiny: 150,
       brief: 150,
@@ -6367,15 +6343,15 @@ async function runPostTurnPipeline(input) {
     recordCheckpoint(session, messageId, session.story);
   }
   input.onImmediateUpdate?.();
-  const budgets = effectiveDecisionBudgets(config2);
-  const canEvaluate = budgets.enablePost && Boolean(host.decisions?.evaluate) && (config2.ownership.relations === "assisted" || config2.ownership.relations === "managed" || budgets.enableAudits);
+  const budgets = effectiveDecisionBudgets(config);
+  const canEvaluate = budgets.enablePost && Boolean(host.decisions?.evaluate) && (config.ownership.relations === "assisted" || config.ownership.relations === "managed" || budgets.enableAudits);
   let metersAdjusted = 0;
   if (canEvaluate && host.decisions?.evaluate) {
     const present = session.story.cast.characters.filter((c) => c.presence === "present");
     const primaryNpc = present[0] ?? null;
     const observedKeys = new Set((reconciled.changes?.observedMeters ?? []).map((o) => `${o.characterId}:${o.meter}`));
     const questions = {};
-    if (primaryNpc && (config2.ownership.relations === "assisted" || config2.ownership.relations === "managed")) {
+    if (primaryNpc && (config.ownership.relations === "assisted" || config.ownership.relations === "managed")) {
       if (!observedKeys.has(`${primaryNpc.id}:bond`) && !primaryNpc.locks.bond) {
         questions.bond_shift = {
           type: "score",
@@ -6438,8 +6414,8 @@ async function runPostTurnPipeline(input) {
         const effectiveUserId = input.userId?.trim() || undefined;
         const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
           ...effectiveUserId ? { userId: effectiveUserId } : {},
-          connection_id: config2.decisionConnectionId || undefined,
-          model: config2.decisionModel || undefined,
+          connection_id: config.decisionConnectionId || undefined,
+          model: config.decisionModel || undefined,
           state: {
             playerInput: userMessage.slice(0, 800),
             assistantTail: content.slice(-2400),
@@ -6450,7 +6426,7 @@ async function runPostTurnPipeline(input) {
         const answers = response?.answers ?? {};
         const fallSpeed = readFallSpeed(presetVars);
         const milestoneAns = readNoulAnswer(answers.is_milestone);
-        const milestone = Boolean(milestoneAns && milestoneAns.probability >= config2.thresholds.milestone);
+        const milestone = Boolean(milestoneAns && milestoneAns.probability >= config.thresholds.milestone);
         const rawScores = [];
         if (primaryNpc) {
           const liveNpc = session.story.cast.characters.find((c) => c.id === primaryNpc.id);
@@ -6474,7 +6450,7 @@ async function runPostTurnPipeline(input) {
                 meter,
                 previous: currentMeter,
                 turn: nextTurn,
-                ownership: config2.ownership.relations,
+                ownership: config.ownership.relations,
                 locked: Boolean(liveNpc.locks[meter]),
                 speed: fallSpeed,
                 delta: rawDelta,
@@ -6500,7 +6476,7 @@ async function runPostTurnPipeline(input) {
         ];
         for (const [qKey, kind, label] of auditMap) {
           const ans = readNoulAnswer(answers[qKey]);
-          if (ans && ans.probability >= config2.thresholds.auditFlag) {
+          if (ans && ans.probability >= config.thresholds.auditFlag) {
             appendAuditFlag(session, {
               id: `aud_${nextTurn}_${kind}`,
               turn: nextTurn,
@@ -6566,6 +6542,68 @@ async function runPostTurnDirectorSafe(input) {
 function isRealChatId(id) {
   return Boolean(id && id !== "__preview__" && id !== "__default__" && id !== "__test__");
 }
+function emptyDecisionCatalog(host) {
+  return {
+    supported: Boolean(host.decisions?.listConnections),
+    connections: [],
+    modelsSupported: Boolean(host.decisions?.getModels),
+    modelsConnectionId: "",
+    models: [],
+    error: null,
+    modelsError: null
+  };
+}
+function normalizeDecisionConnections(raw) {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? Array.isArray(raw.connections) ? raw.connections : Array.isArray(raw.data) ? raw.data : [] : [];
+  const out = [];
+  const seen = new Set;
+  for (const item of list) {
+    if (!item || typeof item !== "object")
+      continue;
+    const rec = item;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    if (!id || seen.has(id))
+      continue;
+    seen.add(id);
+    const hasKeyRaw = typeof rec.has_api_key === "boolean" ? rec.has_api_key : typeof rec.hasApiKey === "boolean" ? rec.hasApiKey : null;
+    const isDefault = Boolean(rec.is_default ?? rec.isDefault);
+    out.push({
+      id,
+      name: typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : id,
+      provider: typeof rec.provider === "string" && rec.provider.trim() ? rec.provider.trim() : "unknown",
+      model: typeof rec.model === "string" ? rec.model.trim() : "",
+      isDefault,
+      hasApiKey: hasKeyRaw
+    });
+  }
+  return out;
+}
+function normalizeDecisionModels(raw) {
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? Array.isArray(raw.models) ? raw.models : Array.isArray(raw.data) ? raw.data : [] : [];
+  const out = [];
+  const seen = new Set;
+  for (const item of list) {
+    if (typeof item === "string") {
+      const id = item.trim();
+      if (!id || seen.has(id))
+        continue;
+      seen.add(id);
+      out.push({ id, label: id });
+      continue;
+    }
+    if (!item || typeof item !== "object")
+      continue;
+    const rec = item;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    if (!id || seen.has(id))
+      continue;
+    seen.add(id);
+    const label = typeof rec.label === "string" && rec.label.trim() ? rec.label.trim() : typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : id;
+    const protocol = typeof rec.protocol === "string" && rec.protocol.trim() ? rec.protocol.trim() : undefined;
+    out.push({ id, label, ...protocol ? { protocol } : {} });
+  }
+  return out;
+}
 function healWeftXmlSafe(content) {
   let out = content;
   const pairedTags = [
@@ -6591,15 +6629,16 @@ function healWeftXmlSafe(content) {
   return out;
 }
 function attachWeftV4Backend(host) {
-  const lifecycle2 = new GenerationLifecycleTracker;
+  const lifecycle = new GenerationLifecycleTracker;
   const diagnostics = new Diagnostics(60);
-  const store2 = new WeftV4Store(host.storage, {
+  const store = new WeftV4Store(host.storage, {
     onWriteError: (_path, err) => {
       diagnostics.record("storage", "degraded", "WRITE_FAILED");
       host.log.error("[Weft Companion v4] Storage write failed:", err);
     }
   });
   const presetCache = new Map;
+  const decisionCatalogCache = new Map;
   const lastPostUserMsg = new Map;
   const userIdByChat = new Map;
   let lastUserId;
@@ -6647,30 +6686,86 @@ function attachWeftV4Backend(host) {
     const key = isRealChatId(chatId) ? chatId : "__default__";
     return presetCache.get(key) ?? presetCache.get("__default__") ?? emptyPresetSnapshot(null);
   }
+  function getCachedDecisionCatalog(userId) {
+    const key = userId?.trim() || "__default__";
+    return decisionCatalogCache.get(key) ?? decisionCatalogCache.get("__default__") ?? emptyDecisionCatalog(host);
+  }
+  async function refreshDecisionModels(effectiveUserId, connectionId, baseCatalog) {
+    const key = effectiveUserId?.trim() || "__default__";
+    const current = baseCatalog ?? getCachedDecisionCatalog(effectiveUserId);
+    const trimmedConn = connectionId.trim();
+    const next = {
+      ...current,
+      modelsSupported: Boolean(host.decisions?.getModels),
+      modelsConnectionId: trimmedConn,
+      models: [],
+      modelsError: null
+    };
+    if (!trimmedConn || !host.decisions?.getModels) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+    try {
+      const rawModels = effectiveUserId ? await host.decisions.getModels(trimmedConn, { userId: effectiveUserId }) : await host.decisions.getModels(trimmedConn);
+      next.models = normalizeDecisionModels(rawModels);
+    } catch (err) {
+      next.modelsError = err instanceof Error ? err.message : "Could not load models";
+      diagnostics.record("decisions", "degraded", "MODELS_LIST_FAILED");
+    }
+    decisionCatalogCache.set(key, next);
+    return next;
+  }
+  async function refreshDecisionCatalog(effectiveUserId, preferredConnectionId) {
+    const key = effectiveUserId?.trim() || "__default__";
+    const next = emptyDecisionCatalog(host);
+    if (!host.decisions?.listConnections) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+    try {
+      const rawConns = effectiveUserId ? await host.decisions.listConnections({ userId: effectiveUserId }) : await host.decisions.listConnections();
+      next.connections = normalizeDecisionConnections(rawConns);
+      diagnostics.record("decisions", "connected", next.connections.length > 0 ? `CONNS_${next.connections.length}` : "CONNS_EMPTY");
+    } catch (err) {
+      next.error = err instanceof Error ? err.message : "Could not list Decision connections";
+      diagnostics.record("decisions", "degraded", "CONNS_LIST_FAILED");
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+    const explicitConn = (preferredConnectionId ?? store.getConfig().decisionConnectionId ?? "").trim();
+    const fallbackConn = next.connections.find((c) => c.isDefault)?.id ?? next.connections[0]?.id ?? "";
+    const targetConn = explicitConn || fallbackConn;
+    if (!targetConn) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+    return refreshDecisionModels(effectiveUserId, targetConn, next);
+  }
   async function getSessionOrPreview(chatId) {
-    return isRealChatId(chatId) ? store2.getSession(chatId) : createChatSession("__preview__");
+    return isRealChatId(chatId) ? store.getSession(chatId) : createChatSession("__preview__");
   }
   async function safeSaveSession(session, userId) {
     if (!isRealChatId(session.chatId))
       return false;
     try {
-      await store2.saveSession(session);
+      await store.saveSession(session);
       return true;
     } catch {
       host.sendToFrontend({ type: "toast", level: "error", text: "Storage write failed \u2014 check diagnostics." }, userId);
       return false;
     }
   }
-  function buildPayload(type, session, preset2) {
-    const config2 = store2.getConfig();
-    const conflicts2 = detectPresetConflicts(preset2, config2);
+  function buildPayload(type, session, preset, userId) {
+    const config = store.getConfig();
+    const conflicts = detectPresetConflicts(preset, config);
     const minute = session.story.world.clock?.minuteOfDay ?? null;
+    const effectiveUid = resolveUserId(isRealChatId(session.chatId) ? session.chatId : undefined, userId);
     return {
       type,
       chatId: session.chatId,
       version: COMPANION_VERSION,
-      config: config2,
-      modules: store2.getModules(),
+      config,
+      modules: store.getModules(),
       publicView: buildPublicStoryView(session.story),
       rawCast: session.story.cast,
       rawWorld: session.story.world,
@@ -6680,16 +6775,17 @@ function attachWeftV4Backend(host) {
       deadlines: minute !== null ? questDeadlines(session.story.rpg, minute) : [],
       decisionLog: session.decisionLog,
       auditFlags: session.auditFlags,
+      decisionCatalog: getCachedDecisionCatalog(effectiveUid),
       preset: {
-        presetId: preset2.presetId,
-        presetName: preset2.presetName,
-        source: preset2.source,
-        cacheRevision: preset2.cacheRevision,
-        isWeft: preset2.isWeft,
-        versionHint: preset2.versionHint,
-        hasNpcLives: preset2.hasNpcLives,
-        error: preset2.error,
-        variables: preset2.readings.map((r) => ({
+        presetId: preset.presetId,
+        presetName: preset.presetName,
+        source: preset.source,
+        cacheRevision: preset.cacheRevision,
+        isWeft: preset.isWeft,
+        versionHint: preset.versionHint,
+        hasNpcLives: preset.hasNpcLives,
+        error: preset.error,
+        variables: preset.readings.map((r) => ({
           blockId: r.definition.blockId,
           blockName: r.definition.blockName,
           name: r.definition.name,
@@ -6705,8 +6801,8 @@ function attachWeftV4Backend(host) {
           step: r.definition.step
         }))
       },
-      conflicts: conflicts2,
-      backups: store2.getBackups().map((b) => ({
+      conflicts,
+      backups: store.getBackups().map((b) => ({
         id: b.id,
         createdAt: b.createdAt,
         kind: b.kind,
@@ -6722,15 +6818,15 @@ function attachWeftV4Backend(host) {
     };
   }
   function pushUpdate(session, userId, type = "state_updated", reason) {
-    const preset2 = getCachedPreset(session.chatId);
-    const payload = buildPayload(type, session, preset2);
+    const preset = getCachedPreset(session.chatId);
+    const payload = buildPayload(type, session, preset, userId);
     if (reason)
       payload.reason = reason;
     host.sendToFrontend(payload, userId);
   }
   if (typeof host.registerMessageContentProcessor === "function") {
     host.registerMessageContentProcessor((content, ctx) => {
-      if (!store2.getConfig().features.xmlAutoHealer)
+      if (!store.getConfig().features.xmlAutoHealer)
         return content;
       if (ctx?.role === "user" || ctx?.role === "system")
         return content;
@@ -6741,11 +6837,11 @@ function attachWeftV4Backend(host) {
   }
   if (typeof host.registerMacro === "function") {
     host.registerMacro("weft_state", async (ctx) => {
-      await store2.ready;
+      await store.ready;
       const id = ctx?.chatId ?? activeChatId;
       if (!isRealChatId(id))
         return "";
-      const session = await store2.getSession(id);
+      const session = await store.getSession(id);
       const w = session.story.world;
       const bits = [];
       if (w.clock)
@@ -6760,23 +6856,23 @@ function attachWeftV4Backend(host) {
       return bits.join(" | ");
     });
   }
-  host.registerInterceptor(async (messages2, context) => {
-    await store2.ready;
+  host.registerInterceptor(async (messages, context) => {
+    await store.ready;
     const chatId = context.chatId ?? activeChatId;
     if (!isRealChatId(chatId))
-      return { messages: messages2 };
+      return { messages };
     activeChatId = chatId;
-    const session = await store2.getSession(chatId);
+    const session = await store.getSession(chatId);
     const cachedPreset = presetCache.get(chatId);
-    const preset2 = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, context.userId)) || context.presetId && cachedPreset.presetId !== context.presetId ? await refreshPreset(chatId, context.presetId ?? null, context.userId) : cachedPreset;
+    const preset = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, context.userId)) || context.presetId && cachedPreset.presetId !== context.presetId ? await refreshPreset(chatId, context.presetId ?? null, context.userId) : cachedPreset;
     const genType = String(context.generationType ?? "normal");
-    const lastUser = findLatestUserInput(messages2);
+    const lastUser = findLatestUserInput(messages);
     const userText = lastUser ? extractMessageText(lastUser.content) : "";
     if (userText)
       lastPostUserMsg.set(chatId, userText);
     const hadTap = Boolean(session.meta.verifiedChoiceTap);
     const prevLogLen = session.decisionLog.length;
-    const tx = lifecycle2.beginFromInterceptor({
+    const tx = lifecycle.beginFromInterceptor({
       chatId,
       generationType: genType,
       userMessage: userText,
@@ -6791,14 +6887,14 @@ function attachWeftV4Backend(host) {
     const outcome = await runPreTurnDirector({
       host,
       session,
-      config: store2.getConfig(),
-      modules: store2.getModules(),
-      presetVars: preset2.byName,
-      messages: messages2,
+      config: store.getConfig(),
+      modules: store.getModules(),
+      presetVars: preset.byName,
+      messages,
       context,
       userId: resolvedUserId
     });
-    lifecycle2.attachDirectorOutcome(tx, {
+    lifecycle.attachDirectorOutcome(tx, {
       sceneMode: outcome.sceneMode,
       proposedCooldowns: outcome.proposedCooldowns
     });
@@ -6809,7 +6905,7 @@ function attachWeftV4Backend(host) {
     return outcome.result;
   }, 50);
   subscribe("GENERATION_STARTED", (payload) => {
-    lifecycle2.attachStarted({
+    lifecycle.attachStarted({
       generationId: typeof payload.generationId === "string" ? payload.generationId : undefined,
       chatId: typeof payload.chatId === "string" ? payload.chatId : undefined,
       targetMessageId: typeof payload.targetMessageId === "string" ? payload.targetMessageId : undefined,
@@ -6821,14 +6917,14 @@ function attachWeftV4Backend(host) {
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     const genId = typeof payload.generationId === "string" ? payload.generationId : undefined;
     if (isRealChatId(chatId))
-      lifecycle2.discard(chatId, genId);
+      lifecycle.discard(chatId, genId);
     diagnostics.record("generation", "ready", "STOPPED_DISCARDED");
   });
   subscribe("GENERATION_ENDED", async (payload) => {
-    await store2.ready;
+    await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     const genId = typeof payload.generationId === "string" ? payload.generationId : undefined;
-    const tx = lifecycle2.consumeEnded({ generationId: genId, chatId });
+    const tx = lifecycle.consumeEnded({ generationId: genId, chatId });
     if (payload.error) {
       diagnostics.record("generation", "degraded", "GENERATION_ERROR");
       return;
@@ -6858,7 +6954,7 @@ function attachWeftV4Backend(host) {
       diagnostics.record("parser", "degraded", "EMPTY_GENERATION_CONTENT");
       return;
     }
-    const session = await store2.getSession(chatId);
+    const session = await store.getSession(chatId);
     if ((kind === "regenerate" || kind === "swipe" || kind === "continue") && messageId) {
       const prior = findCheckpointBefore(session, messageId);
       if (prior) {
@@ -6866,14 +6962,14 @@ function attachWeftV4Backend(host) {
       }
     }
     const cachedPreset = presetCache.get(chatId);
-    const preset2 = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, payload.userId)) ? await refreshPreset(chatId, undefined, payload.userId) : cachedPreset;
+    const preset = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, payload.userId)) ? await refreshPreset(chatId, undefined, payload.userId) : cachedPreset;
     const sourceId = buildSourceId(messageId, tx?.targetSwipeId ?? null, genId ?? `turn-${Date.now()}`);
     const resolvedUserId = resolveUserId(chatId, payload.userId);
     const outcome = await runPostTurnDirectorSafe({
       host,
       session,
-      config: store2.getConfig(),
-      presetVars: preset2.byName,
+      config: store.getConfig(),
+      presetVars: preset.byName,
       sourceId,
       messageId,
       content,
@@ -6891,13 +6987,13 @@ function attachWeftV4Backend(host) {
       pushUpdate(session);
     }
   });
-  async function rebuildChatQuick(chatId, messages2) {
+  async function rebuildChatQuick(chatId, messages) {
     if (!isRealChatId(chatId))
       return;
-    if (!messages2 && !host.chat?.getMessages)
+    if (!messages && !host.chat?.getMessages)
       return;
-    const list = messages2 ?? await host.chat.getMessages(chatId);
-    const session = await store2.getSession(chatId);
+    const list = messages ?? await host.chat.getMessages(chatId);
+    const session = await store.getSession(chatId);
     const recovered = recoverStoryFromMessages(list, { mode: "full" });
     session.story = preserveManualState(session.story, recovered.story);
     clearCheckpoints(session);
@@ -6906,7 +7002,7 @@ function attachWeftV4Backend(host) {
     pushUpdate(session);
   }
   subscribe("MESSAGE_SWIPED", async (payload) => {
-    await store2.ready;
+    await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId))
       return;
@@ -6917,7 +7013,7 @@ function attachWeftV4Backend(host) {
     }
   });
   subscribe("MESSAGE_EDITED", async (payload) => {
-    await store2.ready;
+    await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId))
       return;
@@ -6925,7 +7021,7 @@ function attachWeftV4Backend(host) {
     await rebuildChatQuick(chatId);
   });
   subscribe("MESSAGE_DELETED", async (payload) => {
-    await store2.ready;
+    await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId))
       return;
@@ -6933,7 +7029,7 @@ function attachWeftV4Backend(host) {
     await rebuildChatQuick(chatId);
   });
   subscribe("CHAT_SWITCHED", async (payload) => {
-    await store2.ready;
+    await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : "";
     if (!isRealChatId(chatId)) {
       activeChatId = "";
@@ -6942,12 +7038,12 @@ function attachWeftV4Backend(host) {
       return;
     }
     activeChatId = chatId;
-    const session = await store2.getSession(chatId);
+    const session = await store.getSession(chatId);
     await refreshPreset(chatId, undefined, payload.userId);
     pushUpdate(session, undefined, "init_state", "chat_switch");
   });
   subscribe("PRESET_CHANGED", async (payload) => {
-    await store2.ready;
+    await store.ready;
     const presetId = typeof payload.presetId === "string" ? payload.presetId : null;
     if (!isRealChatId(activeChatId)) {
       await refreshPreset("", presetId, payload.userId);
@@ -6955,13 +7051,13 @@ function attachWeftV4Backend(host) {
       return;
     }
     await refreshPreset(activeChatId, presetId, payload.userId);
-    const session = await store2.getSession(activeChatId);
+    const session = await store.getSession(activeChatId);
     pushUpdate(session);
   });
   host.onFrontendMessage(async (payload, userId) => {
     if (!payload || typeof payload !== "object")
       return;
-    await store2.ready;
+    await store.ready;
     const type = String(payload.type ?? "");
     const explicitEmptyChat = type === "get_state" && (payload.chatId === null || payload.chatId === "");
     const incomingChatId = typeof payload.chatId === "string" ? payload.chatId : "";
@@ -6984,22 +7080,55 @@ function attachWeftV4Backend(host) {
     switch (type) {
       case "get_state": {
         const session = await getSessionOrPreview(chatId);
-        await refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId);
+        await Promise.all([
+          refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
+          refreshDecisionCatalog(effectiveUserId)
+        ]);
         pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
         return;
       }
       case "update_config": {
+        const prevConnId = store.getConfig().decisionConnectionId;
         try {
-          await store2.saveConfig(payload.config);
+          await store.saveConfig(payload.config);
         } catch {
           host.sendToFrontend({ type: "toast", level: "error", text: "Could not save settings." }, userId);
         }
+        const nextConnId = store.getConfig().decisionConnectionId;
+        if (nextConnId !== prevConnId) {
+          const catalog = getCachedDecisionCatalog(effectiveUserId);
+          const targetConn = nextConnId || catalog.connections.find((c) => c.isDefault)?.id || catalog.connections[0]?.id || "";
+          await refreshDecisionModels(effectiveUserId, targetConn, catalog);
+        }
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+      case "refresh_decision_connections": {
+        const catalog = await refreshDecisionCatalog(effectiveUserId);
+        host.sendToFrontend({
+          type: "toast",
+          level: catalog.error ? "error" : "ok",
+          text: catalog.error ? catalog.error : catalog.supported ? `Found ${catalog.connections.length} Decision connection(s).` : "Host does not expose Decision connection listing \u2014 use manual ID override."
+        }, userId);
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+      case "refresh_decision_models": {
+        const catalog = getCachedDecisionCatalog(effectiveUserId);
+        const requested = typeof payload.connectionId === "string" ? payload.connectionId.trim() : "";
+        const targetConn = requested || store.getConfig().decisionConnectionId || catalog.connections.find((c) => c.isDefault)?.id || catalog.connections[0]?.id || "";
+        const updated = await refreshDecisionModels(effectiveUserId, targetConn, catalog);
+        host.sendToFrontend({
+          type: "toast",
+          level: updated.modelsError ? "error" : "ok",
+          text: updated.modelsError ? updated.modelsError : updated.modelsSupported ? `Loaded ${updated.models.length} model(s).` : "Host does not expose Decision model listing."
+        }, userId);
         pushUpdate(await getSessionOrPreview(chatId), userId);
         return;
       }
       case "save_modules": {
         try {
-          await store2.saveModules(payload.modules);
+          await store.saveModules(payload.modules);
         } catch {
           host.sendToFrontend({ type: "toast", level: "error", text: "Could not save modules." }, userId);
         }
@@ -7015,7 +7144,7 @@ function attachWeftV4Backend(host) {
         }
         if (!Array.isArray(payload.changes) || payload.changes.length === 0)
           return;
-        const result = await applyPresetVariableChanges(host, store2, snap.presetId, payload.changes, "Companion preset variable update", effectiveUserId);
+        const result = await applyPresetVariableChanges(host, store, snap.presetId, payload.changes, "Companion preset variable update", effectiveUserId);
         if (result.snapshot)
           presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? `Updated ${result.appliedCount} setting(s).` : result.error ?? "Update failed" }, userId);
@@ -7034,7 +7163,7 @@ function attachWeftV4Backend(host) {
           pushUpdate(await getSessionOrPreview(chatId), userId);
           return;
         }
-        const result = await applyPresetVariableChanges(host, store2, snap.presetId, [{ blockId: rawChange.blockId, name: rawChange.name, value: rawChange.value }], `Preset fix: ${rawChange.name}`, effectiveUserId);
+        const result = await applyPresetVariableChanges(host, store, snap.presetId, [{ blockId: rawChange.blockId, name: rawChange.name, value: rawChange.value }], `Preset fix: ${rawChange.name}`, effectiveUserId);
         if (result.snapshot)
           presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({
@@ -7052,14 +7181,14 @@ function attachWeftV4Backend(host) {
           pushUpdate(await getSessionOrPreview(chatId), userId);
           return;
         }
-        const report = detectPresetConflicts(snap, store2.getConfig());
+        const report = detectPresetConflicts(snap, store.getConfig());
         const fixes = Array.isArray(payload.fixes) && payload.fixes.length > 0 ? payload.fixes : report.proposedFixes;
         if (!fixes.length) {
           host.sendToFrontend({ type: "toast", level: "info", text: "No automatic conflict changes needed." }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);
           return;
         }
-        const result = await applyPresetVariableChanges(host, store2, snap.presetId, fixes, "Merge & Fix Conflicts", effectiveUserId);
+        const result = await applyPresetVariableChanges(host, store, snap.presetId, fixes, "Merge & Fix Conflicts", effectiveUserId);
         if (result.snapshot)
           presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
         host.sendToFrontend({
@@ -7072,13 +7201,13 @@ function attachWeftV4Backend(host) {
       }
       case "restore_backup": {
         const backupId = typeof payload.backupId === "string" ? payload.backupId : "";
-        const backup = store2.getBackupById(backupId);
+        const backup = store.getBackupById(backupId);
         if (!backup) {
           host.sendToFrontend({ type: "toast", level: "error", text: "Backup not found." }, userId);
           return;
         }
         if (backup.kind === "preset") {
-          const result = await restorePresetFromBackup(host, store2, backupId, effectiveUserId);
+          const result = await restorePresetFromBackup(host, store, backupId, effectiveUserId);
           if (result.snapshot)
             presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
           host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? "Preset backup restored." : result.error ?? "Restore failed" }, userId);
@@ -7094,8 +7223,8 @@ function attachWeftV4Backend(host) {
             if (!rawSession || !rawSession.story) {
               throw new Error("Backup payload is missing story state.");
             }
-            const current = await store2.getSession(realId);
-            await store2.createBackup("chat", "Before restoring backup", current);
+            const current = await store.getSession(realId);
+            await store.createBackup("chat", "Before restoring backup", current);
             const restored = createChatSession(realId);
             restored.story = JSON.parse(JSON.stringify(rawSession.story));
             if (rawSession.meta && typeof rawSession.meta === "object") {
@@ -7106,7 +7235,7 @@ function attachWeftV4Backend(host) {
             if (Array.isArray(rawSession.auditFlags))
               restored.auditFlags = rawSession.auditFlags;
             clearCheckpoints(restored);
-            await store2.replaceSession(restored);
+            await store.replaceSession(restored);
             host.sendToFrontend({ type: "toast", level: "ok", text: "Chat backup restored." }, userId);
             pushUpdate(restored, userId);
           } catch (err) {
@@ -7122,7 +7251,7 @@ function attachWeftV4Backend(host) {
           host.sendToFrontend({ type: "decision_test", ok: false, message: "Decisions API not available." }, userId);
           return;
         }
-        const cfg = store2.getConfig();
+        const cfg = store.getConfig();
         const started = Date.now();
         try {
           const res = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
@@ -7146,7 +7275,7 @@ function attachWeftV4Backend(host) {
           diagnostics.record("decisions", "connected", "HEALTH_OK");
           const realId = isRealChatId(chatId) ? chatId : null;
           if (realId) {
-            const session = await store2.getSession(realId);
+            const session = await store.getSession(realId);
             appendDecisionLog(session, {
               id: `dec_${Date.now()}_test`,
               at: new Date().toISOString(),
@@ -7161,10 +7290,12 @@ function attachWeftV4Backend(host) {
             await safeSaveSession(session, userId);
             pushUpdate(session, userId);
           }
+          const activeConn = getCachedDecisionCatalog(effectiveUserId).connections.find((c) => c.id === cfg.decisionConnectionId);
+          const connLabel = cfg.decisionConnectionId ? activeConn?.name ?? cfg.decisionConnectionId : "default";
           host.sendToFrontend({
             type: "decision_test",
             ok: true,
-            message: `OK (${Date.now() - started}ms \xB7 ${res?.model ?? "default"} \xB7 p=${ans.probability.toFixed(2)})`
+            message: `OK (${Date.now() - started}ms \xB7 ${connLabel} \xB7 ${res?.model ?? (cfg.decisionModel || "default")} \xB7 p=${ans.probability.toFixed(2)})`
           }, userId);
         } catch (err) {
           diagnostics.record("decisions", "degraded", "HEALTH_FAILED");
@@ -7180,7 +7311,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat(true);
         if (!realId)
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         if (typeof payload.actionId === "string" && typeof payload.kind === "string" && typeof payload.modifier === "number") {
           session.meta.verifiedChoiceTap = {
             actionId: payload.actionId,
@@ -7203,13 +7334,13 @@ function attachWeftV4Backend(host) {
         }
         try {
           const mode = payload.mode === "quick" || payload.mode === "recent" || payload.mode === "full" || payload.mode === "selective" ? payload.mode : "full";
-          const messages2 = await host.chat.getMessages(realId);
-          const recovered = recoverStoryFromMessages(messages2, {
+          const messages = await host.chat.getMessages(realId);
+          const recovered = recoverStoryFromMessages(messages, {
             mode,
             limit: typeof payload.limit === "number" ? payload.limit : undefined
           });
-          const session = await store2.getSession(realId);
-          await store2.createBackup("chat", `Before ${mode} recovery`, session);
+          const session = await store.getSession(realId);
+          await store.createBackup("chat", `Before ${mode} recovery`, session);
           session.story = preserveManualState(session.story, recovered.story);
           clearCheckpoints(session);
           await safeSaveSession(session, userId);
@@ -7230,14 +7361,14 @@ function attachWeftV4Backend(host) {
         if (!realId)
           return;
         try {
-          const legacy = await store2.readLegacyChatState(realId);
+          const legacy = await store.readLegacyChatState(realId);
           const result = migrateV3ChatState(legacy);
           if (!result.migrated) {
             host.sendToFrontend({ type: "toast", level: "info", text: "No v3.2.0 chat state found for this chat." }, userId);
             return;
           }
-          const session = await store2.getSession(realId);
-          await store2.createBackup("chat", "Before v3 migration", session);
+          const session = await store.getSession(realId);
+          await store.createBackup("chat", "Before v3 migration", session);
           session.story = result.story;
           clearCheckpoints(session);
           await safeSaveSession(session, userId);
@@ -7256,7 +7387,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId || typeof payload.name !== "string")
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           let nextCast = addManualCharacter(session.story.cast, payload.name);
           const patch = payload.patch ?? null;
@@ -7277,7 +7408,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId || typeof payload.id !== "string")
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           session.story.cast = editManualCharacter(session.story.cast, payload.id, payload.patch ?? {});
           await safeSaveSession(session, userId);
@@ -7291,7 +7422,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId || typeof payload.id !== "string")
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           session.story.cast = deleteCharacter(session.story.cast, payload.id);
           await safeSaveSession(session, userId);
@@ -7306,7 +7437,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId)
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           const rawPatch = payload.patch ?? {};
           const patch = {};
@@ -7353,7 +7484,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId || typeof payload.text !== "string")
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           session.story.world = addManualThread(session.story.world, payload.text);
           await safeSaveSession(session, userId);
@@ -7367,7 +7498,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId || typeof payload.id !== "string" || typeof payload.status !== "string")
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           session.story.world = setThreadStatus(session.story.world, payload.id, payload.status);
           await safeSaveSession(session, userId);
@@ -7381,7 +7512,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId || typeof payload.label !== "string")
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           session.story.world = addManualTimer(session.story.world, payload.label, typeof payload.detail === "string" ? payload.detail : null, typeof payload.remainingTurns === "number" ? payload.remainingTurns : null);
           await safeSaveSession(session, userId);
@@ -7395,7 +7526,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId || typeof payload.id !== "string" || typeof payload.status !== "string")
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           session.story.world = setTimerStatus(session.story.world, payload.id, payload.status);
           await safeSaveSession(session, userId);
@@ -7409,7 +7540,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId)
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         try {
           session.story.rpg = editManualRpg(session.story.rpg, payload.patch ?? {});
           await safeSaveSession(session, userId);
@@ -7423,7 +7554,7 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId || typeof payload.id !== "string")
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         const flag = session.auditFlags.find((f) => f.id === payload.id);
         if (flag)
           flag.dismissed = true;
@@ -7435,10 +7566,10 @@ function attachWeftV4Backend(host) {
         const realId = requireChat();
         if (!realId)
           return;
-        const session = await store2.getSession(realId);
+        const session = await store.getSession(realId);
         host.sendToFrontend({
           type: "backup_export",
-          json: store2.exportSnapshot(session)
+          json: store.exportSnapshot(session)
         }, userId);
         return;
       }
@@ -7453,13 +7584,13 @@ function attachWeftV4Backend(host) {
         }
         try {
           const parsed = parseBackupJson(rawJson, realId);
-          const current = await store2.getSession(realId);
-          await store2.createBackup("chat", "Before JSON import", current);
+          const current = await store.getSession(realId);
+          await store.createBackup("chat", "Before JSON import", current);
           if (parsed.config !== undefined)
-            await store2.saveConfig(parsed.config);
+            await store.saveConfig(parsed.config);
           if (parsed.modules !== undefined)
-            await store2.saveModules(parsed.modules);
-          await store2.replaceSession(parsed.session);
+            await store.saveModules(parsed.modules);
+          await store.replaceSession(parsed.session);
           diagnostics.record("recovery", "ready", "BACKUP_IMPORTED");
           host.sendToFrontend({ type: "toast", level: "ok", text: `Imported backup (Turn ${parsed.session.story.turn}).` }, userId);
           pushUpdate(parsed.session, userId);
@@ -7470,10 +7601,10 @@ function attachWeftV4Backend(host) {
       }
     }
   });
-  store2.ready.then(() => {
+  store.ready.then(() => {
     host.log.info(`[Weft Companion v${COMPANION_VERSION}] Ready.`);
   });
-  return { store: store2, diagnostics, lifecycle: lifecycle2 };
+  return { store, diagnostics, lifecycle };
 }
 
 // src/backend.ts

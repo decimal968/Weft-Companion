@@ -211,6 +211,7 @@ button.wc-status-pill{cursor:pointer;}
   white-space:nowrap;
   letter-spacing:0.01em;
 }
+button.wc-pill{cursor:pointer;}
 .wc-pill.ok{color:var(--wc-ok);background:var(--wc-ok-soft);border-color:color-mix(in oklab,var(--wc-ok) 34%,transparent);}
 .wc-pill.warn{color:var(--wc-warn);background:var(--wc-warn-soft);border-color:color-mix(in oklab,var(--wc-warn) 36%,transparent);}
 .wc-pill.danger{color:var(--wc-danger);background:var(--wc-danger-soft);border-color:color-mix(in oklab,var(--wc-danger) 40%,transparent);}
@@ -390,6 +391,8 @@ button.wc-status-pill{cursor:pointer;}
 .wc-row-between{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;}
 .wc-stack{display:flex;flex-direction:column;gap:8px;}
 .wc-nowrap{display:flex;gap:8px;align-items:center;}
+.wc-nowrap > .wc-input{flex:1 1 auto;min-width:0;}
+.wc-nowrap > .wc-btn{flex-shrink:0;}
 
 /* Inputs (16px minimum prevents iOS/Android auto-zoom) */
 .wc-search-wrap{position:relative;display:flex;align-items:center;}

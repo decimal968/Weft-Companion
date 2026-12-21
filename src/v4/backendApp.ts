@@ -75,6 +75,31 @@ import {
 
 import { runPreTurnDirector } from "./director";
 
+export interface DecisionConnectionSummary {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+  isDefault: boolean;
+  hasApiKey: boolean | null;
+}
+
+export interface DecisionModelOption {
+  id: string;
+  label: string;
+  protocol?: string;
+}
+
+export interface DecisionCatalogState {
+  supported: boolean;
+  connections: DecisionConnectionSummary[];
+  modelsSupported: boolean;
+  modelsConnectionId: string;
+  models: DecisionModelOption[];
+  error: string | null;
+  modelsError: string | null;
+}
+
 export interface BackendStatePayload {
   type: "init_state" | "state_updated";
   reason?: "chat_switch";
@@ -91,6 +116,7 @@ export interface BackendStatePayload {
   deadlines: ReturnType<typeof questDeadlines>;
   decisionLog: ChatSessionRecord["decisionLog"];
   auditFlags: ChatSessionRecord["auditFlags"];
+  decisionCatalog: DecisionCatalogState;
   preset: {
     presetId: string | null;
     presetName: string | null;
@@ -131,6 +157,92 @@ function isRealChatId(id: string | null | undefined): id is string {
   return Boolean(id && id !== "__preview__" && id !== "__default__" && id !== "__test__");
 }
 
+function emptyDecisionCatalog(host: SpindleBackendHost): DecisionCatalogState {
+  return {
+    supported: Boolean(host.decisions?.listConnections),
+    connections: [],
+    modelsSupported: Boolean(host.decisions?.getModels),
+    modelsConnectionId: "",
+    models: [],
+    error: null,
+    modelsError: null,
+  };
+}
+
+function normalizeDecisionConnections(raw: unknown): DecisionConnectionSummary[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object"
+      ? Array.isArray((raw as { connections?: unknown }).connections)
+        ? (raw as { connections: unknown[] }).connections
+        : Array.isArray((raw as { data?: unknown }).data)
+          ? (raw as { data: unknown[] }).data
+          : []
+      : [];
+
+  const out: DecisionConnectionSummary[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const hasKeyRaw = typeof rec.has_api_key === "boolean"
+      ? rec.has_api_key
+      : typeof rec.hasApiKey === "boolean"
+        ? rec.hasApiKey
+        : null;
+    const isDefault = Boolean(rec.is_default ?? rec.isDefault);
+    out.push({
+      id,
+      name: (typeof rec.name === "string" && rec.name.trim()) ? rec.name.trim() : id,
+      provider: (typeof rec.provider === "string" && rec.provider.trim()) ? rec.provider.trim() : "unknown",
+      model: typeof rec.model === "string" ? rec.model.trim() : "",
+      isDefault,
+      hasApiKey: hasKeyRaw,
+    });
+  }
+  return out;
+}
+
+function normalizeDecisionModels(raw: unknown): DecisionModelOption[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object"
+      ? Array.isArray((raw as { models?: unknown }).models)
+        ? (raw as { models: unknown[] }).models
+        : Array.isArray((raw as { data?: unknown }).data)
+          ? (raw as { data: unknown[] }).data
+          : []
+      : [];
+
+  const out: DecisionModelOption[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (typeof item === "string") {
+      const id = item.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, label: id });
+      continue;
+    }
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const label = (typeof rec.label === "string" && rec.label.trim())
+      ? rec.label.trim()
+      : (typeof rec.name === "string" && rec.name.trim())
+        ? rec.name.trim()
+        : id;
+    const protocol = (typeof rec.protocol === "string" && rec.protocol.trim()) ? rec.protocol.trim() : undefined;
+    out.push({ id, label, ...(protocol ? { protocol } : {}) });
+  }
+  return out;
+}
+
 function healWeftXmlSafe(content: string): string {
   let out = content;
   const pairedTags = [
@@ -165,6 +277,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     },
   });
   const presetCache = new Map<string, ActivePresetSnapshot>();
+  const decisionCatalogCache = new Map<string, DecisionCatalogState>();
   const lastPostUserMsg = new Map<string, string>();
   const userIdByChat = new Map<string, string>();
   let lastUserId: string | undefined;
@@ -232,6 +345,87 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     return presetCache.get(key) ?? presetCache.get("__default__") ?? emptyPresetSnapshot(null);
   }
 
+  function getCachedDecisionCatalog(userId?: string): DecisionCatalogState {
+    const key = userId?.trim() || "__default__";
+    return decisionCatalogCache.get(key) ?? decisionCatalogCache.get("__default__") ?? emptyDecisionCatalog(host);
+  }
+
+  async function refreshDecisionModels(
+    effectiveUserId: string | undefined,
+    connectionId: string,
+    baseCatalog?: DecisionCatalogState,
+  ): Promise<DecisionCatalogState> {
+    const key = effectiveUserId?.trim() || "__default__";
+    const current = baseCatalog ?? getCachedDecisionCatalog(effectiveUserId);
+    const trimmedConn = connectionId.trim();
+    const next: DecisionCatalogState = {
+      ...current,
+      modelsSupported: Boolean(host.decisions?.getModels),
+      modelsConnectionId: trimmedConn,
+      models: [],
+      modelsError: null,
+    };
+
+    if (!trimmedConn || !host.decisions?.getModels) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+
+    try {
+      const rawModels = effectiveUserId
+        ? await host.decisions.getModels(trimmedConn, { userId: effectiveUserId })
+        : await host.decisions.getModels(trimmedConn);
+      next.models = normalizeDecisionModels(rawModels);
+    } catch (err) {
+      next.modelsError = err instanceof Error ? err.message : "Could not load models";
+      diagnostics.record("decisions", "degraded", "MODELS_LIST_FAILED");
+    }
+    decisionCatalogCache.set(key, next);
+    return next;
+  }
+
+  async function refreshDecisionCatalog(
+    effectiveUserId?: string,
+    preferredConnectionId?: string,
+  ): Promise<DecisionCatalogState> {
+    const key = effectiveUserId?.trim() || "__default__";
+    const next = emptyDecisionCatalog(host);
+
+    if (!host.decisions?.listConnections) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+
+    try {
+      const rawConns = effectiveUserId
+        ? await host.decisions.listConnections({ userId: effectiveUserId })
+        : await host.decisions.listConnections();
+      next.connections = normalizeDecisionConnections(rawConns);
+      diagnostics.record(
+        "decisions",
+        "connected",
+        next.connections.length > 0 ? `CONNS_${next.connections.length}` : "CONNS_EMPTY",
+      );
+    } catch (err) {
+      next.error = err instanceof Error ? err.message : "Could not list Decision connections";
+      diagnostics.record("decisions", "degraded", "CONNS_LIST_FAILED");
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+
+    const explicitConn = (preferredConnectionId ?? store.getConfig().decisionConnectionId ?? "").trim();
+    const fallbackConn =
+      next.connections.find(c => c.isDefault)?.id ??
+      next.connections[0]?.id ??
+      "";
+    const targetConn = explicitConn || fallbackConn;
+    if (!targetConn) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+    return refreshDecisionModels(effectiveUserId, targetConn, next);
+  }
+
   async function getSessionOrPreview(chatId: string): Promise<ChatSessionRecord> {
     return isRealChatId(chatId) ? store.getSession(chatId) : createChatSession("__preview__");
   }
@@ -251,10 +445,12 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     type: "init_state" | "state_updated",
     session: ChatSessionRecord,
     preset: ActivePresetSnapshot,
+    userId?: string,
   ): BackendStatePayload {
     const config = store.getConfig();
     const conflicts = detectPresetConflicts(preset, config);
     const minute = session.story.world.clock?.minuteOfDay ?? null;
+    const effectiveUid = resolveUserId(isRealChatId(session.chatId) ? session.chatId : undefined, userId);
 
     return {
       type,
@@ -271,6 +467,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       deadlines: minute !== null ? questDeadlines(session.story.rpg, minute) : [],
       decisionLog: session.decisionLog,
       auditFlags: session.auditFlags,
+      decisionCatalog: getCachedDecisionCatalog(effectiveUid),
       preset: {
         presetId: preset.presetId,
         presetName: preset.presetName,
@@ -320,7 +517,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     reason?: "chat_switch",
   ) {
     const preset = getCachedPreset(session.chatId);
-    const payload = buildPayload(type, session, preset);
+    const payload = buildPayload(type, session, preset, userId);
     if (reason) payload.reason = reason;
     host.sendToFrontend(payload, userId);
   }
@@ -641,17 +838,75 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     switch (type) {
       case "get_state": {
         const session = await getSessionOrPreview(chatId);
-        await refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId);
+        await Promise.all([
+          refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
+          refreshDecisionCatalog(effectiveUserId),
+        ]);
         pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
         return;
       }
 
       case "update_config": {
+        const prevConnId = store.getConfig().decisionConnectionId;
         try {
           await store.saveConfig(payload.config);
         } catch {
           host.sendToFrontend({ type: "toast", level: "error", text: "Could not save settings." }, userId);
         }
+        const nextConnId = store.getConfig().decisionConnectionId;
+        if (nextConnId !== prevConnId) {
+          const catalog = getCachedDecisionCatalog(effectiveUserId);
+          const targetConn =
+            nextConnId ||
+            catalog.connections.find(c => c.isDefault)?.id ||
+            catalog.connections[0]?.id ||
+            "";
+          await refreshDecisionModels(effectiveUserId, targetConn, catalog);
+        }
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "refresh_decision_connections": {
+        const catalog = await refreshDecisionCatalog(effectiveUserId);
+        host.sendToFrontend(
+          {
+            type: "toast",
+            level: catalog.error ? "error" : "ok",
+            text: catalog.error
+              ? catalog.error
+              : catalog.supported
+                ? `Found ${catalog.connections.length} Decision connection(s).`
+                : "Host does not expose Decision connection listing — use manual ID override.",
+          },
+          userId,
+        );
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "refresh_decision_models": {
+        const catalog = getCachedDecisionCatalog(effectiveUserId);
+        const requested = typeof payload.connectionId === "string" ? payload.connectionId.trim() : "";
+        const targetConn =
+          requested ||
+          store.getConfig().decisionConnectionId ||
+          catalog.connections.find(c => c.isDefault)?.id ||
+          catalog.connections[0]?.id ||
+          "";
+        const updated = await refreshDecisionModels(effectiveUserId, targetConn, catalog);
+        host.sendToFrontend(
+          {
+            type: "toast",
+            level: updated.modelsError ? "error" : "ok",
+            text: updated.modelsError
+              ? updated.modelsError
+              : updated.modelsSupported
+                ? `Loaded ${updated.models.length} model(s).`
+                : "Host does not expose Decision model listing.",
+          },
+          userId,
+        );
         pushUpdate(await getSessionOrPreview(chatId), userId);
         return;
       }
@@ -843,10 +1098,16 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
             await safeSaveSession(session, userId);
             pushUpdate(session, userId);
           }
+          const activeConn = getCachedDecisionCatalog(effectiveUserId).connections.find(
+            c => c.id === cfg.decisionConnectionId,
+          );
+          const connLabel = cfg.decisionConnectionId
+            ? activeConn?.name ?? cfg.decisionConnectionId
+            : "default";
           host.sendToFrontend({
             type: "decision_test",
             ok: true,
-            message: `OK (${Date.now() - started}ms · ${res?.model ?? "default"} · p=${ans.probability.toFixed(2)})`,
+            message: `OK (${Date.now() - started}ms · ${connLabel} · ${res?.model ?? (cfg.decisionModel || "default")} · p=${ans.probability.toFixed(2)})`,
           }, userId);
         } catch (err) {
           diagnostics.record("decisions", "degraded", "HEALTH_FAILED");

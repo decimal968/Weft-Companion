@@ -101,7 +101,16 @@ export interface SpindleDecisionConnection {
   provider: string;
   model: string;
   is_default?: boolean;
+  isDefault?: boolean;
   has_api_key?: boolean;
+  hasApiKey?: boolean;
+}
+
+export interface SpindleDecisionModel {
+  id: string;
+  label?: string;
+  name?: string;
+  protocol?: string;
 }
 
 export interface SpindleInterceptorContext {
@@ -139,9 +148,15 @@ export interface SpindleBackendHost {
       opts?: { signal?: AbortSignal },
     ): Promise<SpindleDecisionResponse>;
     listProviders?(): Promise<unknown[]>;
-    listConnections?(opts?: Record<string, unknown>): Promise<SpindleDecisionConnection[]>;
-    getConnection?(id: string, opts?: Record<string, unknown>): Promise<SpindleDecisionConnection | null>;
-    getModels?(id: string, opts?: Record<string, unknown>): Promise<{ id: string; label?: string; protocol?: string }[]>;
+    listConnections?(opts?: { userId?: string }): Promise<
+      | SpindleDecisionConnection[]
+      | { data?: SpindleDecisionConnection[]; connections?: SpindleDecisionConnection[] }
+    >;
+    getConnection?(id: string, opts?: { userId?: string }): Promise<SpindleDecisionConnection | null>;
+    getModels?(id: string, opts?: { userId?: string }): Promise<
+      | (SpindleDecisionModel | string)[]
+      | { data?: (SpindleDecisionModel | string)[]; models?: (SpindleDecisionModel | string)[] }
+    >;
   };
   presets?: {
     getActive(chatId?: string, userId?: string): Promise<SpindleActivePresetRef | null>;

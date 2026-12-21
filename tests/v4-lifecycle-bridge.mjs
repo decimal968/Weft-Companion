@@ -45,7 +45,7 @@ import {
 } from "../src/v4/director/index.ts";
 
 import { attachWeftV4Backend } from "../src/v4/backendApp.ts";
-import { esc, formatActionText, renderCodex } from "../src/v4/ui/views.ts";
+import { esc, formatActionText, renderCodex, renderMore } from "../src/v4/ui/views.ts";
 
 let passed = 0;
 async function test(name, fn) {
@@ -945,6 +945,169 @@ Meera pauses near the lantern.`,
   await new Promise(resolve => setTimeout(resolve, 25));
   assert.ok(decisionCalls > beforePost, "Expected post-turn Decision evaluation to run");
   assert.equal(lastDecisionUserId, "op-dec-99");
+});
+
+await test("Decision connection & model catalog: operator-scoped listing, switching, test, escaping & fallback", async () => {
+  const base = createMockHost();
+  const seenListOpts = [];
+  const seenModelCalls = [];
+  const seenEvalReqs = [];
+  const connections = [
+    {
+      id: "conn-openrouter",
+      name: "OpenRouter <b>Fast</b>",
+      provider: "openrouter",
+      model: "google/gemini-2.5-flash",
+      is_default: true,
+      has_api_key: true,
+    },
+    {
+      id: "conn-local",
+      name: "Local Ollama",
+      provider: "openai_compatible",
+      model: "qwen3:8b",
+      is_default: false,
+      has_api_key: false,
+    },
+  ];
+  const modelsByConn = {
+    "conn-openrouter": [
+      { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+      { id: "openai/gpt-4o-mini", label: "GPT-4o <mini>" },
+    ],
+    "conn-local": [
+      { id: "qwen3:8b", label: "Qwen3 8B" },
+      { id: "llama3.2:3b", label: "Llama 3.2 3B" },
+    ],
+  };
+
+  const opHost = {
+    ...base,
+    decisions: {
+      async evaluate(req, opts) {
+        seenEvalReqs.push(req);
+        return base.decisions.evaluate(req, opts);
+      },
+      async listConnections(opts) {
+        seenListOpts.push(opts);
+        if (!opts?.userId) throw new Error("userId required for listConnections");
+        return connections;
+      },
+      async getModels(id, opts) {
+        seenModelCalls.push({ id, opts });
+        if (!opts?.userId) throw new Error("userId required for getModels");
+        return modelsByConn[id] ?? [];
+      },
+    },
+    onFrontendMessage(fn) {
+      base.onFrontendMessage(fn);
+      opHost._handler = fn;
+    },
+    async sendFrontendAs(payload, uid) {
+      await opHost._handler(payload, uid);
+    },
+  };
+
+  attachWeftV4Backend(opHost);
+
+  // 1. Initial get_state loads connections + default connection's models with userId
+  await opHost.sendFrontendAs({ type: "get_state", chatId: "chat-dec-cat" }, "op-cat-1");
+  const init = [...base.sent].reverse().find(m => m.type === "init_state");
+  assert.ok(init?.decisionCatalog?.supported === true);
+  assert.equal(init.decisionCatalog.connections.length, 2);
+  assert.equal(init.decisionCatalog.modelsConnectionId, "conn-openrouter");
+  assert.equal(init.decisionCatalog.models.length, 2);
+  assert.equal(seenListOpts[0]?.userId, "op-cat-1");
+  assert.equal(seenModelCalls[0]?.id, "conn-openrouter");
+  assert.equal(seenModelCalls[0]?.opts?.userId, "op-cat-1");
+
+  // 2. Render More -> Decision Director shows selects, escapes HTML in names/labels
+  const moreHtml = renderMore(init, {
+    tab: "more",
+    castFilter: "all",
+    castSearch: "",
+    codexTab: "inventory",
+    codexSearch: "",
+    presetSearch: "",
+    revealedSpoilers: new Set(),
+    openSections: new Set(["more_intelligence"]),
+    decisionTestMessage: null,
+    decisionTestOk: null,
+    timeskipSpan: "",
+    timeskipActivity: "",
+    pendingDeleteId: null,
+    busyActions: new Set(),
+  });
+  assert.ok(moreHtml.includes('data-action="set_decision_connection"'));
+  assert.ok(moreHtml.includes('data-action="set_decision_model"'));
+  assert.ok(moreHtml.includes('id="wc-decision-model-input"'));
+  assert.ok(!moreHtml.includes("<b>Fast</b>"), "Connection names must be HTML escaped");
+  assert.ok(moreHtml.includes("&lt;b&gt;Fast&lt;/b&gt;"));
+  assert.ok(!moreHtml.includes("GPT-4o <mini>"), "Model labels must be HTML escaped");
+  assert.ok(moreHtml.includes("GPT-4o &lt;mini&gt;"));
+
+  // 3. Switching connection loads the new connection's models
+  await opHost.sendFrontendAs(
+    {
+      type: "update_config",
+      chatId: "chat-dec-cat",
+      config: { ...init.config, decisionConnectionId: "conn-local", decisionModel: "" },
+    },
+    "op-cat-1",
+  );
+  const afterSwitch = [...base.sent].reverse().find(m => m.type === "state_updated");
+  assert.equal(afterSwitch.decisionCatalog.modelsConnectionId, "conn-local");
+  assert.equal(afterSwitch.decisionCatalog.models[0].id, "qwen3:8b");
+
+  // 4. Selecting model + testing sends connection_id and model to evaluate
+  await opHost.sendFrontendAs(
+    {
+      type: "update_config",
+      chatId: "chat-dec-cat",
+      config: { ...afterSwitch.config, decisionModel: "llama3.2:3b" },
+    },
+    "op-cat-1",
+  );
+  await opHost.sendFrontendAs({ type: "test_decision", chatId: "chat-dec-cat" }, "op-cat-1");
+  const lastEval = seenEvalReqs[seenEvalReqs.length - 1];
+  assert.equal(lastEval.connection_id, "conn-local");
+  assert.equal(lastEval.model, "llama3.2:3b");
+  assert.equal(lastEval.userId, "op-cat-1");
+  const testRes = [...base.sent].reverse().find(m => m.type === "decision_test");
+  assert.ok(testRes?.ok && testRes.message.includes("Local Ollama"), `Unexpected message: ${testRes?.message}`);
+
+  // 5. Refresh connections & models endpoints respond cleanly
+  const prevListCount = seenListOpts.length;
+  await opHost.sendFrontendAs({ type: "refresh_decision_connections", chatId: "chat-dec-cat" }, "op-cat-1");
+  assert.equal(seenListOpts.length, prevListCount + 1);
+  const prevModelCount = seenModelCalls.length;
+  await opHost.sendFrontendAs({ type: "refresh_decision_models", chatId: "chat-dec-cat" }, "op-cat-1");
+  assert.equal(seenModelCalls.length, prevModelCount + 1);
+
+  // 6. Fallback when listConnections is unavailable renders manual Connection ID input
+  const noListBase = createMockHost();
+  attachWeftV4Backend(noListBase);
+  await noListBase.sendFrontend({ type: "get_state", chatId: "chat-no-list" });
+  const noListInit = [...noListBase.sent].reverse().find(m => m.type === "init_state");
+  assert.equal(noListInit.decisionCatalog.supported, false);
+  const fallbackHtml = renderMore(noListInit, {
+    tab: "more",
+    castFilter: "all",
+    castSearch: "",
+    codexTab: "inventory",
+    codexSearch: "",
+    presetSearch: "",
+    revealedSpoilers: new Set(),
+    openSections: new Set(["more_intelligence"]),
+    decisionTestMessage: null,
+    decisionTestOk: null,
+    timeskipSpan: "",
+    timeskipActivity: "",
+    pendingDeleteId: null,
+    busyActions: new Set(),
+  });
+  assert.ok(fallbackHtml.includes('id="wc-decision-conn-input"'));
+  assert.ok(fallbackHtml.includes('id="wc-decision-model-input"'));
 });
 
 console.log(`\n============================================`);
