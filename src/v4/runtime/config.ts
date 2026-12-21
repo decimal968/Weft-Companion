@@ -7,17 +7,21 @@
 import { clamp, isRecord, nonEmptyString, probability } from "../foundation/common";
 import type { MechanicOwnership } from "../engine/meters";
 
-export const COMPANION_VERSION = "4.1.0";
+export const COMPANION_VERSION = "4.2.0";
 
 export const COMPANION_THEMES = [
-  "crimson",
+  "nocturne",
+  "aurora",
+  "terracotta",
+  "paper",
   "obsidian",
-  "amber",
-  "emerald",
   "cobalt",
+  "emerald",
   "violet",
-  "rose",
+  "amber",
   "slate",
+  "rose",
+  "crimson",
   "ivory",
 ] as const;
 
@@ -164,23 +168,23 @@ export const DECISION_PROFILE_TIMEOUTS: Record<
 export const HOME_LAYOUT_PRESETS: Record<HomePreset, HomeLayoutConfig> = {
   adaptive: {
     preset: "adaptive",
-    order: ["scene", "actions", "turn_changes", "cast", "rpg", "quests", "events"],
-    hidden: [],
+    order: ["scene", "cast", "events", "quests", "rpg", "turn_changes", "actions"],
+    hidden: ["actions"],
   },
   relationship: {
     preset: "relationship",
-    order: ["scene", "cast", "actions", "turn_changes", "events", "quests", "rpg"],
-    hidden: ["rpg"],
+    order: ["scene", "cast", "events", "quests", "turn_changes", "rpg", "actions"],
+    hidden: ["rpg", "actions"],
   },
   adventure: {
     preset: "adventure",
-    order: ["scene", "rpg", "quests", "actions", "events", "turn_changes", "cast"],
-    hidden: [],
+    order: ["scene", "rpg", "quests", "events", "cast", "turn_changes", "actions"],
+    hidden: ["actions"],
   },
   minimal: {
     preset: "minimal",
-    order: ["scene", "actions", "cast", "turn_changes", "rpg", "quests", "events"],
-    hidden: ["events", "quests", "turn_changes"],
+    order: ["scene", "cast", "events", "quests", "turn_changes", "rpg", "actions"],
+    hidden: ["events", "quests", "turn_changes", "actions"],
   },
 };
 
@@ -188,7 +192,7 @@ export function createDefaultConfig(): CompanionConfig {
   return {
     schemaVersion: 4,
     enabled: true,
-    theme: "crimson",
+    theme: "nocturne",
     decisionProfile: "balanced",
     decisionConnectionId: "",
     decisionModel: "",
@@ -247,7 +251,7 @@ export function createDefaultConfig(): CompanionConfig {
     homeLayout: {
       preset: "adaptive",
       order: [...HOME_LAYOUT_PRESETS.adaptive.order],
-      hidden: [],
+      hidden: [...HOME_LAYOUT_PRESETS.adaptive.hidden],
     },
   };
 }

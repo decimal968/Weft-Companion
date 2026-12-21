@@ -60,7 +60,7 @@ export class WeftJournalShell {
     codexSearch: "",
     presetSearch: "",
     revealedSpoilers: new Set(),
-    openSections: new Set(["more_appearance"]),
+    openSections: new Set(["more_intelligence"]),
     decisionTestMessage: null,
     decisionTestOk: null,
     timeskipSpan: "",
@@ -76,7 +76,7 @@ export class WeftJournalShell {
 
     this.shellEl = document.createElement("div");
     this.shellEl.className = "wc-shell";
-    this.shellEl.setAttribute("style", themeStyleVars("crimson"));
+    this.shellEl.setAttribute("style", themeStyleVars("nocturne"));
 
     this.headerEl = document.createElement("div");
     this.headerEl.className = "wc-top";
