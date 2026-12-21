@@ -82,6 +82,15 @@ jobs:
       - name: Weft v4 character memory regression tests
         run: bun tests/v4-cast-memory.mjs
 
+      - name: Weft v4 world memory regression tests
+        run: bun tests/v4-world-memory.mjs
+
+      - name: Weft v4 codex, RPG and comms memory tests
+        run: bun tests/v4-codex-rpg-memory.mjs
+
+      - name: Weft v4 unified story engine tests
+        run: bun tests/v4-story-engine.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist
