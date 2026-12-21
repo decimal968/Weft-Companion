@@ -3760,7 +3760,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.0.4";
+var COMPANION_VERSION = "4.0.5";
 var COMPANION_THEMES = [
   "crimson",
   "obsidian",
@@ -5979,6 +5979,7 @@ function pickSurpriseSource(config2, random) {
 }
 async function runPreTurnDirector(input) {
   const { host, session, config: config2, modules, presetVars, messages: messages2, context } = input;
+  const effectiveUserId = input.userId?.trim() || (typeof context.userId === "string" && context.userId.trim() ? context.userId.trim() : undefined);
   if (!config2.enabled) {
     return {
       result: { messages: messages2 },
@@ -6098,6 +6099,7 @@ async function runPreTurnDirector(input) {
     const started = Date.now();
     try {
       const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
+        ...effectiveUserId ? { userId: effectiveUserId } : {},
         connection_id: config2.decisionConnectionId || undefined,
         model: config2.decisionModel || undefined,
         state: {
@@ -6433,7 +6435,9 @@ async function runPostTurnPipeline(input) {
     if (Object.keys(questions).length > 0) {
       const started = Date.now();
       try {
+        const effectiveUserId = input.userId?.trim() || undefined;
         const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
+          ...effectiveUserId ? { userId: effectiveUserId } : {},
           connection_id: config2.decisionConnectionId || undefined,
           model: config2.decisionModel || undefined,
           state: {
@@ -6783,6 +6787,7 @@ function attachWeftV4Backend(host) {
         modifier: session.meta.verifiedChoiceTap.modifier
       } : null
     });
+    const resolvedUserId = resolveUserId(chatId, context.userId);
     const outcome = await runPreTurnDirector({
       host,
       session,
@@ -6790,7 +6795,8 @@ function attachWeftV4Backend(host) {
       modules: store2.getModules(),
       presetVars: preset2.byName,
       messages: messages2,
-      context
+      context,
+      userId: resolvedUserId
     });
     lifecycle2.attachDirectorOutcome(tx, {
       sceneMode: outcome.sceneMode,
@@ -6862,6 +6868,7 @@ function attachWeftV4Backend(host) {
     const cachedPreset = presetCache.get(chatId);
     const preset2 = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, payload.userId)) ? await refreshPreset(chatId, undefined, payload.userId) : cachedPreset;
     const sourceId = buildSourceId(messageId, tx?.targetSwipeId ?? null, genId ?? `turn-${Date.now()}`);
+    const resolvedUserId = resolveUserId(chatId, payload.userId);
     const outcome = await runPostTurnDirectorSafe({
       host,
       session,
@@ -6873,6 +6880,7 @@ function attachWeftV4Backend(host) {
       userMessage: tx?.userMessage || lastPostUserMsg.get(chatId) || "",
       sceneMode: tx?.sceneMode ?? null,
       proposedCooldowns: tx?.proposedCooldowns,
+      userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
         pushUpdate(session);
@@ -6902,6 +6910,7 @@ function attachWeftV4Backend(host) {
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId))
       return;
+    rememberUserId(chatId, payload.userId);
     const action = String(payload.action ?? "");
     if (action === "navigated" || action === "deleted") {
       await rebuildChatQuick(chatId);
@@ -6912,6 +6921,7 @@ function attachWeftV4Backend(host) {
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId))
       return;
+    rememberUserId(chatId, payload.userId);
     await rebuildChatQuick(chatId);
   });
   subscribe("MESSAGE_DELETED", async (payload) => {
@@ -6919,6 +6929,7 @@ function attachWeftV4Backend(host) {
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId))
       return;
+    rememberUserId(chatId, payload.userId);
     await rebuildChatQuick(chatId);
   });
   subscribe("CHAT_SWITCHED", async (payload) => {
@@ -7115,6 +7126,7 @@ function attachWeftV4Backend(host) {
         const started = Date.now();
         try {
           const res = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
+            ...effectiveUserId ? { userId: effectiveUserId } : {},
             connection_id: cfg.decisionConnectionId || undefined,
             model: cfg.decisionModel || undefined,
             state: "Health check: player waves hello at a quiet train station.",

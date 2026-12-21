@@ -106,14 +106,14 @@ function buildV4Styles() {
   return `
 /* === Weft Companion v4.1 — Crimson Journal (Mobile-First, Zero-Lag) === */
 .wc-shell{
-  --wc-shell-h: calc(100dvh - 108px);
+  --wc-shell-h: calc(var(--app-scaled-viewport-height, 100dvh) - 124px);
   position:relative;
   display:flex;
   flex-direction:column;
   width:100%;
   height:var(--wc-shell-h);
   min-height:360px;
-  max-height:100dvh;
+  max-height:var(--app-scaled-viewport-height, 100dvh);
   background:
     radial-gradient(120% 42% at 50% 0%, var(--wc-bg-glow), transparent 72%),
     var(--wc-bg);
@@ -1571,7 +1571,7 @@ function renderCastList(state, ui) {
     return c.name.toLowerCase().includes(q) || c.aliases.some((a) => a.toLowerCase().includes(q)) || c.roles.some((r) => r.toLowerCase().includes(q));
   }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.presence === "present" ? -1 : 1) - (b.presence === "present" ? -1 : 1));
   if (list.length === 0) {
-    return `<div class="wc-card wc-empty"><div>No characters match this filter yet.</div><div class="wc-mute">Add one manually above or recover an existing chat.</div></div>`;
+    return `<div class="wc-card wc-empty"><div>No characters match this filter yet.</div><div class="wc-mute">Needs Weft <code>tracker_mode="compact"</code> or <code>relations="hidden"</code>, Recover Chat, or add one manually above.</div></div>`;
   }
   return list.map((c, idx) => {
     const revealed = state.config.autoRevealSpoilers || ui.revealedSpoilers.has(c.id);
@@ -2146,6 +2146,13 @@ class WeftJournalShell {
     style.textContent = buildV4Styles();
     document.head.appendChild(style);
   }
+  readUiScale() {
+    if (typeof window === "undefined")
+      return 1;
+    const raw = window.getComputedStyle(document.documentElement).getPropertyValue("--lumiverse-ui-scale");
+    const parsed = Number.parseFloat(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  }
   scheduleMeasure = () => {
     if (typeof window === "undefined")
       return;
@@ -2156,26 +2163,34 @@ class WeftJournalShell {
       const rect = this.shellEl.getBoundingClientRect();
       if (rect.top < 0 && rect.height === 0)
         return;
+      const uiScale = this.readUiScale();
       const activeTag = document.activeElement?.tagName ?? "";
       const isEditing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
       const ih = window.innerHeight || 0;
       const vvh = window.visualViewport?.height ?? ih;
       const vpTop = isEditing ? window.visualViewport?.offsetTop ?? 0 : 0;
       const vpHeight = isEditing ? vvh : Math.max(ih, vvh);
-      let available = Math.max(320, Math.floor(vpTop + vpHeight - Math.max(0, rect.top)));
+      const vpLayoutH = Math.max(320, Math.floor((vpTop + vpHeight - Math.max(0, rect.top)) / uiScale));
+      let available = vpLayoutH;
       const parent = this.root.parentElement;
+      let padTop = 0;
+      let padBot = 0;
+      let pOv = "?";
       if (parent) {
         const parentStyle = window.getComputedStyle(parent);
-        const clips = parentStyle.overflowY === "hidden" || parentStyle.overflowY === "clip";
-        if (clips && parent.clientHeight >= 320 && parent.clientHeight < available) {
-          available = parent.clientHeight;
+        pOv = parentStyle.overflowY;
+        padTop = Number.parseFloat(parentStyle.paddingTop) || 0;
+        padBot = Number.parseFloat(parentStyle.paddingBottom) || 0;
+        const innerParentH = Math.floor(parent.clientHeight - padTop - padBot);
+        const constrainsHeight = pOv === "auto" || pOv === "scroll" || pOv === "hidden" || pOv === "clip";
+        if (constrainsHeight && innerParentH >= 320) {
+          available = isEditing ? Math.min(innerParentH, vpLayoutH) : innerParentH;
         }
       }
       this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
       const diagEl = this.bodyEl.querySelector("[data-layout-diag]");
       if (diagEl) {
-        const pStyle = parent ? window.getComputedStyle(parent) : null;
-        diagEl.textContent = `Layout: shell=${Math.round(this.shellEl.getBoundingClientRect().height)} top=${Math.round(rect.top)} ih=${ih} vv=${Math.round(vvh)} ph=${parent?.clientHeight ?? 0} pov=${pStyle?.overflowY ?? "?"}`;
+        diagEl.textContent = `Layout: shell=${Math.round(this.shellEl.getBoundingClientRect().height)} lay=${available} top=${Math.round(rect.top)} ih=${ih} vv=${Math.round(vvh)} ph=${parent?.clientHeight ?? 0} pad=${Math.round(padTop)}/${Math.round(padBot)} s=${uiScale.toFixed(2)} pov=${pOv}`;
       }
     });
   };
@@ -2693,7 +2708,10 @@ ${text}` : text, { at: "end" });
         const sr = this.shellEl.getBoundingClientRect();
         const pr = this.root.parentElement;
         const pStyle = pr && typeof window !== "undefined" ? window.getComputedStyle(pr) : null;
-        const layoutLine = typeof window !== "undefined" ? `Layout: shell=${Math.round(sr.height)} top=${Math.round(sr.top)} ih=${window.innerHeight} vv=${Math.round(window.visualViewport?.height ?? 0)} ph=${pr?.clientHeight ?? 0} pov=${pStyle?.overflowY ?? "?"}` : "Layout: n/a";
+        const padTop = pStyle ? Math.round(Number.parseFloat(pStyle.paddingTop) || 0) : 0;
+        const padBot = pStyle ? Math.round(Number.parseFloat(pStyle.paddingBottom) || 0) : 0;
+        const uiScale = this.readUiScale();
+        const layoutLine = typeof window !== "undefined" ? `Layout: shell=${Math.round(sr.height)} top=${Math.round(sr.top)} ih=${window.innerHeight} vv=${Math.round(window.visualViewport?.height ?? 0)} ph=${pr?.clientHeight ?? 0} pad=${padTop}/${padBot} s=${uiScale.toFixed(2)} pov=${pStyle?.overflowY ?? "?"}` : "Layout: n/a";
         const report = [
           `Weft Companion v${this.state.version}`,
           `Turn: ${this.state.publicView.turn}`,
