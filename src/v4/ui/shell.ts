@@ -30,6 +30,7 @@ import {
   type CastFilter,
   type CodexSubTab,
   type NavTab,
+  type SettingsSubTab,
   type UiLocalState,
 } from "./views";
 
@@ -58,6 +59,7 @@ export class WeftJournalShell {
     castSearch: "",
     codexTab: "inventory",
     codexSearch: "",
+    settingsTab: "ai",
     presetSearch: "",
     revealedSpoilers: new Set(),
     openSections: new Set(["more_intelligence"]),
@@ -424,6 +426,15 @@ export class WeftJournalShell {
       case "go_section": {
         const tab = (target.dataset.tab as NavTab) ?? "more";
         const sec = target.dataset.section;
+        if (tab === "more" && sec) {
+          if (sec === "more_bridge") this.ui.settingsTab = "preset";
+          else if (sec === "more_appearance") this.ui.settingsTab = "look";
+          else if (sec === "more_maintenance" || sec === "more_ownership" || sec === "more_modules") {
+            this.ui.settingsTab = "system";
+          } else {
+            this.ui.settingsTab = "ai";
+          }
+        }
         if (sec) this.ui.openSections.add(sec);
         this.switchTab(tab);
         if (sec) {
@@ -431,6 +442,27 @@ export class WeftJournalShell {
         }
         return;
       }
+
+      case "settings_tab":
+        this.ui.settingsTab = (target.dataset.sub as SettingsSubTab) ?? "ai";
+        this.bodyEl.scrollTop = 0;
+        this.renderBody();
+        return;
+
+      case "set_decision_profile_btn":
+        if (!target.dataset.value) return;
+        this.send({ type: "update_config", config: { ...this.state.config, decisionProfile: target.dataset.value } });
+        return;
+
+      case "set_recall_mode_btn":
+        if (!target.dataset.value) return;
+        this.send({ type: "update_config", config: { ...this.state.config, memoryRecallMode: target.dataset.value } });
+        return;
+
+      case "set_composer_mode_btn":
+        if (!target.dataset.value) return;
+        this.send({ type: "update_config", config: { ...this.state.config, composerSendMode: target.dataset.value } });
+        return;
 
       case "refresh_state":
         this.showToast("info", "Syncing preset & state…");

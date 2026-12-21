@@ -824,7 +824,112 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 .wc-switch:checked{background:var(--wc-accent);border-color:var(--wc-accent);}
 .wc-switch:checked::after{left:19px;background:var(--wc-accent-ink);}
 
-/* Rich Theme Swatch Cards */
+/* Calm Grouped Settings (native mobile Settings feel — zero nested box soup!) */
+.wc-group-wrap{display:flex;flex-direction:column;gap:6px;}
+.wc-group-label{
+  padding:2px 4px 0;
+  font-family:var(--wc-font-mono);
+  font-size:0.62rem;
+  font-weight:600;
+  letter-spacing:0.1em;
+  text-transform:uppercase;
+  color:var(--wc-text-mute);
+}
+.wc-group{
+  background:var(--wc-surface);
+  border:1px solid var(--wc-border);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.045);
+  border-radius:var(--wc-r-lg);
+  overflow:hidden;
+}
+.wc-group-row{
+  padding:11px 14px;
+  border-bottom:1px solid var(--wc-border);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-height:46px;
+}
+.wc-group-row:last-child{border-bottom:0;}
+.wc-group-row.col{flex-direction:column;align-items:stretch;gap:8px;}
+.wc-group-row-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px;}
+.wc-group-row-title{font-size:0.84rem;font-weight:550;color:var(--wc-text);line-height:1.3;}
+.wc-group-row-sub{font-size:0.71rem;color:var(--wc-text-mute);line-height:1.35;}
+
+/* 2x2 / 3x1 / 4x1 Pill Segmented Control */
+.wc-seg-pills{
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:1fr;
+  gap:3px;
+  padding:3px;
+  border-radius:11px;
+  background:var(--wc-surface-alt);
+  border:1px solid var(--wc-border);
+}
+.wc-seg-pill{
+  appearance:none;
+  border:0;
+  background:transparent;
+  color:var(--wc-text-dim);
+  min-height:33px;
+  padding:0 6px;
+  border-radius:8px;
+  font-size:0.72rem;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.wc-seg-pill.active{
+  background:var(--wc-accent);
+  color:var(--wc-accent-ink);
+  box-shadow:0 1px 6px color-mix(in oklab, var(--wc-accent) 28%, transparent);
+}
+
+/* Visual Theme Preview Cards (featured 2x2) */
+.wc-theme-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.wc-theme-card{
+  appearance:none;
+  text-align:left;
+  border-radius:12px;
+  border:1.5px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  padding:8px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  cursor:pointer;
+  min-width:0;
+}
+.wc-theme-card.active{
+  border-color:var(--wc-accent);
+  background:var(--wc-accent-soft);
+}
+.wc-theme-mock{
+  height:44px;
+  border-radius:8px;
+  padding:7px 8px;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  border:1px solid rgba(128,128,128,.22);
+}
+.wc-theme-mock-bar{height:5px;width:54%;border-radius:999px;opacity:0.8;}
+.wc-theme-mock-row{display:flex;align-items:center;justify-content:space-between;}
+.wc-theme-mock-pill{height:7px;width:28px;border-radius:999px;}
+.wc-theme-mock-dot{width:7px;height:7px;border-radius:50%;}
+.wc-theme-card-foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  font-size:0.77rem;
+  font-weight:650;
+  color:var(--wc-text);
+}
+
+/* Compact Theme Swatches (legacy drawer) */
 .wc-swatch-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
 @container wc-shell (inline-size < 330px){
   .wc-swatch-grid{grid-template-columns:repeat(2,minmax(0,1fr));}

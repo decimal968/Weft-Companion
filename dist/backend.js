@@ -3745,7 +3745,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.2.0";
+var COMPANION_VERSION = "4.2.1";
 var COMPANION_THEMES = [
   "nocturne",
   "aurora",
