@@ -1509,13 +1509,20 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
       </div>
 
       <details class="wc-fold" data-section="more_ownership"${open("more_ownership")}>
-        <summary><span>Mechanic Ownership</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+        <summary><span>Mechanic Ownership</span><span class="wc-row"><span class="wc-mono wc-mute">3 live</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
         <div class="wc-fold-body" style="padding:0">
-          ${(Object.keys(cfg.ownership) as (keyof typeof cfg.ownership)[])
+          ${([
+            ["relations", "Relations (Bond/Spark/Heat)", "Assisted/Managed lets Decision AI nudge unspoken meters."],
+            ["dice", "Choice Dice", "Managed rolls on choice taps instead of Weft dice_mode."],
+            ["surprise", "Surprise Beats", "Managed injects grounded [Surprise Beat] nudges."],
+          ] as const)
             .map(
-              key => `<div class="wc-group-row">
-                <span style="text-transform:capitalize;font-size:0.82rem">${esc(key.replace(/([A-Z])/g, " $1"))}</span>
-                <select class="wc-select" style="width:auto;min-width:124px;min-height:34px;padding:4px 8px" data-action="set_ownership" data-key="${key}" aria-label="${esc(key)} ownership">
+              ([key, label, hint]) => `<div class="wc-group-row">
+                <div class="wc-group-row-main">
+                  <span class="wc-group-row-title">${label}</span>
+                  <span class="wc-group-row-sub">${hint}</span>
+                </div>
+                <select class="wc-select" style="width:auto;min-width:118px;min-height:34px;padding:4px 8px" data-action="set_ownership" data-key="${key}" aria-label="${label} ownership">
                   ${(["native", "assisted", "managed", "disabled"] as const).map(m => `<option value="${m}"${cfg.ownership[key] === m ? " selected" : ""}>${m[0].toUpperCase() + m.slice(1)}</option>`).join("")}
                 </select>
               </div>`,
