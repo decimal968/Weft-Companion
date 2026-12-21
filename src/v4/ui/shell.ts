@@ -45,6 +45,8 @@ export class WeftJournalShell {
   private readonly navEl: HTMLElement;
   private state: BackendStatePayload | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private deleteResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly busyTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private measureRaf: number | null = null;
   private searchRaf: number | null = null;
   private readonly scrollByTab = new Map<NavTab, number>();
@@ -61,6 +63,8 @@ export class WeftJournalShell {
     decisionTestOk: null,
     timeskipSpan: "",
     timeskipActivity: "",
+    pendingDeleteId: null,
+    busyActions: new Set(),
   };
 
   constructor(host: SpindleFrontendHost, root: HTMLElement) {
@@ -136,8 +140,34 @@ export class WeftJournalShell {
     });
   };
 
+  private markBusy(actionKey: string): boolean {
+    if (this.ui.busyActions.has(actionKey)) return false;
+    this.ui.busyActions.add(actionKey);
+    const prev = this.busyTimers.get(actionKey);
+    if (prev) clearTimeout(prev);
+    this.busyTimers.set(
+      actionKey,
+      setTimeout(() => {
+        this.busyTimers.delete(actionKey);
+        if (this.ui.busyActions.delete(actionKey)) {
+          this.renderBody();
+        }
+      }, 10_000),
+    );
+    this.renderBody();
+    return true;
+  }
+
+  private clearAllBusy(): void {
+    if (this.busyTimers.size === 0 && this.ui.busyActions.size === 0) return;
+    for (const timer of this.busyTimers.values()) clearTimeout(timer);
+    this.busyTimers.clear();
+    this.ui.busyActions.clear();
+  }
+
   update(payload: BackendStatePayload): void {
     this.state = payload;
+    this.clearAllBusy();
     const themeStyle = themeStyleVars(payload.config.theme);
     const currentH = this.shellEl.style.getPropertyValue("--wc-shell-h");
     this.shellEl.setAttribute("style", themeStyle);
@@ -147,12 +177,22 @@ export class WeftJournalShell {
   }
 
   setDecisionTest(ok: boolean, message: string): void {
+    this.ui.busyActions.delete("test_decision");
+    const timer = this.busyTimers.get("test_decision");
+    if (timer) {
+      clearTimeout(timer);
+      this.busyTimers.delete("test_decision");
+    }
     this.ui.decisionTestOk = ok;
     this.ui.decisionTestMessage = message;
     this.renderBody();
   }
 
   showToast(level: "ok" | "error" | "info", text: string): void {
+    if (this.ui.busyActions.size > 0) {
+      this.clearAllBusy();
+      this.renderBody();
+    }
     this.toastEl.className = `wc-toast ${level === "ok" ? "ok" : level === "error" ? "error" : ""}`;
     this.toastEl.textContent = text;
     this.toastEl.hidden = false;
@@ -176,6 +216,9 @@ export class WeftJournalShell {
 
   destroy(): void {
     if (this.toastTimer) clearTimeout(this.toastTimer);
+    if (this.deleteResetTimer) clearTimeout(this.deleteResetTimer);
+    for (const timer of this.busyTimers.values()) clearTimeout(timer);
+    this.busyTimers.clear();
     if (this.measureRaf !== null && typeof window !== "undefined") {
       window.cancelAnimationFrame(this.measureRaf);
     }
@@ -398,6 +441,30 @@ export class WeftJournalShell {
         this.send({ type: "edit_world", patch: { phase: target.dataset.phase, locks: { phase: true } } });
         return;
 
+      case "save_world_scene": {
+        const clockEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-edit-clock");
+        const placeEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-edit-place");
+        const weatherEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-edit-weather");
+        const clock = clockEl?.value.trim() ?? "";
+        const place = placeEl?.value.trim() ?? "";
+        const weather = weatherEl?.value.trim() ?? "";
+        const patch: Record<string, unknown> = {};
+        const locks: Record<string, boolean> = {};
+        if (clock) {
+          patch.clock = clock;
+          locks.clock = true;
+        }
+        if (place) {
+          patch.place = place;
+          locks.place = true;
+        }
+        patch.weather = weather;
+        locks.weather = Boolean(weather);
+        patch.locks = locks;
+        this.send({ type: "edit_world", patch });
+        return;
+      }
+
       case "add_character": {
         const nameEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-add-npc-name");
         const roleEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-add-npc-role");
@@ -424,6 +491,30 @@ export class WeftJournalShell {
         const field = target.dataset.field;
         if (!field) return;
         this.send({ type: "edit_character", id: target.dataset.id, patch: { locks: { [field]: target.dataset.locked !== "1" } } });
+        return;
+      }
+
+      case "delete_character": {
+        const id = target.dataset.id;
+        if (!id) return;
+        if (this.ui.pendingDeleteId !== id) {
+          this.ui.pendingDeleteId = id;
+          if (this.deleteResetTimer) clearTimeout(this.deleteResetTimer);
+          this.deleteResetTimer = setTimeout(() => {
+            if (this.ui.pendingDeleteId === id) {
+              this.ui.pendingDeleteId = null;
+              this.updateListOnly("cast");
+            }
+          }, 4000);
+          this.updateListOnly("cast");
+          return;
+        }
+        this.ui.pendingDeleteId = null;
+        if (this.deleteResetTimer) {
+          clearTimeout(this.deleteResetTimer);
+          this.deleteResetTimer = null;
+        }
+        this.send({ type: "delete_character", id });
         return;
       }
 
@@ -519,7 +610,19 @@ export class WeftJournalShell {
         return;
       }
 
+      case "apply_preset_fix": {
+        const blockId = target.dataset.block;
+        const name = target.dataset.name;
+        const rawVal = target.dataset.value ?? "";
+        const value = target.dataset.kind === "number" ? Number(rawVal) : rawVal;
+        if (!blockId || !name) return;
+        if (!this.markBusy("apply_preset_fix")) return;
+        this.send({ type: "apply_preset_fix", change: { blockId, name, value } });
+        return;
+      }
+
       case "merge_conflicts":
+        if (!this.markBusy("merge_conflicts")) return;
         this.send({ type: "merge_conflicts" });
         return;
 
@@ -528,6 +631,7 @@ export class WeftJournalShell {
         return;
 
       case "test_decision":
+        if (!this.markBusy("test_decision")) return;
         this.ui.decisionTestMessage = "Testing connection…";
         this.ui.decisionTestOk = null;
         this.renderBody();
@@ -535,16 +639,30 @@ export class WeftJournalShell {
         return;
 
       case "recover_chat":
+        if (!this.markBusy("recover_chat")) return;
         this.send({ type: "recover_chat", mode: target.dataset.mode ?? "full" });
         return;
 
       case "migrate_v3":
+        if (!this.markBusy("migrate_v3")) return;
         this.send({ type: "migrate_v3" });
         return;
 
       case "export_backup":
         this.send({ type: "export_backup" });
         return;
+
+      case "import_backup": {
+        const box = this.bodyEl.querySelector<HTMLTextAreaElement>("#wc-import-backup-json");
+        const json = box?.value.trim() ?? "";
+        if (!json) {
+          this.showToast("error", "Paste backup JSON first.");
+          return;
+        }
+        if (!this.markBusy("import_backup")) return;
+        this.send({ type: "import_backup", json });
+        return;
+      }
 
       case "copy_diagnostics": {
         const report = [

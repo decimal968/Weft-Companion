@@ -73,9 +73,11 @@ export function setup(ctx: SpindleFrontendHost): () => void {
     const title = document.createElement("strong");
     title.textContent = `Weft Companion Bridge · ${version}`;
     const info = document.createElement("div");
-    info.textContent = payload.preset.isWeft
-      ? `${payload.preset.variables.length} schema variables synced · ${conflicts} conflict(s).`
-      : "Active preset is not Weft Slow Burn (read-only mode).";
+    info.textContent = !payload.preset.presetId
+      ? `No active preset linked (${payload.preset.error ?? "unlinked"}).`
+      : payload.preset.isWeft
+        ? `${payload.preset.variables.length} schema variables synced · ${conflicts} conflict(s).`
+        : "Active preset is not Weft Slow Burn (read-only mode).";
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = "Open Weft Companion";
@@ -91,10 +93,17 @@ export function setup(ctx: SpindleFrontendHost): () => void {
     const type = payload.type;
     if ((type === "init_state" || type === "state_updated") && payload.publicView) {
       const statePayload = payload as unknown as BackendStatePayload;
-      if (type === "init_state" && statePayload.chatId && activeChatId && statePayload.chatId !== "__preview__" && statePayload.chatId !== activeChatId) {
+      const isChatSwitch = statePayload.reason === "chat_switch";
+      if (isChatSwitch && statePayload.chatId && statePayload.chatId !== "__preview__") {
+        activeChatId = statePayload.chatId;
+      } else if (
+        statePayload.chatId &&
+        activeChatId &&
+        statePayload.chatId !== "__preview__" &&
+        statePayload.chatId !== activeChatId
+      ) {
         return;
-      }
-      if (!activeChatId && statePayload.chatId && statePayload.chatId !== "__preview__") {
+      } else if (!activeChatId && statePayload.chatId && statePayload.chatId !== "__preview__") {
         activeChatId = statePayload.chatId;
       }
       shell?.update(statePayload);

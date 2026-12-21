@@ -102,8 +102,8 @@ export async function readActivePresetSnapshot(
     let presetId = explicitPresetId ?? null;
     let source = explicitPresetId ? "event" : "none";
 
+    let active: unknown = null;
     if (!presetId) {
-      let active: unknown = null;
       const scopedId = chatId && chatId !== "default" && chatId !== "__preview__" ? chatId : undefined;
       try {
         active = await host.presets.getActive(scopedId);
@@ -145,7 +145,11 @@ export async function readActivePresetSnapshot(
     }
 
     if (!presetId) {
-      return emptyPresetSnapshot("NO_ACTIVE_PRESET");
+      const shapeHint =
+        active && typeof active === "object"
+          ? `keys:${Object.keys(active as Record<string, unknown>).slice(0, 8).join(",")}`
+          : `type:${typeof active}`;
+      return emptyPresetSnapshot(`NO_ACTIVE_PRESET (${shapeHint})`);
     }
 
     const preset = await host.presets.get(presetId);
@@ -215,8 +219,8 @@ export async function applyPresetVariableChanges(
     return { ok: true, backupId: null, snapshot: snap, appliedCount: 0, error: null };
   }
 
-  const current = await host.presets.get(presetId);
-  if (!current) {
+  const rawCurrent = await host.presets.get(presetId);
+  if (!rawCurrent) {
     return {
       ok: false,
       backupId: null,
@@ -225,6 +229,7 @@ export async function applyPresetVariableChanges(
       error: "PRESET_NOT_FOUND",
     };
   }
+  const current = normalizePresetShape(rawCurrent);
 
   // Backup existing promptVariables before mutating
   const backup = await store.createBackup("preset", reason, {
@@ -246,7 +251,7 @@ export async function applyPresetVariableChanges(
     );
 
     const updated = await host.presets.update(current.id, prepared);
-    const snapshot = snapshotFromPresetDTO(updated, "sync");
+    const snapshot = snapshotFromPresetDTO(normalizePresetShape(updated), "sync");
 
     return {
       ok: true,

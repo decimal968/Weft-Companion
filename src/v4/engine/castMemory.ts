@@ -826,14 +826,20 @@ export function editManualCharacter(
 
       if (value === undefined) continue;
 
-      character.meters[meter] = value === null
-        ? null
-        : createRememberedMeter(
-            meter,
-            value,
-            "manual",
-            state.turn,
-          );
+      if (value === null) {
+        character.meters[meter] = null;
+      } else {
+        const rounded = Math.round(Number(value));
+        if (!Number.isFinite(rounded)) {
+          throw new RangeError("Invalid relationship meter");
+        }
+        character.meters[meter] = createRememberedMeter(
+          meter,
+          rounded,
+          "manual",
+          state.turn,
+        );
+      }
     }
   }
 
@@ -841,6 +847,19 @@ export function editManualCharacter(
 
   character.lastUpdatedTurn = state.turn;
 
+  return state;
+}
+
+export function deleteCharacter(
+  previous: CastMemory,
+  id: string,
+): CastMemory {
+  const state = cloneCast(previous);
+  const idx = state.characters.findIndex(character => character.id === id);
+  if (idx < 0) {
+    throw new Error(`Character not found: ${id}`);
+  }
+  state.characters.splice(idx, 1);
   return state;
 }
 

@@ -5,6 +5,9 @@
  * Bridges registerInterceptor (which has generationType but no generationId)
  * with GENERATION_STARTED / GENERATION_ENDED / GENERATION_STOPPED events
  * (where GENERATION_ENDED has no generationType or quiet flag).
+ *
+ * Handles either event ordering (interceptor-before-started OR started-before-interceptor)
+ * and keeps background alternative swipes isolated from active foreground turns.
  */
 
 import type { GenerationKind } from "../foundation/messages";
@@ -17,6 +20,8 @@ export interface PendingGeneration {
   targetSwipeId: number | null;
   backgroundSwipe: boolean;
   userMessage: string;
+  sceneMode: string | null;
+  proposedCooldowns: Record<string, number>;
   verifiedTap: {
     actionId: string;
     text: string;
@@ -25,6 +30,8 @@ export interface PendingGeneration {
   } | null;
   startedAt: number;
 }
+
+const PRE_STARTED_MERGE_WINDOW_MS = 15_000;
 
 export class GenerationLifecycleTracker {
   private readonly pendingByChat = new Map<string, PendingGeneration>();
@@ -36,19 +43,41 @@ export class GenerationLifecycleTracker {
     userMessage: string;
     verifiedTap?: PendingGeneration["verifiedTap"];
   }): PendingGeneration {
+    const existing = this.pendingByChat.get(input.chatId);
+    const canMergeStarted =
+      existing &&
+      existing.generationId !== null &&
+      Date.now() - existing.startedAt < PRE_STARTED_MERGE_WINDOW_MS;
+
     const tx: PendingGeneration = {
       chatId: input.chatId,
-      generationId: null,
+      generationId: canMergeStarted ? existing.generationId : null,
       generationType: input.generationType || "normal",
-      targetMessageId: null,
-      targetSwipeId: null,
-      backgroundSwipe: false,
+      targetMessageId: canMergeStarted ? existing.targetMessageId : null,
+      targetSwipeId: canMergeStarted ? existing.targetSwipeId : null,
+      backgroundSwipe: canMergeStarted ? existing.backgroundSwipe : false,
       userMessage: input.userMessage,
+      sceneMode: null,
+      proposedCooldowns: {},
       verifiedTap: input.verifiedTap ?? null,
       startedAt: Date.now(),
     };
-    this.pendingByChat.set(input.chatId, tx);
+
+    if (!tx.backgroundSwipe) {
+      this.pendingByChat.set(input.chatId, tx);
+    }
+    if (tx.generationId) {
+      this.byGenerationId.set(tx.generationId, tx);
+    }
     return tx;
+  }
+
+  attachDirectorOutcome(
+    tx: PendingGeneration,
+    outcome: { sceneMode: string | null; proposedCooldowns: Record<string, number> },
+  ): void {
+    tx.sceneMode = outcome.sceneMode;
+    tx.proposedCooldowns = { ...outcome.proposedCooldowns };
   }
 
   attachStarted(payload: {
@@ -61,27 +90,32 @@ export class GenerationLifecycleTracker {
     const chatId = payload.chatId ?? "";
     if (!chatId) return null;
 
-    let tx = this.pendingByChat.get(chatId);
-    if (!tx) {
+    const isBackground = Boolean(payload.backgroundSwipe);
+    let tx = !isBackground ? this.pendingByChat.get(chatId) : undefined;
+    if (!tx || (tx.generationId && payload.generationId && tx.generationId !== payload.generationId)) {
       tx = {
         chatId,
         generationId: null,
         generationType: "normal",
         targetMessageId: null,
         targetSwipeId: null,
-        backgroundSwipe: false,
+        backgroundSwipe: isBackground,
         userMessage: "",
+        sceneMode: null,
+        proposedCooldowns: {},
         verifiedTap: null,
         startedAt: Date.now(),
       };
-      this.pendingByChat.set(chatId, tx);
+      if (!isBackground) {
+        this.pendingByChat.set(chatId, tx);
+      }
     }
 
     tx.generationId = payload.generationId ?? tx.generationId;
     tx.targetMessageId = payload.targetMessageId ?? tx.targetMessageId;
     tx.targetSwipeId =
       typeof payload.targetSwipeId === "number" ? payload.targetSwipeId : tx.targetSwipeId;
-    tx.backgroundSwipe = Boolean(payload.backgroundSwipe);
+    tx.backgroundSwipe = isBackground;
 
     if (tx.generationId) {
       this.byGenerationId.set(tx.generationId, tx);
@@ -107,7 +141,16 @@ export class GenerationLifecycleTracker {
   }
 
   discard(chatId: string, generationId?: string): void {
-    if (generationId) this.byGenerationId.delete(generationId);
+    if (generationId) {
+      const tx = this.byGenerationId.get(generationId);
+      this.byGenerationId.delete(generationId);
+      if (tx && this.pendingByChat.get(chatId) === tx) {
+        this.pendingByChat.delete(chatId);
+      }
+      return;
+    }
+    const tx = this.pendingByChat.get(chatId);
+    if (tx?.generationId) this.byGenerationId.delete(tx.generationId);
     this.pendingByChat.delete(chatId);
   }
 

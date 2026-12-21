@@ -256,7 +256,7 @@ export function parseRelations(
   }
 
   return {
-    mode: block.attributes.st || null,
+    mode: block.attributes.st || block.attributes.mode || null,
     profiles,
   };
 }

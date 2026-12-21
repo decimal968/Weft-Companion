@@ -174,6 +174,11 @@ button.wc-status-pill{cursor:pointer;}
 .wc-status-pill.danger{color:var(--wc-danger);background:var(--wc-danger-soft);border-color:color-mix(in oklab,var(--wc-danger) 42%,transparent);}
 .wc-status-pill.accent{color:var(--wc-accent-text);background:var(--wc-accent-soft);border-color:color-mix(in oklab,var(--wc-accent) 42%,transparent);}
 .wc-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0;}
+@container wc-shell (inline-size <= 350px){
+  .wc-health{gap:4px;}
+  .wc-status-pill{padding:0 7px;gap:4px;font-size:0.68rem;min-height:26px;}
+  .wc-top .wc-icon-btn{width:32px;height:32px;min-width:32px;min-height:32px;}
+}
 
 .wc-icon-btn{
   flex:0 0 auto;
@@ -482,6 +487,7 @@ button.wc-status-pill{cursor:pointer;}
 .wc-btn.xs{min-height:30px;padding:0 9px;font-size:0.72rem;border-radius:8px;}
 .wc-btn.active{background:var(--wc-accent-soft);border-color:var(--wc-accent);color:var(--wc-accent-text);}
 .wc-btn.danger{color:var(--wc-danger);border-color:color-mix(in oklab,var(--wc-danger) 40%,transparent);background:var(--wc-danger-soft);}
+.wc-btn:disabled,.wc-btn[aria-busy="true"]{opacity:0.58;cursor:wait;pointer-events:none;}
 .wc-btn-grow{flex:1 1 0;min-width:120px;}
 
 .wc-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
@@ -691,6 +697,8 @@ button.wc-status-pill{cursor:pointer;}
 }
 .wc-details[open] > summary{border-radius:16px 16px 0 0;}
 .wc-details > summary::-webkit-details-marker{display:none;}
+.wc-details > summary > span:first-child{min-width:0;flex:1 1 auto;}
+.wc-details > summary > span.wc-row{flex-wrap:nowrap;flex-shrink:0;gap:6px;}
 .wc-details-chev{display:flex;color:var(--wc-text-mute);transform:rotate(0deg);flex-shrink:0;}
 .wc-details[open] > summary .wc-details-chev{transform:rotate(180deg);}
 .wc-details-body{
@@ -1541,8 +1549,17 @@ function renderCastList(state, ui) {
         <div class="wc-row">
           <button class="wc-btn xs wc-num" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="bond" data-delta="-2" type="button">Bond −2</button>
           <button class="wc-btn xs wc-num" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="bond" data-delta="2" type="button">Bond +2</button>
-          <button class="wc-btn xs${c.locks.bond ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="bond" data-locked="${c.locks.bond ? "1" : "0"}" type="button">${c.locks.bond ? ICONS.lock : ICONS.unlock} Bond</button>
-          <button class="wc-btn xs${c.locks.spark ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="spark" data-locked="${c.locks.spark ? "1" : "0"}" type="button">${c.locks.spark ? ICONS.lock : ICONS.unlock} Spark</button>
+          <button class="wc-btn xs wc-num" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="spark" data-delta="-2" type="button">Spark −2</button>
+          <button class="wc-btn xs wc-num" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="spark" data-delta="2" type="button">Spark +2</button>
+          ${c.meters.heat ? `<button class="wc-btn xs wc-num" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="heat" data-delta="-5" type="button">Heat −5</button><button class="wc-btn xs wc-num" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="heat" data-delta="5" type="button">Heat +5</button>` : ""}
+        </div>
+        <div class="wc-row-between">
+          <div class="wc-row">
+            <button class="wc-btn xs${c.locks.bond ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="bond" data-locked="${c.locks.bond ? "1" : "0"}" type="button">${c.locks.bond ? ICONS.lock : ICONS.unlock} Bond</button>
+            <button class="wc-btn xs${c.locks.spark ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="spark" data-locked="${c.locks.spark ? "1" : "0"}" type="button">${c.locks.spark ? ICONS.lock : ICONS.unlock} Spark</button>
+            <button class="wc-btn xs${c.locks.heat ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="heat" data-locked="${c.locks.heat ? "1" : "0"}" type="button">${c.locks.heat ? ICONS.lock : ICONS.unlock} Heat</button>
+          </div>
+          <button class="wc-btn xs${ui.pendingDeleteId === c.id ? " danger" : ""}" data-action="delete_character" data-id="${esc(c.id)}" type="button">${ui.pendingDeleteId === c.id ? "Confirm?" : "Delete"}</button>
         </div>
         ${c.mood || c.outfit || c.activity || c.want ? `<div class="wc-row">
                  ${c.mood ? `<span class="wc-pill">Mood: ${esc(c.mood)}</span>` : ""}
@@ -1615,6 +1632,16 @@ function renderWorld(state, ui) {
         ${PHASES.map((p) => `<button class="wc-chip${w.phase === p ? " active" : ""}" data-action="set_world_phase_btn" data-phase="${p}" type="button">${p}</button>`).join("")}
       </div>
     </div>
+
+    <details class="wc-details" data-section="world_edit_scene"${ui.openSections.has("world_edit_scene") ? " open" : ""}>
+      <summary><span>Edit Scene Clock, Place &amp; Weather</span><span class="wc-details-chev">${ICONS.chevDown}</span></summary>
+      <div class="wc-details-body">
+        <input class="wc-input" id="wc-edit-clock" placeholder="Clock, e.g. Monday, 14 Oct, 19:30" value="${esc(w.clock?.raw ?? "")}" aria-label="Scene clock" />
+        <input class="wc-input" id="wc-edit-place" placeholder="Location, e.g. Marine Drive | Rainy pier" value="${esc(w.place?.raw ?? "")}" aria-label="Scene location" />
+        <input class="wc-input" id="wc-edit-weather" placeholder="Weather, e.g. Light mist, 24°C" value="${esc(w.weather ?? "")}" aria-label="Scene weather" />
+        <button class="wc-btn sm primary" data-action="save_world_scene" type="button">Save Scene &amp; Lock</button>
+      </div>
+    </details>
 
     <div class="wc-card">
       <div class="wc-card-head"><span class="wc-card-title">Timeskip Builder</span><span class="wc-mute">Insert only</span></div>
@@ -1807,15 +1834,19 @@ function renderCodex(state, ui) {
 }
 function renderPresetVarList(state, ui) {
   const pq = ui.presetSearch.trim().toLowerCase();
+  const total = state.preset.variables.length;
   const presetVars = state.preset.variables.filter((v) => !pq || v.name.toLowerCase().includes(pq) || v.label.toLowerCase().includes(pq) || v.blockName.toLowerCase().includes(pq));
   if (!presetVars.length) {
     return `<div class="wc-subtle">${state.preset.presetId ? "No matching variables." : "Link a Weft preset in Lumiverse to edit variables live."}</div>`;
   }
-  return presetVars.slice(0, 60).map((v) => renderPresetVarControl(v)).join("");
+  const countHint = `<div class="wc-mute wc-num">Showing ${presetVars.length} of ${total} variable${total === 1 ? "" : "s"}</div>`;
+  return `${countHint}${presetVars.map((v) => renderPresetVarControl(v)).join("")}`;
 }
 function renderMore(state, ui) {
   const cfg = state.config;
   const open = (id) => ui.openSections.has(id) ? " open" : "";
+  const busy = (id) => ui.busyActions.has(id) ? ` disabled aria-busy="true"` : "";
+  const isRealChat = state.chatId !== "__preview__";
   const hiddenSet = new Set(cfg.homeLayout.hidden);
   return `
     <details class="wc-details" data-section="more_appearance"${open("more_appearance")}>
@@ -1857,7 +1888,7 @@ function renderMore(state, ui) {
             ${DECISION_PROFILES.map((p) => `<option value="${p}"${cfg.decisionProfile === p ? " selected" : ""}>${p[0].toUpperCase() + p.slice(1)}</option>`).join("")}
           </select>
         </div>
-        <button class="wc-btn primary" data-action="test_decision" type="button">${ICONS.bolt} Test Decision Connection</button>
+        <button class="wc-btn primary" data-action="test_decision" type="button"${busy("test_decision")}>${ICONS.bolt} Test Decision Connection</button>
         ${ui.decisionTestMessage ? `<div class="wc-pill ${ui.decisionTestOk === true ? "ok" : ui.decisionTestOk === false ? "danger" : ""}" style="padding:8px 10px;border-radius:10px;white-space:normal">${esc(ui.decisionTestMessage)}</div>` : ""}
         <div class="wc-eyebrow">Surprise Sources</div>
         <div class="wc-row">
@@ -1880,8 +1911,15 @@ function renderMore(state, ui) {
           </div>
           <div class="wc-mute">${state.preset.presetId ? `Source: ${esc(state.preset.source)} · rev ${esc(state.preset.cacheRevision ?? 0)} · ${state.preset.variables.length} vars` : esc(presetErrorHint(state.preset.error))}</div>
         </div>
-        ${state.conflicts.conflicts.map((c) => `<div class="wc-var-item"><div class="wc-row-between"><strong style="font-size:0.82rem">${esc(c.title)}</strong><span class="wc-pill ${c.severity === "conflict" ? "danger" : c.severity === "warning" ? "warn" : ""}">${esc(c.severity)}</span></div><div class="wc-subtle">${esc(c.detail)}</div></div>`).join("")}
-        ${state.conflicts.proposedFixes.length ? `<button class="wc-btn primary" data-action="merge_conflicts" type="button">Merge &amp; Fix Conflicts (${state.conflicts.proposedFixes.length})</button>` : ""}
+        ${state.conflicts.conflicts.map((c) => `<div class="wc-var-item">
+              <div class="wc-row-between">
+                <strong style="font-size:0.82rem">${esc(c.title)}</strong>
+                <span class="wc-pill ${c.severity === "conflict" ? "danger" : c.severity === "warning" ? "warn" : ""}">${esc(c.severity)}</span>
+              </div>
+              <div class="wc-subtle">${esc(c.detail)}</div>
+              ${c.fix && state.preset.presetId ? `<div class="wc-row"><button class="wc-btn xs${c.severity === "conflict" ? " primary" : ""}" data-action="apply_preset_fix" data-block="${esc(c.fix.blockId)}" data-name="${esc(c.fix.name)}" data-value="${esc(c.fix.value)}" data-kind="${typeof c.fix.value === "number" ? "number" : "string"}" type="button"${busy("apply_preset_fix")}>Apply: ${esc(c.variableName ?? c.fix.name)} → ${esc(c.recommendedValue ?? c.fix.value)}</button></div>` : ""}
+            </div>`).join("")}
+        ${state.conflicts.proposedFixes.length ? `<button class="wc-btn primary" data-action="merge_conflicts" type="button"${busy("merge_conflicts")}>Merge &amp; Fix Conflicts (${state.conflicts.proposedFixes.length})</button>` : ""}
         <div class="wc-search-wrap">
           <span class="wc-search-ico">${ICONS.search}</span>
           <input class="wc-input" data-bind="presetSearch" type="search" placeholder="Filter Weft variables…" value="${esc(ui.presetSearch)}" aria-label="Filter preset variables" />
@@ -1922,16 +1960,23 @@ function renderMore(state, ui) {
       <summary><span>Recovery, Backups &amp; Diagnostics</span><span class="wc-row"><span class="wc-pill wc-num">${state.backups.length} bk</span><span class="wc-details-chev">${ICONS.chevDown}</span></span></summary>
       <div class="wc-details-body">
         <div class="wc-grid-2">
-          <button class="wc-btn sm primary" data-action="recover_chat" data-mode="quick" type="button">Quick Recover (4)</button>
-          <button class="wc-btn sm" data-action="recover_chat" data-mode="recent" type="button">Recent (12)</button>
-          <button class="wc-btn sm" data-action="recover_chat" data-mode="full" type="button">Full Chat Rebuild</button>
-          <button class="wc-btn sm" data-action="migrate_v3" type="button">Migrate v3 State</button>
+          <button class="wc-btn sm primary" data-action="recover_chat" data-mode="quick" type="button"${busy("recover_chat")}>Quick Recover (4)</button>
+          <button class="wc-btn sm" data-action="recover_chat" data-mode="recent" type="button"${busy("recover_chat")}>Recent (12)</button>
+          <button class="wc-btn sm" data-action="recover_chat" data-mode="full" type="button"${busy("recover_chat")}>Full Chat Rebuild</button>
+          <button class="wc-btn sm" data-action="migrate_v3" type="button"${busy("migrate_v3")}>Migrate v3 State</button>
         </div>
         <div class="wc-row">
           <button class="wc-btn sm wc-btn-grow" data-action="export_backup" type="button">Export JSON Backup</button>
           <button class="wc-btn sm wc-btn-grow" data-action="copy_diagnostics" type="button">${ICONS.copy} Copy Report</button>
         </div>
-        ${state.backups.length ? `<div class="wc-stack">${state.backups.slice(0, 6).map((b) => `<div class="wc-row-between"><div style="min-width:0;flex:1"><div style="font-size:0.8rem;font-weight:600">${esc(b.reason)}</div><div class="wc-mute wc-num">${esc(b.kind)} · ${esc(b.createdAt.slice(0, 16).replace("T", " "))}</div></div>${b.kind === "preset" ? `<button class="wc-btn xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>` : ""}</div>`).join("")}</div>` : ""}
+        <details class="wc-details" data-section="more_import_backup"${open("more_import_backup")}>
+          <summary><span>Import JSON Backup</span><span class="wc-details-chev">${ICONS.chevDown}</span></summary>
+          <div class="wc-details-body">
+            <textarea class="wc-textarea" id="wc-import-backup-json" placeholder="Paste exported weft-companion-backup-v4 JSON…" aria-label="Backup JSON to import"></textarea>
+            <button class="wc-btn sm primary" data-action="import_backup" type="button"${busy("import_backup")}>Validate &amp; Import Backup</button>
+          </div>
+        </details>
+        ${state.backups.length ? `<div class="wc-stack">${state.backups.slice(0, 6).map((b) => `<div class="wc-row-between"><div style="min-width:0;flex:1"><div style="font-size:0.8rem;font-weight:600">${esc(b.reason)}</div><div class="wc-mute wc-num">${esc(b.kind)} · ${esc(b.createdAt.slice(0, 16).replace("T", " "))}</div></div>${b.kind === "preset" || b.kind === "chat" && isRealChat ? `<button class="wc-btn xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>` : ""}</div>`).join("")}</div>` : ""}
         <div class="wc-pre">${esc(state.diagnostics.recent.slice(-10).map((e) => `[${e.area}] ${e.state}: ${e.code}`).join(`
 `) || "No diagnostic events.")}</div>
       </div>
@@ -1970,6 +2015,8 @@ class WeftJournalShell {
   navEl;
   state = null;
   toastTimer = null;
+  deleteResetTimer = null;
+  busyTimers = new Map;
   measureRaf = null;
   searchRaf = null;
   scrollByTab = new Map;
@@ -1985,7 +2032,9 @@ class WeftJournalShell {
     decisionTestMessage: null,
     decisionTestOk: null,
     timeskipSpan: "",
-    timeskipActivity: ""
+    timeskipActivity: "",
+    pendingDeleteId: null,
+    busyActions: new Set
   };
   constructor(host, root) {
     this.host = host;
@@ -2048,8 +2097,33 @@ class WeftJournalShell {
       this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
     });
   };
+  markBusy(actionKey) {
+    if (this.ui.busyActions.has(actionKey))
+      return false;
+    this.ui.busyActions.add(actionKey);
+    const prev = this.busyTimers.get(actionKey);
+    if (prev)
+      clearTimeout(prev);
+    this.busyTimers.set(actionKey, setTimeout(() => {
+      this.busyTimers.delete(actionKey);
+      if (this.ui.busyActions.delete(actionKey)) {
+        this.renderBody();
+      }
+    }, 1e4));
+    this.renderBody();
+    return true;
+  }
+  clearAllBusy() {
+    if (this.busyTimers.size === 0 && this.ui.busyActions.size === 0)
+      return;
+    for (const timer of this.busyTimers.values())
+      clearTimeout(timer);
+    this.busyTimers.clear();
+    this.ui.busyActions.clear();
+  }
   update(payload) {
     this.state = payload;
+    this.clearAllBusy();
     const themeStyle = themeStyleVars(payload.config.theme);
     const currentH = this.shellEl.style.getPropertyValue("--wc-shell-h");
     this.shellEl.setAttribute("style", themeStyle);
@@ -2059,11 +2133,21 @@ class WeftJournalShell {
     this.scheduleMeasure();
   }
   setDecisionTest(ok, message) {
+    this.ui.busyActions.delete("test_decision");
+    const timer = this.busyTimers.get("test_decision");
+    if (timer) {
+      clearTimeout(timer);
+      this.busyTimers.delete("test_decision");
+    }
     this.ui.decisionTestOk = ok;
     this.ui.decisionTestMessage = message;
     this.renderBody();
   }
   showToast(level, text) {
+    if (this.ui.busyActions.size > 0) {
+      this.clearAllBusy();
+      this.renderBody();
+    }
     this.toastEl.className = `wc-toast ${level === "ok" ? "ok" : level === "error" ? "error" : ""}`;
     this.toastEl.textContent = text;
     this.toastEl.hidden = false;
@@ -2084,6 +2168,11 @@ class WeftJournalShell {
   destroy() {
     if (this.toastTimer)
       clearTimeout(this.toastTimer);
+    if (this.deleteResetTimer)
+      clearTimeout(this.deleteResetTimer);
+    for (const timer of this.busyTimers.values())
+      clearTimeout(timer);
+    this.busyTimers.clear();
     if (this.measureRaf !== null && typeof window !== "undefined") {
       window.cancelAnimationFrame(this.measureRaf);
     }
@@ -2291,6 +2380,29 @@ ${text}` : text, { at: "end" });
       case "set_world_phase_btn":
         this.send({ type: "edit_world", patch: { phase: target.dataset.phase, locks: { phase: true } } });
         return;
+      case "save_world_scene": {
+        const clockEl = this.bodyEl.querySelector("#wc-edit-clock");
+        const placeEl = this.bodyEl.querySelector("#wc-edit-place");
+        const weatherEl = this.bodyEl.querySelector("#wc-edit-weather");
+        const clock = clockEl?.value.trim() ?? "";
+        const place = placeEl?.value.trim() ?? "";
+        const weather = weatherEl?.value.trim() ?? "";
+        const patch = {};
+        const locks = {};
+        if (clock) {
+          patch.clock = clock;
+          locks.clock = true;
+        }
+        if (place) {
+          patch.place = place;
+          locks.place = true;
+        }
+        patch.weather = weather;
+        locks.weather = Boolean(weather);
+        patch.locks = locks;
+        this.send({ type: "edit_world", patch });
+        return;
+      }
       case "add_character": {
         const nameEl = this.bodyEl.querySelector("#wc-add-npc-name");
         const roleEl = this.bodyEl.querySelector("#wc-add-npc-role");
@@ -2318,6 +2430,31 @@ ${text}` : text, { at: "end" });
         if (!field2)
           return;
         this.send({ type: "edit_character", id: target.dataset.id, patch: { locks: { [field2]: target.dataset.locked !== "1" } } });
+        return;
+      }
+      case "delete_character": {
+        const id = target.dataset.id;
+        if (!id)
+          return;
+        if (this.ui.pendingDeleteId !== id) {
+          this.ui.pendingDeleteId = id;
+          if (this.deleteResetTimer)
+            clearTimeout(this.deleteResetTimer);
+          this.deleteResetTimer = setTimeout(() => {
+            if (this.ui.pendingDeleteId === id) {
+              this.ui.pendingDeleteId = null;
+              this.updateListOnly("cast");
+            }
+          }, 4000);
+          this.updateListOnly("cast");
+          return;
+        }
+        this.ui.pendingDeleteId = null;
+        if (this.deleteResetTimer) {
+          clearTimeout(this.deleteResetTimer);
+          this.deleteResetTimer = null;
+        }
+        this.send({ type: "delete_character", id });
         return;
       }
       case "nudge_meter": {
@@ -2412,27 +2549,59 @@ ${text}` : text, { at: "end" });
         });
         return;
       }
+      case "apply_preset_fix": {
+        const blockId = target.dataset.block;
+        const name = target.dataset.name;
+        const rawVal = target.dataset.value ?? "";
+        const value = target.dataset.kind === "number" ? Number(rawVal) : rawVal;
+        if (!blockId || !name)
+          return;
+        if (!this.markBusy("apply_preset_fix"))
+          return;
+        this.send({ type: "apply_preset_fix", change: { blockId, name, value } });
+        return;
+      }
       case "merge_conflicts":
+        if (!this.markBusy("merge_conflicts"))
+          return;
         this.send({ type: "merge_conflicts" });
         return;
       case "restore_backup":
         this.send({ type: "restore_backup", backupId: target.dataset.id });
         return;
       case "test_decision":
+        if (!this.markBusy("test_decision"))
+          return;
         this.ui.decisionTestMessage = "Testing connection…";
         this.ui.decisionTestOk = null;
         this.renderBody();
         this.send({ type: "test_decision" });
         return;
       case "recover_chat":
+        if (!this.markBusy("recover_chat"))
+          return;
         this.send({ type: "recover_chat", mode: target.dataset.mode ?? "full" });
         return;
       case "migrate_v3":
+        if (!this.markBusy("migrate_v3"))
+          return;
         this.send({ type: "migrate_v3" });
         return;
       case "export_backup":
         this.send({ type: "export_backup" });
         return;
+      case "import_backup": {
+        const box = this.bodyEl.querySelector("#wc-import-backup-json");
+        const json = box?.value.trim() ?? "";
+        if (!json) {
+          this.showToast("error", "Paste backup JSON first.");
+          return;
+        }
+        if (!this.markBusy("import_backup"))
+          return;
+        this.send({ type: "import_backup", json });
+        return;
+      }
       case "copy_diagnostics": {
         const report = [
           `Weft Companion v${this.state.version}`,
@@ -2619,7 +2788,7 @@ function setup(ctx) {
     const title = document.createElement("strong");
     title.textContent = `Weft Companion Bridge · ${version}`;
     const info = document.createElement("div");
-    info.textContent = payload.preset.isWeft ? `${payload.preset.variables.length} schema variables synced · ${conflicts} conflict(s).` : "Active preset is not Weft Slow Burn (read-only mode).";
+    info.textContent = !payload.preset.presetId ? `No active preset linked (${payload.preset.error ?? "unlinked"}).` : payload.preset.isWeft ? `${payload.preset.variables.length} schema variables synced · ${conflicts} conflict(s).` : "Active preset is not Weft Slow Burn (read-only mode).";
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = "Open Weft Companion";
@@ -2635,10 +2804,12 @@ function setup(ctx) {
     const type = payload.type;
     if ((type === "init_state" || type === "state_updated") && payload.publicView) {
       const statePayload = payload;
-      if (type === "init_state" && statePayload.chatId && activeChatId && statePayload.chatId !== "__preview__" && statePayload.chatId !== activeChatId) {
+      const isChatSwitch = statePayload.reason === "chat_switch";
+      if (isChatSwitch && statePayload.chatId && statePayload.chatId !== "__preview__") {
+        activeChatId = statePayload.chatId;
+      } else if (statePayload.chatId && activeChatId && statePayload.chatId !== "__preview__" && statePayload.chatId !== activeChatId) {
         return;
-      }
-      if (!activeChatId && statePayload.chatId && statePayload.chatId !== "__preview__") {
+      } else if (!activeChatId && statePayload.chatId && statePayload.chatId !== "__preview__") {
         activeChatId = statePayload.chatId;
       }
       shell?.update(statePayload);

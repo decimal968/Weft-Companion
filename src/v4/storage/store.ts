@@ -43,7 +43,7 @@ export interface DecisionLogEntry {
 export interface AuditFlagEntry {
   id: string;
   turn: number;
-  kind: "godmode" | "omniscience" | "address_slip" | "backbone_fold" | "dice_arithmetic" | "formula";
+  kind: "godmode" | "omniscience" | "address_slip" | "backbone_fold" | "dice_arithmetic" | "formula" | "clock" | "slop";
   message: string;
   confidence: number | null;
   dismissed: boolean;
@@ -178,12 +178,18 @@ export function findCheckpointBefore(
   targetMessageId: string,
 ): StoryMemory | null {
   const idx = session.checkpoints.findIndex(cp => cp.messageId === targetMessageId);
-  if (idx <= 0) return null;
+  if (idx < 0) return null;
+  if (idx === 0) return createStoryMemory();
   return JSON.parse(JSON.stringify(session.checkpoints[idx - 1].story)) as StoryMemory;
+}
+
+export function clearCheckpoints(session: ChatSessionRecord): void {
+  session.checkpoints = [];
 }
 
 export class WeftV4Store {
   private readonly storage: SpindleStorageAPI;
+  private readonly onWriteError?: (path: string, err: unknown) => void;
   private config: CompanionConfig = createDefaultConfig();
   private modules: DynamicModuleDefinition[] = createDefaultModules();
   private backups: BackupRecord[] = [];
@@ -192,8 +198,9 @@ export class WeftV4Store {
   private readonly writeQueues = new Map<string, Promise<void>>();
   readonly ready: Promise<void>;
 
-  constructor(storage: SpindleStorageAPI) {
+  constructor(storage: SpindleStorageAPI, opts?: { onWriteError?: (path: string, err: unknown) => void }) {
     this.storage = storage;
+    this.onWriteError = opts?.onWriteError;
     this.ready = this.initialize();
   }
 
@@ -238,7 +245,12 @@ export class WeftV4Store {
 
   async saveConfig(next: unknown): Promise<CompanionConfig> {
     this.config = normalizeConfig(next);
-    await this.storage.setJson(CONFIG_PATH, this.config, { indent: 2 });
+    try {
+      await this.storage.setJson(CONFIG_PATH, this.config, { indent: 2 });
+    } catch (err) {
+      this.onWriteError?.(CONFIG_PATH, err);
+      throw err;
+    }
     return this.config;
   }
 
@@ -248,7 +260,12 @@ export class WeftV4Store {
 
   async saveModules(next: unknown): Promise<DynamicModuleDefinition[]> {
     this.modules = normalizeModules(next);
-    await this.storage.setJson(MODULES_PATH, this.modules, { indent: 2 });
+    try {
+      await this.storage.setJson(MODULES_PATH, this.modules, { indent: 2 });
+    } catch (err) {
+      this.onWriteError?.(MODULES_PATH, err);
+      throw err;
+    }
     return this.modules;
   }
 
@@ -268,7 +285,12 @@ export class WeftV4Store {
     if (this.backups.length > MAX_BACKUPS) {
       this.backups = this.backups.slice(0, MAX_BACKUPS);
     }
-    await this.storage.setJson(BACKUPS_PATH, this.backups, { indent: 2 });
+    try {
+      await this.storage.setJson(BACKUPS_PATH, this.backups, { indent: 2 });
+    } catch (err) {
+      this.onWriteError?.(BACKUPS_PATH, err);
+      throw err;
+    }
     return record;
   }
 
@@ -317,9 +339,15 @@ export class WeftV4Store {
       .catch(() => undefined)
       .then(async () => {
         const nextRev = (this.revisions.get(chatId) ?? 0) + 1;
-        this.revisions.set(chatId, nextRev);
         const envelope = createEnvelope(chatId, session, nextRev);
-        await this.storage.setJson(chatStoragePath(chatId), envelope, { indent: 2 });
+        const path = chatStoragePath(chatId);
+        try {
+          await this.storage.setJson(path, envelope, { indent: 2 });
+          this.revisions.set(chatId, nextRev);
+        } catch (err) {
+          this.onWriteError?.(path, err);
+          throw err;
+        }
       });
 
     this.writeQueues.set(chatId, task);
@@ -353,4 +381,63 @@ export class WeftV4Store {
       2,
     );
   }
+}
+
+export interface ParsedBackupPayload {
+  config?: unknown;
+  modules?: unknown;
+  session: ChatSessionRecord;
+}
+
+export function parseBackupJson(rawJson: string, targetChatId: string): ParsedBackupPayload {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error("Backup is not valid JSON.");
+  }
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("Backup payload must be an object.");
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (obj.schema !== "weft-companion-backup-v4") {
+    throw new Error("Unsupported backup schema (expected weft-companion-backup-v4).");
+  }
+  if (!obj.session || typeof obj.session !== "object") {
+    throw new Error("Backup is missing session data.");
+  }
+  const rawSession = obj.session as Partial<ChatSessionRecord>;
+  if (!rawSession.story || typeof rawSession.story !== "object") {
+    throw new Error("Backup session is missing story state.");
+  }
+  const base = createChatSession(targetChatId);
+  const story = JSON.parse(JSON.stringify(rawSession.story)) as StoryMemory;
+  if (!story.cast || !story.world || !story.rpg || !story.codex || !story.communications) {
+    throw new Error("Backup story state is incomplete.");
+  }
+  const session: ChatSessionRecord = {
+    chatId: targetChatId,
+    story,
+    meta: rawSession.meta && typeof rawSession.meta === "object"
+      ? {
+          ...createEmptyMeta(),
+          ...rawSession.meta,
+          moduleCooldowns:
+            rawSession.meta.moduleCooldowns && typeof rawSession.meta.moduleCooldowns === "object"
+              ? { ...rawSession.meta.moduleCooldowns }
+              : {},
+          verifiedChoiceTap: null,
+        }
+      : base.meta,
+    decisionLog: Array.isArray(rawSession.decisionLog) ? rawSession.decisionLog.slice(0, MAX_DECISION_LOG) : [],
+    auditFlags: Array.isArray(rawSession.auditFlags) ? rawSession.auditFlags.slice(0, MAX_AUDIT_FLAGS) : [],
+    checkpoints: [],
+    boundPresetId: typeof rawSession.boundPresetId === "string" ? rawSession.boundPresetId : null,
+    boundPresetName: typeof rawSession.boundPresetName === "string" ? rawSession.boundPresetName : null,
+  };
+  return {
+    config: obj.config,
+    modules: obj.modules,
+    session,
+  };
 }

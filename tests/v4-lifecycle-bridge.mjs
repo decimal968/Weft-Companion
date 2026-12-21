@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import {
   parseEffect,
   parseOffscreenCharacter,
+  parseRelations,
 } from "../src/v4/parsers/index.ts";
+
+import {
+  createStoryMemory,
+  editManualCharacter,
+} from "../src/v4/engine/index.ts";
 
 import {
   createDefaultConfig,
@@ -13,8 +19,13 @@ import {
 } from "../src/v4/runtime/index.ts";
 
 import {
+  createChatSession,
+  findCheckpointBefore,
   GenerationLifecycleTracker,
   migrateV3ChatState,
+  parseBackupJson,
+  preserveManualState,
+  recordCheckpoint,
   recoverStoryFromMessages,
   shouldTrackGeneration,
   WeftV4Store,
@@ -329,8 +340,12 @@ await test("GenerationLifecycleTracker handles quiet, impersonate and background
   const started = tracker.attachStarted({ generationId: "g1", chatId: "c1", backgroundSwipe: true });
   assert.equal(shouldTrackGeneration(started), false);
 
-  const consumed = tracker.consumeEnded({ generationId: "g1", chatId: "c1" });
-  assert.ok(consumed);
+  const consumedBg = tracker.consumeEnded({ generationId: "g1", chatId: "c1" });
+  assert.ok(consumedBg);
+  // Foreground normal tx remains intact until its own generation ends
+  assert.equal(tracker.peek("c1")?.userMessage, "Hi");
+  const consumedFg = tracker.consumeEnded({ chatId: "c1" });
+  assert.ok(consumedFg);
   assert.equal(tracker.peek("c1"), null);
 });
 
@@ -394,6 +409,13 @@ await test("Full backend lifecycle: get_state -> interceptor -> generation -> De
   assert.ok(init);
   assert.equal(init.preset.hasNpcLives, true);
   assert.equal(init.publicView.turn, 0);
+
+  // Switch Companion dice ownership to managed so verified tap resolves instead of deferring to Weft dice_mode="choices"
+  await host.sendFrontend({
+    type: "update_config",
+    chatId: "chat-live",
+    config: { ...init.config, ownership: { ...init.config.ownership, dice: "managed" } },
+  });
 
   // Register a verified choice tap
   await host.sendFrontend({
@@ -459,6 +481,8 @@ await test("Full backend lifecycle: get_state -> interceptor -> generation -> De
     decisionTestOk: null,
     timeskipSpan: "",
     timeskipActivity: "",
+    pendingDeleteId: null,
+    busyActions: new Set(),
   });
   assert.ok(!codexHtml.includes("<script>"), "Raw script tag must never be emitted");
   assert.ok(codexHtml.includes("&lt;script&gt;"));
@@ -468,13 +492,292 @@ await test("Full backend lifecycle: get_state -> interceptor -> generation -> De
   const testRes = host.sent.find(m => m.type === "decision_test");
   assert.ok(testRes && testRes.ok === true);
 
-  // Backup export
+  // Backup export & validated import round-trip
   await host.sendFrontend({ type: "export_backup", chatId: "chat-live" });
   const exp = host.sent.find(m => m.type === "backup_export");
   assert.ok(exp && exp.json.includes("weft-companion-backup-v4"));
+  const parsedBk = parseBackupJson(exp.json, "chat-live");
+  assert.equal(parsedBk.session.story.turn, 1);
 
   // Explicit escaping helper sanity
   assert.equal(esc(`<a href="x">'`), `&lt;a href=&quot;x&quot;&gt;&#39;`);
+});
+
+await test("Audit regression: Relations mode='show' parsed properly", () => {
+  const rel = parseRelations(`<Relations mode="show"><rp n="Meera"><rr>Contact</rr><ra>You -> Meera</ra></rp></Relations>`);
+  assert.ok(rel);
+  assert.equal(rel.mode, "show");
+  assert.equal(rel.profiles.length, 1);
+  assert.equal(rel.profiles[0].name, "Meera");
+});
+
+await test("Audit regression: lifecycle handles started-before-interceptor & background swipe isolation", () => {
+  const tracker = new GenerationLifecycleTracker();
+  tracker.attachStarted({ generationId: "fg-1", chatId: "c1", targetMessageId: "m5", targetSwipeId: 0 });
+  const tx = tracker.beginFromInterceptor({ chatId: "c1", generationType: "regenerate", userMessage: "Try again" });
+  assert.equal(tx.generationId, "fg-1");
+  assert.equal(tx.targetMessageId, "m5");
+  assert.equal(tx.generationType, "regenerate");
+  tracker.attachDirectorOutcome(tx, { sceneMode: "action", proposedCooldowns: { phone_text: 5 } });
+  assert.equal(tx.sceneMode, "action");
+  assert.equal(tx.proposedCooldowns.phone_text, 5);
+
+  // Background swipe started & discarded must NOT clobber foreground fg-1
+  tracker.attachStarted({ generationId: "bg-1", chatId: "c1", backgroundSwipe: true });
+  tracker.discard("c1", "bg-1");
+  assert.equal(tracker.peek("c1")?.generationId, "fg-1");
+});
+
+await test("Audit regression: first-turn regeneration rollback returns Turn 0 story", () => {
+  const session = createChatSession("c1");
+  const s1 = createStoryMemory();
+  s1.turn = 1;
+  recordCheckpoint(session, "first-msg", s1);
+  const rolled = findCheckpointBefore(session, "first-msg");
+  assert.ok(rolled);
+  assert.equal(rolled.turn, 0);
+});
+
+await test("Audit regression: preserveManualState retains manual cast, locks, aliases, and resolved trackers", () => {
+  const host = createMockHost();
+  const base = recoverStoryFromMessages(host.messages, { mode: "full" }).story;
+  const withManual = JSON.parse(JSON.stringify(base));
+  withManual.cast.characters[0].pinned = true;
+  withManual.cast.characters[0].aliases.push("M.");
+  withManual.cast.characters[0].locks.bond = true;
+  withManual.cast.characters[0].meters.bond = { value: 60, stage: "Trusted", reportedStage: null, source: "manual", updatedTurn: 1 };
+  withManual.cast.characters.push({
+    ...JSON.parse(JSON.stringify(withManual.cast.characters[0])),
+    id: "npc_custom",
+    name: "Inspector Kulkarni",
+    manual: true,
+    pinned: true,
+    aliases: [],
+  });
+  withManual.world.threads.push({
+    id: "thread_custom",
+    key: "hidden key",
+    text: "Hidden key",
+    status: "active",
+    activeInLatest: false,
+    manual: true,
+    locked: true,
+    firstSeenTurn: 1,
+    lastSeenTurn: 1,
+  });
+  withManual.world.timers.push({
+    id: "timer_done",
+    key: "alarm",
+    label: "Alarm",
+    detail: null,
+    raw: "Alarm",
+    remainingTurns: 2,
+    status: "resolved",
+    activeInLatest: true,
+    manual: false,
+    locked: true,
+    firstSeenTurn: 1,
+    lastSeenTurn: 1,
+    lastReportedTurn: 1,
+  });
+
+  const fresh = JSON.parse(JSON.stringify(base));
+  fresh.world.timers.push({ ...withManual.world.timers[0], status: "active", locked: false });
+  fresh.world.activeTimers.push({ label: "Alarm", detail: null, raw: "Alarm", remainingTurns: 2 });
+
+  const merged = preserveManualState(withManual, fresh);
+  assert.equal(merged.cast.characters.length, 2);
+  assert.equal(merged.cast.characters[0].meters.bond.value, 60);
+  assert.ok(merged.cast.characters[0].aliases.includes("M."));
+  assert.equal(merged.world.threads.some(t => t.text === "Hidden key"), true);
+  assert.equal(merged.world.timers.find(t => t.key === "alarm")?.status, "resolved");
+  assert.equal(merged.world.activeTimers.some(t => t.label === "Alarm"), false);
+});
+
+await test("Audit regression: unflagged preset nudge ignored, mismatched/weft-owned tap clears without rolling", async () => {
+  const host = createMockHost();
+  const session = createChatSession("c-dice");
+  session.meta.verifiedChoiceTap = {
+    actionId: "story:1",
+    text: "Pick the lock",
+    kind: "careful",
+    modifier: 2,
+    tappedAt: Date.now(),
+  };
+
+  // Mismatched typed message with trailing unflagged preset nudge containing [roll:careful]
+  const out = await runPreTurnDirector({
+    host,
+    session,
+    config: { ...createDefaultConfig(), decisionProfile: "deterministic", ownership: { ...createDefaultConfig().ownership, dice: "managed" } },
+    modules: createDefaultModules(),
+    presetVars: { dice_mode: "off" },
+    messages: [
+      { role: "user", content: "I sip tea quietly", __isChatHistory: true },
+      { role: "user", content: "Pick the lock [roll:careful]" }, // NOT history!
+    ],
+    context: { chatId: "c-dice", generationType: "normal" },
+  });
+  assert.equal(out.diceRoll, null);
+  assert.equal(session.meta.verifiedChoiceTap, null, "Mismatched tap must be cleared");
+
+  // Weft dice_mode='choices' with non-managed ownership refuses double-roll
+  session.meta.verifiedChoiceTap = {
+    actionId: "story:1",
+    text: "Pick the lock",
+    kind: "careful",
+    modifier: 2,
+    tappedAt: Date.now(),
+  };
+  const out2 = await runPreTurnDirector({
+    host,
+    session,
+    config: { ...createDefaultConfig(), decisionProfile: "deterministic", ownership: { ...createDefaultConfig().ownership, dice: "assisted" } },
+    modules: createDefaultModules(),
+    presetVars: { dice_mode: "choices" },
+    messages: [{ role: "user", content: "Pick the lock [roll:careful]", __isChatHistory: true }],
+    context: { chatId: "c-dice", generationType: "normal" },
+  });
+  assert.equal(out2.diceRoll, null);
+  assert.equal(session.meta.verifiedChoiceTap, null);
+});
+
+await test("Audit regression: moduleCooldowns deferred until GENERATION_ENDED and NOT committed on GENERATION_STOPPED", async () => {
+  const host = createMockHost();
+  attachWeftV4Backend(host);
+  await host.sendFrontend({ type: "get_state", chatId: "c-cd" });
+
+  await host.runInterceptor(
+    [{ role: "user", content: "I text Meera right away", __isChatHistory: true }],
+    { chatId: "c-cd", generationType: "normal", presetId: "preset-weft-141" },
+  );
+  await host.emit("GENERATION_STARTED", { generationId: "stop-1", chatId: "c-cd" });
+  await host.emit("GENERATION_STOPPED", { generationId: "stop-1", chatId: "c-cd" });
+
+  // Stopped turn must NOT persist cooldown
+  const rawAfterStop = await host.storage.getJson("v4/chats/c-cd.json", { fallback: null });
+  const cdAfterStop = rawAfterStop?.data?.meta?.moduleCooldowns ?? {};
+  assert.deepEqual(cdAfterStop, {});
+});
+
+await test("Audit regression: concurrent manual lock during async post-turn Decision is never overwritten", async () => {
+  const baseHost = createMockHost();
+  let releaseEval;
+  const evalGate = new Promise(resolve => { releaseEval = resolve; });
+  const slowHost = {
+    ...baseHost,
+    decisions: {
+      async evaluate(req, opts) {
+        await evalGate;
+        return baseHost.decisions.evaluate(req, opts);
+      },
+    },
+  };
+
+  const session = createChatSession("c-race");
+  const cfg = { ...createDefaultConfig(), decisionProfile: "balanced" };
+  const turnPromise = runPostTurnPipeline({
+    host: slowHost,
+    session,
+    config: cfg,
+    presetVars: { fall_speed: "slow", reply_length: "tiny" },
+    sourceId: "m-race",
+    messageId: "m-race",
+    content: `<World_State><clock>Saturday, 19 Dec, 19:05</clock><place>Cafe | West</place><npc>Name: Aria\nMood: Calm</npc></World_State>\n${"word ".repeat(240)}`,
+    userMessage: "Hi",
+    sceneMode: "intimate",
+    proposedCooldowns: { phone_text: 1 },
+    onImmediateUpdate: () => {
+      // Simulate user locking & setting Aria's bond to 55 while Decision evaluate is in flight
+      session.story.cast = editManualCharacter(session.story.cast, session.story.cast.characters[0].id, {
+        meters: { bond: 55 },
+        locks: { bond: true },
+      });
+    },
+  });
+
+  releaseEval();
+  await turnPromise;
+  const aria = session.story.cast.characters[0];
+  assert.equal(aria.meters.bond.value, 55);
+  assert.equal(aria.locks.bond, true);
+  assert.equal(session.meta.moduleCooldowns.phone_text, 1);
+  assert.equal(session.meta.intimacyTurnCount, 1);
+  // Slop reply-length telemetry fires for ~240 prose words against 'tiny' (150 cap)
+  assert.ok(session.auditFlags.some(f => f.kind === "slop"));
+});
+
+await test("Audit regression: chatless config/preset updates never write __preview__ storage, apply_preset_fix/delete_character/invalid clock/import_backup", async () => {
+  const host = createMockHost();
+  attachWeftV4Backend(host);
+
+  // No chatId bound yet
+  await host.sendFrontend({ type: "get_state" });
+  await host.sendFrontend({ type: "update_config", config: { ...createDefaultConfig(), theme: "ivory" } });
+  const previewUpdate = [...host.sent].reverse().find(m => m.type === "state_updated");
+  assert.equal(previewUpdate?.config.theme, "ivory");
+  assert.equal(previewUpdate?.chatId, "__preview__");
+  assert.equal([...host.storage.map.keys()].some(k => k.includes("__preview__")), false, "Must never persist __preview__ chat file");
+
+  // PRESET_CHANGED while chatless still broadcasts update
+  await host.emit("PRESET_CHANGED", { presetId: "preset-weft-141" });
+
+  // Single conflict fix via apply_preset_fix
+  await host.sendFrontend({
+    type: "apply_preset_fix",
+    change: { blockId: "blk-dice", name: "relations", value: "hidden" },
+  });
+  assert.equal(host.getPreset().metadata.promptVariables["blk-dice"].relations, "hidden");
+
+  // Real chat: add/delete character + invalid clock rejected safely + import_backup
+  await host.sendFrontend({ type: "get_state", chatId: "chat-ops" });
+  await host.sendFrontend({ type: "add_character", chatId: "chat-ops", name: "Temp NPC" });
+  let snap = [...host.sent].reverse().find(m => m.type === "state_updated" && m.chatId === "chat-ops");
+  const npcId = snap.rawCast.characters[0].id;
+  await host.sendFrontend({ type: "delete_character", chatId: "chat-ops", id: npcId });
+  snap = [...host.sent].reverse().find(m => m.type === "state_updated" && m.chatId === "chat-ops");
+  assert.equal(snap.rawCast.characters.length, 0);
+
+  // Set valid clock, then send unparseable clock -> must NOT wipe clock to null
+  await host.sendFrontend({ type: "edit_world", chatId: "chat-ops", patch: { clock: "Monday, 14 Oct, 19:30", locks: { clock: true } } });
+  await host.sendFrontend({ type: "edit_world", chatId: "chat-ops", patch: { clock: "not-a-valid-clock" } });
+  snap = [...host.sent].reverse().find(m => m.type === "state_updated" && m.chatId === "chat-ops");
+  assert.ok(snap.rawWorld.clock && snap.rawWorld.clock.raw.includes("19:30"));
+  assert.ok(host.sent.some(m => m.type === "toast" && m.level === "error" && String(m.text).includes("clock")));
+
+  // Import backup round-trip
+  await host.sendFrontend({ type: "export_backup", chatId: "chat-ops" });
+  const exported = [...host.sent].reverse().find(m => m.type === "backup_export").json;
+  await host.sendFrontend({ type: "import_backup", chatId: "chat-ops", json: "{bad json" });
+  assert.ok(host.sent.some(m => m.type === "toast" && m.level === "error" && String(m.text).includes("JSON")));
+  await host.sendFrontend({ type: "import_backup", chatId: "chat-ops", json: exported });
+  assert.ok(host.sent.some(m => m.type === "toast" && m.level === "ok" && String(m.text).includes("Imported backup")));
+});
+
+await test("Audit regression: continue generation re-reads full stored message and storage write failure logs diagnostics", async () => {
+  const host = createMockHost();
+  attachWeftV4Backend(host);
+  await host.sendFrontend({ type: "get_state", chatId: "chat-cont" });
+
+  await host.runInterceptor(
+    [{ role: "user", content: "Continue", __isChatHistory: true }],
+    { chatId: "chat-cont", generationType: "continue", presetId: "preset-weft-141" },
+  );
+  await host.emit("GENERATION_STARTED", { generationId: "cont-1", chatId: "chat-cont", targetMessageId: "a1" });
+  // Payload contains only continuation delta with no XML; stored message a1 has full World_State!
+  await host.emit("GENERATION_ENDED", { generationId: "cont-1", chatId: "chat-cont", messageId: "a1", content: "and then rain tapped the glass." });
+  const snap = [...host.sent].reverse().find(m => m.type === "state_updated" && m.chatId === "chat-cont");
+  assert.equal(snap.rawCast.characters[0]?.name, "Meera");
+
+  // Storage write error reporting
+  const errEvents = [];
+  const failingStore = new WeftV4Store({
+    async getJson(_p, o) { return o?.fallback ?? null; },
+    async setJson() { throw new Error("disk full"); },
+  }, { onWriteError: (p) => errEvents.push(p) });
+  await failingStore.ready;
+  await assert.rejects(() => failingStore.saveConfig(createDefaultConfig()));
+  assert.equal(errEvents.length, 1);
 });
 
 console.log(`\n============================================`);

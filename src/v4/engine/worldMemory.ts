@@ -709,10 +709,19 @@ export function setThreadStatus(
   id: string,
   status: TrackedItemStatus,
 ): WorldMemory {
+  if (status !== "active" && status !== "resolved" && status !== "archived") {
+    throw new Error(`Invalid thread status: ${status}`);
+  }
   const state = cloneWorld(previous);
   const target = state.threads.find(item => item.id === id);
   if (!target) throw new Error(`Thread not found: ${id}`);
   target.status = status;
+  target.locked = true;
+  if (status !== "active") {
+    state.activeThreads = state.activeThreads.filter(
+      text => characterKey(text) !== target.key,
+    );
+  }
   return state;
 }
 
@@ -764,10 +773,19 @@ export function setTimerStatus(
   id: string,
   status: TrackedItemStatus,
 ): WorldMemory {
+  if (status !== "active" && status !== "resolved" && status !== "archived") {
+    throw new Error(`Invalid timer status: ${status}`);
+  }
   const state = cloneWorld(previous);
   const target = state.timers.find(item => item.id === id);
   if (!target) throw new Error(`Timer not found: ${id}`);
   target.status = status;
+  target.locked = true;
+  if (status !== "active") {
+    state.activeTimers = state.activeTimers.filter(
+      timer => characterKey(timer.label) !== target.key,
+    );
+  }
   return state;
 }
 

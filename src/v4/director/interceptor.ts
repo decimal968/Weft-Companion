@@ -53,6 +53,7 @@ export interface PreTurnOutcome {
   isOoc: boolean;
   sceneMode: string | null;
   injectedModules: string[];
+  proposedCooldowns: Record<string, number>;
   diceRoll: ChoiceRollResult | null;
   surpriseSource: SurpriseSourceKey | null;
 }
@@ -120,6 +121,7 @@ export async function runPreTurnDirector(input: {
       isOoc: false,
       sceneMode: null,
       injectedModules: [],
+      proposedCooldowns: {},
       diceRoll: null,
       surpriseSource: null,
     };
@@ -133,6 +135,7 @@ export async function runPreTurnDirector(input: {
       isOoc: false,
       sceneMode: null,
       injectedModules: [],
+      proposedCooldowns: {},
       diceRoll: null,
       surpriseSource: null,
     };
@@ -149,6 +152,7 @@ export async function runPreTurnDirector(input: {
       isOoc: true,
       sceneMode: null,
       injectedModules: [],
+      proposedCooldowns: {},
       diceRoll: null,
       surpriseSource: null,
     };
@@ -156,18 +160,43 @@ export async function runPreTurnDirector(input: {
 
   const directiveLines: string[] = [];
   const injectedModules: string[] = [];
+  const proposedCooldowns: Record<string, number> = {};
   let isOoc = false;
   let sceneMode: string | null = null;
   let diceRoll: ChoiceRollResult | null = null;
   let surpriseSource: SurpriseSourceKey | null = null;
 
-  // 1. Verified tap-only dice (never triggered by ordinary typed text)
+  // 1. Strict verified tap-only dice:
+  //    - only on normal generations (never regen/swipe/continue)
+  //    - must match the tapped choice's [roll:<kind>] tag or exact normalized text
+  //    - never double-roll when Weft's own dice_mode="choices" owns rolls under non-managed ownership
   const tap = session.meta.verifiedChoiceTap;
-  const freshTap = tap && Date.now() - tap.tappedAt < 60_000;
-  if (freshTap && config.ownership.dice !== "disabled") {
-    diceRoll = rollVerifiedChoice(tap.actionId, tap.kind);
-    if (diceRoll) {
-      directiveLines.push(diceRoll.directive);
+  if (tap) {
+    const isFresh = Date.now() - tap.tappedAt < 180_000;
+    const normUser = userText.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, "").trim().toLowerCase();
+    const normTap = tap.text.trim().toLowerCase();
+    const hasRollTag = new RegExp(`\\[roll\\s*:\\s*${tap.kind}\\s*\\]`, "i").test(userText);
+    const matchesTap = hasRollTag || (normTap.length > 0 && normUser === normTap);
+    const weftOwnsChoiceDice =
+      String(presetVars.dice_mode ?? "off").toLowerCase() === "choices" &&
+      config.ownership.dice !== "managed";
+
+    if (
+      genType === "normal" &&
+      isFresh &&
+      matchesTap &&
+      config.ownership.dice !== "disabled" &&
+      !weftOwnsChoiceDice
+    ) {
+      diceRoll = rollVerifiedChoice(tap.actionId, tap.kind);
+      if (diceRoll) {
+        directiveLines.push(diceRoll.directive);
+      }
+      // Consume one-shot tap so a retry/regenerate never double-rolls
+      session.meta.verifiedChoiceTap = null;
+    } else if (!isFresh || genType === "normal") {
+      // Clear stale or mismatched tap so it never fires on a later typed message
+      session.meta.verifiedChoiceTap = null;
     }
   }
 
@@ -274,6 +303,7 @@ export async function runPreTurnDirector(input: {
           isOoc: true,
           sceneMode: null,
           injectedModules: [],
+          proposedCooldowns: {},
           diceRoll,
           surpriseSource: null,
         };
@@ -294,6 +324,7 @@ export async function runPreTurnDirector(input: {
       const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
 
       // Module routing with priority, cooldown & confidence gate
+      // Cooldowns are returned as proposals and only committed on successful GENERATION_ENDED.
       if (config.features.dynamicModuleRouter) {
         const sorted = [...modules]
           .filter(m => m.enabled && m.mode === "dynamic" && m.content.trim())
@@ -313,7 +344,7 @@ export async function runPreTurnDirector(input: {
           if (matched) {
             directiveLines.push(mod.content.slice(0, mod.maxChars));
             injectedModules.push(mod.id);
-            session.meta.moduleCooldowns[mod.id] = turn;
+            proposedCooldowns[mod.id] = turn;
             if (injectedModules.length >= 2) break;
           }
         }
@@ -387,7 +418,10 @@ export async function runPreTurnDirector(input: {
     config.features.surpriseRoller &&
     config.ownership.surprise === "managed"
   ) {
-    surpriseSource = pickSurpriseSource(config, input.random);
+    const presetPct = typeof presetVars.surprise_chance === "number" && Number.isFinite(presetVars.surprise_chance)
+      ? Math.max(0, Math.min(1, presetVars.surprise_chance / 100))
+      : config.surpriseChance;
+    surpriseSource = pickSurpriseSource({ ...config, surpriseChance: presetPct }, input.random);
     if (surpriseSource) {
       directiveLines.push(
         `[Surprise Beat] Weave one grounded, character-true surprise rooted in: ${surpriseSource}.`,
@@ -402,6 +436,7 @@ export async function runPreTurnDirector(input: {
       isOoc,
       sceneMode,
       injectedModules,
+      proposedCooldowns,
       diceRoll,
       surpriseSource,
     };
@@ -426,6 +461,7 @@ export async function runPreTurnDirector(input: {
     isOoc,
     sceneMode,
     injectedModules,
+    proposedCooldowns,
     diceRoll,
     surpriseSource,
   };

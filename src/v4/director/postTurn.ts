@@ -48,6 +48,8 @@ export interface PostTurnInput {
   messageId?: string;
   content: string;
   userMessage: string;
+  sceneMode?: string | null;
+  proposedCooldowns?: Record<string, number>;
   onImmediateUpdate?: () => void;
 }
 
@@ -104,7 +106,19 @@ export async function runPostTurnPipeline(
 
   session.story = reconciled.state;
 
-  // Record deterministic audits (dice arithmetic + RPG formula checks)
+  // Commit deferred module cooldowns and update slow-burn intimacy turn counter
+  if (input.proposedCooldowns) {
+    for (const [modId, usedTurn] of Object.entries(input.proposedCooldowns)) {
+      session.meta.moduleCooldowns[modId] = usedTurn;
+    }
+  }
+  if (input.sceneMode === "intimate") {
+    session.meta.intimacyTurnCount = (session.meta.intimacyTurnCount ?? 0) + 1;
+  } else if (input.sceneMode && input.sceneMode !== "dialogue") {
+    session.meta.intimacyTurnCount = 0;
+  }
+
+  // Record deterministic audits (dice arithmetic + RPG formula + clock + reply-length telemetry)
   let auditsAdded = 0;
   for (const roll of parsed.rpg.dice) {
     if (roll.arithmeticValid === false) {
@@ -129,6 +143,47 @@ export async function runPostTurnPipeline(
       dismissed: false,
     });
     auditsAdded++;
+  }
+  if (config.features.clockValidator && reconciled.warnings.includes("CLOCK_MOVED_BACKWARD")) {
+    appendAuditFlag(session, {
+      id: `aud_${nextTurn}_clock_back`,
+      turn: nextTurn,
+      kind: "clock",
+      message: "Scene clock moved backward relative to the previous turn.",
+      confidence: 1,
+      dismissed: false,
+    });
+    auditsAdded++;
+  }
+  if (config.features.slopTelemetry) {
+    const lengthCaps: Record<string, number> = {
+      tiny: 150,
+      brief: 150,
+      short: 250,
+      medium: 400,
+      long: 600,
+      xl: 900,
+    };
+    const replyLenKey = String(presetVars.reply_length ?? "off").toLowerCase();
+    const wordCap = lengthCaps[replyLenKey];
+    if (wordCap) {
+      const proseOnly = content
+        .replace(/<(scene|choices|prop|World_State|Relations|Timeskip|Status|NPC_Inner_Chatter|codex|lore|item|phone|discord|twitter|document|dice|quests?|inventory)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .trim();
+      const words = proseOnly ? proseOnly.split(/\s+/).filter(Boolean).length : 0;
+      if (words > Math.round(wordCap * 1.35)) {
+        appendAuditFlag(session, {
+          id: `aud_${nextTurn}_slop_len`,
+          turn: nextTurn,
+          kind: "slop",
+          message: `Reply ran ~${words} prose words (target ≤${wordCap} for '${replyLenKey}').`,
+          confidence: null,
+          dismissed: false,
+        });
+        auditsAdded++;
+      }
+    }
   }
 
   if (messageId) {
@@ -170,6 +225,16 @@ export async function runPostTurnPipeline(
         questions.spark_shift = {
           type: "score",
           criteria: ["Cold", "No spark shift", "Slight tension", "Clear pull", "Charged"],
+        };
+      }
+      if (
+        (input.sceneMode === "intimate" || primaryNpc.meters.heat !== null) &&
+        !observedKeys.has(`${primaryNpc.id}:heat`) &&
+        !primaryNpc.locks.heat
+      ) {
+        questions.heat_shift = {
+          type: "score",
+          criteria: ["Cooling off", "Steady", "Simmering", "Rising fast", "Boiling over"],
         };
       }
       questions.is_milestone = {
@@ -234,38 +299,45 @@ export async function runPostTurnPipeline(
         const fallSpeed = readFallSpeed(presetVars);
         const milestoneAns = readNoulAnswer(answers.is_milestone);
         const milestone = Boolean(milestoneAns && milestoneAns.probability >= config.thresholds.milestone);
+        const rawScores: string[] = [];
 
         if (primaryNpc) {
-          for (const [qKey, meter] of [
-            ["bond_shift", "bond"],
-            ["spark_shift", "spark"],
-          ] as const) {
-            if (!questions[qKey]) continue;
-            const scoreAns = readScoreAnswer(answers[qKey]);
-            if (!scoreAns) continue;
-            const rawDelta = Math.round(scoreAns.score - 1);
-            if (rawDelta === 0) continue;
+          const liveNpc = session.story.cast.characters.find(c => c.id === primaryNpc.id);
+          if (liveNpc) {
+            for (const [qKey, meter] of [
+              ["bond_shift", "bond"],
+              ["spark_shift", "spark"],
+              ["heat_shift", "heat"],
+            ] as const) {
+              if (!questions[qKey]) continue;
+              const scoreAns = readScoreAnswer(answers[qKey]);
+              if (!scoreAns) continue;
+              rawScores.push(`${meter[0]}=${scoreAns.score}`);
+              // 5-criteria index 0..4 where 1 is neutral; clamp defensively in case provider scales differently.
+              const rawDelta = Math.max(-1, Math.min(3, Math.round(scoreAns.score - 1)));
+              if (rawDelta === 0) continue;
 
-            const currentMeter = primaryNpc.meters[meter];
-            const decision = evaluateMeterProposal({
-              meter,
-              previous: currentMeter,
-              turn: nextTurn,
-              ownership: config.ownership.relations,
-              locked: Boolean(primaryNpc.locks[meter]),
-              speed: fallSpeed,
-              delta: rawDelta,
-              milestone,
-              explicitReadingThisTurn: observedKeys.has(`${primaryNpc.id}:${meter}`),
-            });
+              const currentMeter = liveNpc.meters[meter];
+              const decision = evaluateMeterProposal({
+                meter,
+                previous: currentMeter,
+                turn: nextTurn,
+                ownership: config.ownership.relations,
+                locked: Boolean(liveNpc.locks[meter]),
+                speed: fallSpeed,
+                delta: rawDelta,
+                milestone,
+                explicitReadingThisTurn: observedKeys.has(`${liveNpc.id}:${meter}`),
+              });
 
-            if (decision.appliedDelta !== 0 && decision.next !== null) {
-              primaryNpc.meters[meter] = {
-                ...decision.next,
-                stage: relationshipStage(meter, decision.next.value),
-              };
-              primaryNpc.lastUpdatedTurn = nextTurn;
-              metersAdjusted++;
+              if (decision.appliedDelta !== 0 && decision.next !== null) {
+                liveNpc.meters[meter] = {
+                  ...decision.next,
+                  stage: relationshipStage(meter, decision.next.value),
+                };
+                liveNpc.lastUpdatedTurn = nextTurn;
+                metersAdjusted++;
+              }
             }
           }
         }
@@ -300,7 +372,7 @@ export async function runPostTurnPipeline(
           model: response?.model ?? null,
           durationMs: Date.now() - started,
           ok: true,
-          summary: `meters=${metersAdjusted}, audits=${auditsAdded}`,
+          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}`,
           errorCode: null,
         });
       } catch (err) {
