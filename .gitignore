@@ -1,6 +1,17 @@
+
+# Weft Companion local development
 node_modules/
-dist/
-*.zip
-.DS_Store
-.env
+*.tsbuildinfo
 *.log
+
+# Local temporary files
+.weft-local/
+.weft-temp/
+
+# Local editor settings
+.DS_Store
+Thumbs.db
+
+# Local environment configuration
+.env
+.env.local

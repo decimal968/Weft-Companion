@@ -1,43 +1,13 @@
-// Verified Lumiverse Spindle TypeScript declarations (lumiverse-spindle-types >= 0.6.45)
-
-export type LlmRole = 'system' | 'user' | 'assistant' | 'user_append' | 'assistant_append';
-
-export interface LlmMessagePartDTO {
-  type: 'text' | 'image_url' | string;
-  text?: string;
-  image_url?: { url: string };
-}
-
 export interface LlmMessageDTO {
-  role: LlmRole;
-  content: string | LlmMessagePartDTO[];
+  role: 'system' | 'user' | 'assistant';
+  content: string | Array<{ type: string; text?: string; [key: string]: unknown }>;
   name?: string;
   __isChatHistory?: boolean;
   __isWorldInfoEntry?: boolean;
   sourceMessageId?: string;
-  sourceIndexInChat?: number;
 }
 
-export type GenerationType =
-  | 'normal'
-  | 'continue'
-  | 'regenerate'
-  | 'swipe'
-  | 'impersonate'
-  | 'quiet';
-
-export interface InterceptorContext {
-  chatId: string;
-  connectionId?: string;
-  personaId?: string | null;
-  generationType: GenerationType;
-  activatedWorldInfo?: unknown[];
-  presetId: string | null;
-  presetMetadata?: unknown;
-  signal: AbortSignal;
-}
-
-export interface InterceptorBreakdownEntry {
+export interface InterceptorBreakdownEntryDTO {
   messageIndex: number;
   name?: string;
 }
@@ -45,344 +15,172 @@ export interface InterceptorBreakdownEntry {
 export interface InterceptorResultDTO {
   messages: LlmMessageDTO[];
   parameters?: Record<string, unknown>;
-  breakdown?: InterceptorBreakdownEntry[];
+  breakdown?: InterceptorBreakdownEntryDTO[];
 }
 
-export type InterceptorFn = (
-  messages: LlmMessageDTO[],
-  context: InterceptorContext,
-) => Promise<LlmMessageDTO[] | InterceptorResultDTO> | LlmMessageDTO[] | InterceptorResultDTO;
-
-export interface ActivePresetDTO {
-  preset_id: string | null;
-  source: 'chat' | 'persona' | 'character' | 'connection' | 'defaults' | 'none';
-  source_id: string | null;
-  block_states: Record<string, boolean>;
-}
-
-export interface PromptVariableOptionDTO {
-  id: string;
-  label?: string;
-  value?: string;
-  description?: string;
-}
-
-export type PromptVariableType = 'select' | 'slider' | 'switch' | 'text' | 'textarea';
-
-export interface PromptVariableDefDTO {
-  name: string;
-  label?: string;
-  description?: string;
-  type: PromptVariableType;
-  default?: unknown;
-  options?: PromptVariableOptionDTO[];
-  min?: number;
-  max?: number;
-  step?: number;
-}
-
-export interface PromptBlockDTO {
-  id: string;
-  name: string;
-  content: string;
-  role: LlmRole;
-  enabled: boolean;
-  position: 'pre_history' | 'post_history' | 'in_history';
-  depth?: number;
-  marker: string | null;
-  isLocked?: boolean;
-  color?: string;
-  injectionTrigger?: string[];
-  group?: string;
-  categoryMode?: 'radio' | 'checkbox' | null;
-  variables?: PromptVariableDefDTO[];
+export interface InterceptorContext {
+  chatId?: string;
+  connectionId?: string;
+  personaId?: string;
+  generationType?: string;
+  presetId?: string | null;
+  presetMetadata?: unknown;
+  signal?: AbortSignal;
 }
 
 export interface UserPresetDTO {
   id: string;
   name: string;
   provider?: string;
-  engine?: string;
-  parameters?: Record<string, unknown>;
-  prompt_order: PromptBlockDTO[];
-  prompts?: Record<string, unknown>;
+  cache_revision?: string | number;
   metadata?: {
-    promptVariables?: Record<string, Record<string, unknown>>;
+    promptVariables?: Record<string, unknown>;
     [key: string]: unknown;
   };
-  cache_revision: number;
-  created_at?: string;
-  updated_at?: string;
+  prompts?: Record<string, unknown>;
+  prompt_order?: unknown[];
 }
 
-export interface DecisionQuestionNoul {
-  type: 'noul';
-  question: string;
-  criteria?: Record<string, string>;
+export interface ActivePresetDTO {
+  preset?: UserPresetDTO;
+  id?: string;
+  presetId?: string;
+  name?: string;
+  source?: string;
+  block_states?: Record<string, boolean>;
 }
 
-export interface DecisionQuestionChoice {
-  type: 'choice';
-  question: string;
-  criteria: Record<string, string>;
+export type DecisionQuestion =
+  | { type: 'noul'; instructions: string; criteria?: { true: string; false: string } }
+  | { type: 'choice'; instructions: string; criteria: Record<string, string | null> }
+  | { type: 'score'; instructions: string; criteria: string[] };
+
+export interface DecisionNoulAnswer {
+  type?: 'noul';
+  value?: boolean;
+  probability?: number;
+  confidence?: number;
 }
 
-export interface DecisionQuestionScore {
-  type: 'score';
-  question: string;
-  min?: number;
-  max?: number;
-  legends?: Record<string, string>;
+export interface DecisionChoiceAnswer {
+  type?: 'choice';
+  choice?: string;
+  value?: string;
+  probabilities?: Record<string, number>;
+  confidence?: number;
 }
 
-export type DecisionQuestionDTO =
-  | DecisionQuestionNoul
-  | DecisionQuestionChoice
-  | DecisionQuestionScore;
-
-export interface DecisionAnswerNoul {
-  noul: number;
-  confidence: number;
+export interface DecisionScoreAnswer {
+  type?: 'score';
+  score?: number;
+  value?: number;
+  probabilities?: number[];
+  confidence?: number;
 }
 
-export interface DecisionAnswerChoice {
-  choice: string;
-  confidence: number;
-  [key: string]: unknown;
-}
-
-export interface DecisionAnswerScore {
-  score: number;
-  confidence: number;
-  [key: string]: unknown;
-}
-
-export type DecisionAnswerDTO =
-  | DecisionAnswerNoul
-  | DecisionAnswerChoice
-  | DecisionAnswerScore;
-
-export interface DecisionEvaluateRequest {
-  connection_id?: string;
+export interface DecisionEvaluateResult {
   model?: string;
-  state: Record<string, unknown>;
-  questions: Record<string, DecisionQuestionDTO>;
-}
-
-export interface DecisionEvaluateResponse {
-  answers: Record<string, DecisionAnswerDTO>;
-  model?: string;
-  connection_id?: string;
+  answers: Record<string, DecisionNoulAnswer | DecisionChoiceAnswer | DecisionScoreAnswer | number | string>;
   usage?: Record<string, unknown>;
 }
 
-export interface DecisionConnectionDTO {
-  id: string;
-  name: string;
-  provider?: string;
-  model?: string;
-  isActive?: boolean;
-}
-
-export interface DecisionModelDTO {
-  id: string;
-  label?: string;
-  protocol?: 'supported' | 'unsupported' | 'unverified';
-}
-
-export interface GenerationStartedPayloadDTO {
-  generationId: string;
-  chatId: string;
-  model?: string;
-  targetMessageId?: string;
-  targetSwipeId?: string;
-  backgroundSwipe?: boolean;
-  characterId?: string;
-  characterName?: string;
-}
-
-export interface GenerationEndedPayloadDTO {
-  generationId: string;
-  chatId: string;
-  messageId?: string;
-  content?: string;
-  error?: string;
-}
-
-export interface GenerationStoppedPayloadDTO {
-  generationId: string;
-  chatId: string;
-  content?: string;
-}
-
-export interface MessageSwipedPayloadDTO {
-  chatId: string;
-  messageId: string;
-  action: 'added' | 'updated' | 'deleted' | 'navigated';
-  swipeId: string;
-  previousSwipeId?: string;
-}
-
-export interface ChatMessageDTO {
-  id: string;
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-  swipeId?: string;
-  swipes?: Array<{ id?: string; content: string }>;
-  activeSwipeIndex?: number;
-  createdAt?: string;
-  isHidden?: boolean;
-}
-
 export interface SpindleBackendAPI {
-  host?: {
-    capabilities?: Record<string, number>;
-    version?: string;
+  host?: { capabilities?: Record<string, number> };
+  log: {
+    info: (...args: unknown[]) => void;
+    warn: (...args: unknown[]) => void;
+    error: (...args: unknown[]) => void;
+    debug?: (...args: unknown[]) => void;
   };
   storage: {
-    read(path: string): Promise<string | null>;
-    write(path: string, content: string): Promise<void>;
-    delete?(path: string): Promise<void>;
-    list?(prefix?: string): Promise<string[]>;
+    read: (path: string) => Promise<string>;
+    write: (path: string, content: string) => Promise<void>;
+    delete?: (path: string) => Promise<void>;
+    list?: (prefix?: string) => Promise<string[]>;
   };
-  events: {
-    on(event: string, handler: (payload: any) => void | Promise<void>): () => void;
-    emit?(event: string, payload: unknown): void;
+  variables?: {
+    getLocal?: (chatId: string, key: string) => Promise<unknown>;
+    setLocal?: (chatId: string, key: string, value: unknown) => Promise<void>;
+    getGlobal?: (key: string) => Promise<unknown>;
+    setGlobal?: (key: string, value: unknown) => Promise<void>;
   };
-  rpc: {
-    handle(method: string, handler: (params: any) => Promise<any> | any): void;
-    broadcast?(event: string, payload: unknown): void;
-  };
-  registerInterceptor(
-    fn: InterceptorFn,
-    priorityOrOpts?: number | { priority?: number; name?: string },
-  ): () => void;
   presets?: {
-    getActive(chatId?: string): Promise<ActivePresetDTO | null>;
-    get(presetId: string): Promise<UserPresetDTO | null>;
-    update(
+    getActive?: (chatId?: string) => Promise<ActivePresetDTO | UserPresetDTO | null>;
+    get?: (presetId: string) => Promise<UserPresetDTO | null>;
+    list?: (opts?: Record<string, unknown>) => Promise<{ data?: UserPresetDTO[] } | UserPresetDTO[]>;
+    update?: (
       presetId: string,
-      patch: { expected_cache_revision: number; [key: string]: unknown },
-    ): Promise<UserPresetDTO>;
+      input: { expected_cache_revision?: string | number; metadata?: Record<string, unknown>; [key: string]: unknown }
+    ) => Promise<UserPresetDTO>;
   };
   decisions?: {
-    evaluate(
-      request: DecisionEvaluateRequest,
-      options?: { signal?: AbortSignal },
-    ): Promise<DecisionEvaluateResponse>;
-    listConnections?(): Promise<DecisionConnectionDTO[]>;
-    getModels?(connectionId: string): Promise<DecisionModelDTO[]>;
-    listProviders?(): Promise<unknown[]>;
+    evaluate: (req: {
+      state: unknown;
+      questions: Record<string, DecisionQuestion>;
+      connection_id?: string;
+      model?: string;
+      signal?: AbortSignal;
+    }) => Promise<DecisionEvaluateResult>;
   };
-  chats?: {
-    getActiveChatId?(): Promise<string | null>;
-    getMessages?(chatId: string): Promise<ChatMessageDTO[]>;
-    getMessage?(chatId: string, messageId: string): Promise<ChatMessageDTO | null>;
-    editMessage?(chatId: string, messageId: string, content: string): Promise<void>;
+  registerInterceptor: (
+    handler: (
+      messages: LlmMessageDTO[],
+      context: InterceptorContext
+    ) => Promise<LlmMessageDTO[] | InterceptorResultDTO>,
+    priorityOrOpts?: number | { priority?: number; required?: boolean }
+  ) => void;
+  registerMacro?: (name: string, handler?: (context?: { chatId?: string }) => Promise<string> | string) => void;
+  registerMessageContentProcessor?: (
+    handler: (content: string, context?: { chatId?: string; role?: string; messageId?: string }) => Promise<string> | string
+  ) => void;
+  on?: (event: string, handler: (payload: any) => void | Promise<void>) => () => void;
+  events?: {
+    on?: (event: string, handler: (payload: any) => void | Promise<void>) => () => void;
   };
-  log?: {
-    info?(...args: unknown[]): void;
-    warn?(...args: unknown[]): void;
-    error?(...args: unknown[]): void;
-    debug?(...args: unknown[]): void;
-  };
-}
-
-export interface MountedComponentHandle {
-  update?(props: Record<string, unknown>): void;
-  destroy(): void;
-}
-
-export interface DrawerTabHandle {
-  root: HTMLElement;
-  tabId: string;
-  setTitle(title: string): void;
-  setShortName(name: string): void;
-  setBadge(badge: string | number | null): void;
-  activate(): void;
-  destroy(): void;
-  onActivate(cb: () => void): () => void;
-}
-
-export interface PresetEditorState {
-  preset: UserPresetDTO | null;
-  dirty?: boolean;
+  onFrontendMessage: (handler: (payload: any, userId?: string) => void | Promise<void>) => void;
+  sendToFrontend: (payload: unknown, userId?: string) => void;
+  toast?: (message: string, level?: 'info' | 'success' | 'warning' | 'error', userId?: string) => void;
 }
 
 export interface SpindleFrontendContext {
-  host?: {
-    capabilities?: Record<string, number>;
-    version?: string;
-  };
-  rpc: {
-    call<T = any>(method: string, params?: unknown): Promise<T>;
-    on?(event: string, handler: (payload: any) => void): () => void;
-  };
+  host?: { capabilities?: Record<string, number> };
+  deferReady?: () => void;
+  ready?: () => void;
+  sendToBackend: (payload: unknown) => void;
+  onBackendMessage: (handler: (payload: any) => void) => () => void;
   events?: {
-    on(event: string, handler: (payload: any) => void): () => void;
-  };
-  ui: {
-    registerDrawerTab(opts: {
-      id: string;
-      title: string;
-      shortName?: string;
-      icon?: string;
-    }): DrawerTabHandle;
-    registerInputBarAction?(opts: {
-      id: string;
-      label: string;
-      icon?: string;
-      onClick: () => void;
-    }): { destroy(): void };
-    registerPresetEditorTab?(opts: {
-      id: string;
-      title: string;
-      icon?: string;
-      render: (container: HTMLElement) => void | (() => void);
-    }): { destroy(): void };
-    presetEditor?: {
-      getState(): PresetEditorState;
-      onChange(cb: (state: PresetEditorState) => void): () => void;
-      updatePreset(updater: (preset: UserPresetDTO) => UserPresetDTO): void;
-      flush?(): Promise<void>;
-    };
-    showModal?(opts: {
-      title: string;
-      size?: 'sm' | 'md' | 'lg';
-      render: (container: HTMLElement, close: () => void) => void | (() => void);
-    }): { close(): void };
-    showConfirm?(opts: {
-      title: string;
-      message: string;
-      confirmLabel?: string;
-      cancelLabel?: string;
-      destructive?: boolean;
-    }): Promise<boolean>;
-    toast?(message: string, kind?: 'info' | 'success' | 'warning' | 'error'): void;
-  };
-  components?: {
-    mountTextInput?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountTextArea?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountNumericInput?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountNumberStepper?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountRangeSlider?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountCheckbox?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountSwitch?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountSelect?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountModelCombobox?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountCollapsibleSection?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountBadge?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
-    mountSpinner?(target: HTMLElement, props: Record<string, unknown>): MountedComponentHandle;
+    on: (event: string, handler: (payload: any) => void) => () => void;
+    emit: (event: string, payload?: unknown) => void;
   };
   composer?: {
-    getState?(): { text: string };
-    setText?(text: string): void;
-    insertText?(text: string, opts?: { at?: 'cursor' | 'end' | 'start' }): void;
-    focus?(): void;
-    send?(): Promise<void>;
+    getState: () => { mounted: boolean; chatId: string | null; text: string };
+    onChange: (handler: (state: { mounted: boolean; chatId: string | null; text: string }) => void) => () => void;
+    setText: (text: string) => void;
+    insertText: (text: string, opts?: { at?: 'caret' | 'end' }) => void;
+    focus: () => void;
+    send?: () => Promise<void>;
   };
-  connections?: {
-    list?(opts?: { kind?: string }): Promise<DecisionConnectionDTO[]>;
-    getActive?(kind: string): Promise<DecisionConnectionDTO | null>;
+  ui?: {
+    registerDrawerTab?: (opts: {
+      id: string;
+      title: string;
+      shortName: string;
+      description?: string;
+      keywords?: string[];
+      iconSvg?: string;
+    }) => {
+      root?: HTMLElement;
+      element?: HTMLElement;
+      activate?: () => void;
+      destroy?: () => void;
+      onActivate?: (handler: () => void) => () => void;
+    };
+  };
+  dom?: {
+    addStyle?: (css: string) => () => void;
+    injectCss?: (css: string, id?: string) => void;
+    injectHtml?: (target: string | HTMLElement, html: string) => HTMLElement | null;
+    query?: (selector: string) => HTMLElement | null;
+    cleanup?: () => void;
   };
 }

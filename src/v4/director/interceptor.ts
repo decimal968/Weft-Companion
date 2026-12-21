@@ -1,0 +1,777 @@
+/**
+ * Weft Companion v4
+ * Cache-safe pre-turn interceptor and batched Decision Director.
+ *
+ * - Never mutates prompt prefix or stored chat history.
+ * - Inserts at most ONE compact post_history director block right after
+ *   the last flagged history entry.
+ * - Issues at most ONE batched spindle.decisions.evaluate() call per turn
+ *   with AbortSignal passed as the second argument.
+ * - Fully usable with zero Decision calls in Deterministic mode.
+ */
+
+import {
+  evaluateWithBudget,
+  readChoiceAnswer,
+  readNoulAnswer,
+} from "../foundation/decisions";
+
+import {
+  collectStoryHistory,
+  extractMessageText,
+  findLatestUserInput,
+  insertDirectorBlock,
+  isStoryGeneration,
+} from "../foundation/messages";
+
+import {
+  effectiveDecisionBudgets,
+  SURPRISE_SOURCE_KEYS,
+  type CompanionConfig,
+  type DynamicModuleDefinition,
+  type SurpriseSourceKey,
+} from "../runtime/config";
+
+import type {
+  SpindleBackendHost,
+  SpindleDecisionQuestion,
+  SpindleInterceptorContext,
+  SpindleInterceptorResult,
+  SpindleLlmMessage,
+} from "../runtime/hostTypes";
+
+import {
+  appendDecisionLog,
+  type ChatSessionRecord,
+} from "../storage/store";
+
+import { rollVerifiedChoice, type ChoiceRollResult } from "./dice";
+import { SURPRISE_PROMPTS } from "./guardrails";
+import {
+  buildRecallCandidates,
+  extractWorldInfoText,
+  formatRecallBlock,
+  selectRecallItems,
+  type RecallCandidate,
+} from "./recall";
+import { planWorldTick } from "./worldTick";
+
+export interface PreTurnOutcome {
+  result: SpindleInterceptorResult;
+  skippedReason: string | null;
+  isOoc: boolean;
+  sceneMode: string | null;
+  injectedModules: string[];
+  proposedCooldowns: Record<string, number>;
+  proposedWorldTickCooldowns: Record<string, number>;
+  consumedDirectorNoteIds: string[];
+  recalledCount: number;
+  worldTickCount: number;
+  diceRoll: ChoiceRollResult | null;
+  surpriseSource: SurpriseSourceKey | null;
+}
+
+const SEX_PACE_MIN_TURNS: Record<string, number> = {
+  quick: 1,
+  normal: 4,
+  linger: 6,
+  drawn: 10,
+};
+
+function looksLikeOoc(text: string): boolean {
+  const trimmed = text.trim();
+  return /^(\(\(|ooc\s*:|\[ooc\b|out[- ]of[- ]character)/i.test(trimmed);
+}
+
+function buildCompactStateLine(session: ChatSessionRecord): string {
+  const world = session.story.world;
+  const parts: string[] = [];
+  if (world.clock) parts.push(`Time: ${world.clock.raw}`);
+  if (world.place) parts.push(`Place: ${world.place.raw}`);
+  if (world.arc || world.phase) {
+    parts.push(`Arc: ${world.arc ?? "?"} / ${world.phase ?? "?"}`);
+  }
+  const present = session.story.cast.characters
+    .filter(c => c.presence === "present")
+    .slice(0, 5)
+    .map(c => c.name);
+  if (present.length) parts.push(`Present: ${present.join(", ")}`);
+  const activeTimers = session.story.world.activeTimers
+    .slice(0, 3)
+    .map(t => `${t.label}${t.remainingTurns !== null ? ` (${t.remainingTurns}t)` : ""}`);
+  if (activeTimers.length) parts.push(`Timers: ${activeTimers.join("; ")}`);
+  return parts.join(" | ");
+}
+
+function pickSurpriseSource(
+  config: CompanionConfig,
+  random?: () => number,
+): SurpriseSourceKey | null {
+  const roll = random ? random() : Math.random();
+  if (roll > config.surpriseChance) return null;
+  const enabled = SURPRISE_SOURCE_KEYS.filter(key => config.surpriseSources[key]);
+  if (!enabled.length) return null;
+  const idx = Math.floor((random ? random() : Math.random()) * enabled.length);
+  return enabled[Math.min(idx, enabled.length - 1)];
+}
+
+export async function runPreTurnDirector(input: {
+  host: SpindleBackendHost;
+  session: ChatSessionRecord;
+  config: CompanionConfig;
+  modules: readonly DynamicModuleDefinition[];
+  presetVars: Record<string, string | number>;
+  messages: SpindleLlmMessage[];
+  context: SpindleInterceptorContext;
+  userId?: string;
+  random?: () => number;
+}): Promise<PreTurnOutcome> {
+  const { host, session, config, modules, presetVars, messages, context } = input;
+  const effectiveUserId =
+    input.userId?.trim() ||
+    (typeof context.userId === "string" && context.userId.trim() ? context.userId.trim() : undefined);
+
+  if (!config.enabled) {
+    return {
+      result: { messages },
+      skippedReason: "DISABLED",
+      isOoc: false,
+      sceneMode: null,
+      injectedModules: [],
+      proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
+      diceRoll: null,
+      surpriseSource: null,
+    };
+  }
+
+  const genType = context.generationType ?? "normal";
+  if (!isStoryGeneration(genType)) {
+    return {
+      result: { messages },
+      skippedReason: "NON_STORY_GENERATION",
+      isOoc: false,
+      sceneMode: null,
+      injectedModules: [],
+      proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
+      diceRoll: null,
+      surpriseSource: null,
+    };
+  }
+
+  const latestUser = findLatestUserInput(messages);
+  const userText = latestUser ? extractMessageText(latestUser.content) : "";
+
+  // Deterministic fast OOC bypass
+  if (userText && looksLikeOoc(userText)) {
+    return {
+      result: { messages },
+      skippedReason: "OOC_BYPASS",
+      isOoc: true,
+      sceneMode: null,
+      injectedModules: [],
+      proposedCooldowns: {},
+      proposedWorldTickCooldowns: {},
+      consumedDirectorNoteIds: [],
+      recalledCount: 0,
+      worldTickCount: 0,
+      diceRoll: null,
+      surpriseSource: null,
+    };
+  }
+
+  const directiveLines: string[] = [];
+  const injectedModules: string[] = [];
+  const proposedCooldowns: Record<string, number> = {};
+  let proposedWorldTickCooldowns: Record<string, number> = {};
+  const consumedDirectorNoteIds: string[] = [];
+  let worldTickCount = 0;
+  let isOoc = false;
+  let sceneMode: string | null = null;
+  let diceRoll: ChoiceRollResult | null = null;
+  let surpriseSource: SurpriseSourceKey | null = null;
+
+  // 1. Strict verified tap-only dice:
+  //    - only on normal generations (never regen/swipe/continue)
+  //    - must match the tapped choice's [roll:<kind>] tag or exact normalized text
+  //    - never double-roll when Weft's own dice_mode="choices" owns rolls under non-managed ownership
+  const tap = session.meta.verifiedChoiceTap;
+  if (tap) {
+    const isFresh = Date.now() - tap.tappedAt < 180_000;
+    const normUser = userText.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, "").trim().toLowerCase();
+    const normTap = tap.text.trim().toLowerCase();
+    const hasRollTag = new RegExp(`\\[roll\\s*:\\s*${tap.kind}\\s*\\]`, "i").test(userText);
+    const matchesTap = hasRollTag || (normTap.length > 0 && normUser === normTap);
+    const weftOwnsChoiceDice =
+      String(presetVars.dice_mode ?? "off").toLowerCase() === "choices" &&
+      config.ownership.dice !== "managed";
+
+    if (
+      genType === "normal" &&
+      isFresh &&
+      matchesTap &&
+      config.ownership.dice !== "disabled" &&
+      !weftOwnsChoiceDice
+    ) {
+      diceRoll = rollVerifiedChoice(tap.actionId, tap.kind);
+      if (diceRoll) {
+        directiveLines.push(diceRoll.directive);
+      }
+      // Consume one-shot tap so a retry/regenerate never double-rolls
+      session.meta.verifiedChoiceTap = null;
+    } else if (!isFresh || genType === "normal") {
+      // Clear stale or mismatched tap so it never fires on a later typed message
+      session.meta.verifiedChoiceTap = null;
+    }
+  }
+
+  // 1b. Gather Contextual Memory Recall candidates (zero-permission dedup vs recent history & World Info)
+  const historyForRecall = collectStoryHistory(messages, 2, 3200);
+  const worldInfoText = extractWorldInfoText(messages, context.activatedWorldInfo);
+  const recallPool =
+    config.features.memoryRecall && session.story.turn > 0
+      ? buildRecallCandidates(session.story, {
+          userText,
+          recentHistoryText: historyForRecall.map(h => h.text).join("\n"),
+          worldInfoText,
+          mode: config.memoryRecallMode,
+          includeSecrets: config.memoryRecallIncludeSecrets,
+          maxCandidates: 8,
+        })
+      : { items: [] as RecallCandidate[], dedupSkipped: 0, totalCandidates: 0 };
+  let promotedRecallId: string | null = null;
+  let recallSource: "deterministic" | "decision" = "deterministic";
+
+  // 1c. One-shot Director's Queue (only normal/regenerate, consumed on successful GENERATION_ENDED)
+  if (
+    (genType === "normal" || genType === "regenerate") &&
+    Array.isArray(session.meta.directorQueue) &&
+    session.meta.directorQueue.length > 0
+  ) {
+    const queueLines: string[] = [];
+    for (const note of session.meta.directorQueue.slice(0, 5)) {
+      const clean = note.text.trim();
+      if (!clean) continue;
+      queueLines.push(`- ${clean}`);
+      consumedDirectorNoteIds.push(note.id);
+    }
+    if (queueLines.length > 0) {
+      directiveLines.push(`[Director Queue · This Turn Only]\n${queueLines.join("\n")}`);
+    }
+  }
+
+  // 2. Single batched Decision evaluation (optional, budgeted, AbortSignal safe)
+  const budgets = effectiveDecisionBudgets(config);
+  const canEvaluate =
+    budgets.enablePre &&
+    Boolean(host.decisions?.evaluate) &&
+    Boolean(userText.trim());
+
+  const turn = session.story.turn + 1;
+
+  if (canEvaluate && host.decisions?.evaluate) {
+    const history = collectStoryHistory(messages, 6, 4000);
+    const questions: Record<string, SpindleDecisionQuestion> = {
+      is_ooc: {
+        type: "noul",
+        instructions: "Is the latest player message an out-of-character note or system question rather than in-character story action?",
+        criteria: {
+          true: "The player message is an out-of-character note or question about the system rather than story action.",
+          false: "The player message is in-character story action or dialogue.",
+        },
+      },
+    };
+
+    if (config.features.dynamicModuleRouter) {
+      questions.scene_mode = {
+        type: "choice",
+        instructions: "Select the primary scene mode that best fits the upcoming turn.",
+        criteria: {
+          dialogue: "In-person conversation or quiet scene",
+          action: "Physical movement, tension, conflict, or chase",
+          intimate: "Romantic or sexual escalation",
+          phone_text: "Text messages or phone screen exchange",
+          social_media: "Discord, Twitter, Instagram, Tumblr, or Twitch feed",
+          document: "Written record, letter, log, archive, or dossier",
+        },
+      };
+      questions.needs_prop = {
+        type: "noul",
+        instructions: "Should a tangible physical object or visual artifact be highlighted in this turn?",
+        criteria: {
+          true: "A tangible physical object or visual artifact should be highlighted this turn.",
+          false: "No special visual prop is needed this turn.",
+        },
+      };
+      questions.pacing_nudge = {
+        type: "choice",
+        instructions: "What pacing adjustment would make the upcoming turn feel strongest?",
+        criteria: {
+          steady: "Current pacing is right; continue naturally.",
+          linger: "Slow down and savor this beat or emotional tension.",
+          advance: "The scene is stalling; push forward with a concrete beat or shift.",
+          breather: "Tension just peaked; give a quiet moment to decompress.",
+        },
+      };
+    }
+
+    if (config.features.slowBurnGatekeeper) {
+      questions.pushing_intimacy = {
+        type: "noul",
+        instructions: "Is the player actively escalating the scene toward physical intimacy?",
+        criteria: {
+          true: "The player is actively escalating toward physical intimacy.",
+          false: "The player is not escalating toward physical intimacy.",
+        },
+      };
+    }
+
+    if (session.story.world.activeTimers.length > 0 || session.story.world.activeSeeds.length > 0) {
+      questions.fire_timer_or_seed = {
+        type: "noul",
+        instructions: "Does this beat naturally support paying off an active plot timer or narrative seed?",
+        criteria: {
+          true: "This beat naturally supports paying off an active plot timer or narrative seed.",
+          false: "Hold timers and seeds for a later beat.",
+        },
+      };
+    }
+
+    const offscreenCandidates = session.story.cast.characters
+      .filter(c => c.presence === "offscreen")
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.lastPresentTurn ?? 0) - (b.lastPresentTurn ?? 0));
+    const interruptCandidate = offscreenCandidates[0] ?? null;
+    if (interruptCandidate && config.features.worldTick) {
+      questions.interrupt_now = {
+        type: "noul",
+        instructions: "Would a brief offscreen NPC interruption (text message, call, or sudden arrival) sharpen this beat right now?",
+        criteria: {
+          true: "An offscreen character texting, calling, or arriving would add natural tension or life right now.",
+          false: "Keep the focus on the current scene without an outside interruption.",
+        },
+      };
+    }
+
+    if (config.features.surpriseRoller && config.ownership.surprise === "managed") {
+      questions.surprise_worthy = {
+        type: "noul",
+        instructions: "Is this scene becoming predictable enough that a small, grounded surprise beat would elevate it?",
+        criteria: {
+          true: "A small grounded surprise or unexpected detail would wake up this beat.",
+          false: "The scene already has strong momentum; no extra surprise needed.",
+        },
+      };
+    }
+
+    const recallChoiceIds = recallPool.items.slice(0, 5);
+    const recallKeyMap = new Map<string, string>();
+    if (config.features.memoryRecall && recallChoiceIds.length >= 2) {
+      const criteria: Record<string, string> = {
+        none: "No extra past memory is especially crucial right now.",
+      };
+      recallChoiceIds.forEach((item, idx) => {
+        const key = `m${idx + 1}`;
+        recallKeyMap.set(key, item.id);
+        criteria[key] = `${item.kind}: ${item.label}`.slice(0, 80);
+      });
+      questions.recall_focus = {
+        type: "choice",
+        instructions: "Which single past memory card is most important to keep consistent for this beat?",
+        criteria,
+      };
+    }
+
+    const presentCastState = session.story.cast.characters
+      .filter(c => c.presence === "present")
+      .slice(0, 3)
+      .map(c => ({
+        name: c.name,
+        role: c.roles[0] ?? null,
+        mood: c.mood,
+        want: c.want,
+        bond: c.meters.bond?.value ?? null,
+        spark: c.meters.spark?.value ?? null,
+      }));
+    const offscreenCastState = offscreenCandidates.slice(0, 3).map(c => ({
+      name: c.name,
+      activity: c.activity,
+      want: c.want,
+    }));
+    const activeTimersState = session.story.world.timers
+      .filter(t => t.status === "active")
+      .slice(0, 3)
+      .map(t => ({ label: t.label, remainingTurns: t.remainingTurns }));
+    const activeSeedsState = session.story.world.seeds
+      .filter(s => s.status === "active")
+      .sort((a, b) => (b.ageTurns ?? 0) - (a.ageTurns ?? 0))
+      .slice(0, 3)
+      .map(s => ({ label: s.label, ageTurns: s.ageTurns }));
+    const activeThreadsState = session.story.world.threads
+      .filter(t => t.status === "active")
+      .slice(0, 3)
+      .map(t => t.text);
+
+    let decisionSurpriseAllowed: boolean | null = null;
+    const started = Date.now();
+    try {
+      const response = await evaluateWithBudget(
+        (req, opts) => host.decisions!.evaluate(req, opts),
+        {
+          ...(effectiveUserId ? { userId: effectiveUserId } : {}),
+          connection_id: config.decisionConnectionId || undefined,
+          model: config.decisionModel || undefined,
+          state: {
+            latestUser: userText.slice(0, 1200),
+            recent: history.map(h => ({ role: h.role, text: h.text.slice(0, 600) })),
+            compactState: buildCompactStateLine(session),
+            presentCast: presentCastState,
+            offscreenCast: offscreenCastState,
+            activeTimers: activeTimersState,
+            activeSeeds: activeSeedsState,
+            activeThreads: activeThreadsState,
+            directorQueueCount: consumedDirectorNoteIds.length,
+          },
+          questions,
+        },
+        {
+          timeoutMs: budgets.preTurnMs,
+          signal: context.signal,
+        },
+      );
+
+      const answers = response?.answers ?? {};
+      const oocAns = readNoulAnswer(answers.is_ooc);
+      if (oocAns && oocAns.probability >= config.thresholds.ooc) {
+        isOoc = true;
+        appendDecisionLog(session, {
+          id: `dec_${Date.now()}_pre`,
+          at: new Date().toISOString(),
+          turn,
+          phase: "pre",
+          model: response?.model ?? null,
+          durationMs: Date.now() - started,
+          ok: true,
+          summary: `OOC detected (${oocAns.probability.toFixed(2)})`,
+          errorCode: null,
+        });
+        return {
+          result: { messages },
+          skippedReason: "OOC_CLASSIFIED",
+          isOoc: true,
+          sceneMode: null,
+          injectedModules: [],
+          proposedCooldowns: {},
+          proposedWorldTickCooldowns: {},
+          consumedDirectorNoteIds: [],
+          recalledCount: 0,
+          worldTickCount: 0,
+          diceRoll,
+          surpriseSource: null,
+        };
+      }
+
+      const modeAns = readChoiceAnswer(answers.scene_mode, [
+        "dialogue",
+        "action",
+        "intimate",
+        "phone_text",
+        "social_media",
+        "document",
+      ]);
+      sceneMode = modeAns?.choice ?? null;
+
+      const propAns = readNoulAnswer(answers.needs_prop);
+      const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
+      const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
+      const pacingAns = readChoiceAnswer(answers.pacing_nudge, ["steady", "linger", "advance", "breather"]);
+      const interruptAns = readNoulAnswer(answers.interrupt_now);
+      const surpriseAns = readNoulAnswer(answers.surprise_worthy);
+      if (surpriseAns) {
+        decisionSurpriseAllowed = surpriseAns.probability >= 0.72;
+      }
+
+      if (recallKeyMap.size > 0 && answers.recall_focus) {
+        const recallAns = readChoiceAnswer(answers.recall_focus, ["none", ...recallKeyMap.keys()]);
+        if (recallAns && recallAns.choice !== "none" && recallAns.confidence >= 0.45) {
+          promotedRecallId = recallKeyMap.get(recallAns.choice) ?? null;
+          if (promotedRecallId) recallSource = "decision";
+        }
+      }
+
+      // Module routing with priority, cooldown & confidence gate
+      // Cooldowns are returned as proposals and only committed on successful GENERATION_ENDED.
+      if (config.features.dynamicModuleRouter) {
+        const sorted = [...modules]
+          .filter(m => m.enabled && m.mode === "dynamic" && m.content.trim())
+          .sort((a, b) => b.priority - a.priority);
+
+        for (const mod of sorted) {
+          const lastUsed = session.meta.moduleCooldowns[mod.id] ?? -999;
+          if (turn - lastUsed < mod.cooldownTurns) continue;
+
+          let matched = false;
+          if (mod.trigger === "needs_prop") {
+            matched = Boolean(propAns && propAns.probability >= Math.max(config.thresholds.moduleRoute, mod.minConfidence));
+          } else if (sceneMode && mod.trigger === sceneMode) {
+            matched = !modeAns || modeAns.confidence >= Math.max(config.thresholds.moduleRoute, mod.minConfidence);
+          }
+
+          if (matched) {
+            directiveLines.push(mod.content.slice(0, mod.maxChars));
+            injectedModules.push(mod.id);
+            proposedCooldowns[mod.id] = turn;
+            if (injectedModules.length >= 2) break;
+          }
+        }
+      }
+
+      // Slow-burn intimacy gatekeeper
+      if (
+        config.features.slowBurnGatekeeper &&
+        intimacyAns &&
+        intimacyAns.probability >= config.thresholds.intimacyGate &&
+        String(presetVars.intimacy_gate ?? "earned") === "earned"
+      ) {
+        const present = session.story.cast.characters.filter(c => c.presence === "present");
+        const bestBond = Math.max(0, ...present.map(c => c.meters.bond?.value ?? 0));
+        const bestSpark = Math.max(0, ...present.map(c => c.meters.spark?.value ?? 0));
+        const sexPace = String(presetVars.sex_pace ?? "normal");
+        const minTurns = SEX_PACE_MIN_TURNS[sexPace] ?? 4;
+
+        if (
+          present.length > 0 &&
+          (bestBond < config.intimacyThresholds.minBond || bestSpark < config.intimacyThresholds.minSpark)
+        ) {
+          directiveLines.push(
+            `[Slow-Burn Gate] Keep escalation earned: Bond/Spark thresholds (${config.intimacyThresholds.minBond}/${config.intimacyThresholds.minSpark}) are not met yet. Lean into tension, deflection, or emotional footing instead.`,
+          );
+        } else if (session.meta.intimacyTurnCount > 0 && session.meta.intimacyTurnCount < minTurns) {
+          directiveLines.push(
+            `[Slow-Burn Pacing] Active sex_pace is '${sexPace}'. Linger on the current stage without rushing ahead.`,
+          );
+        }
+      }
+
+      // Timer or seed nudge (handles both activeTimers and ripening seeds)
+      if (timerAns && timerAns.probability >= config.thresholds.timerTrigger) {
+        const topTimer = session.story.world.activeTimers[0];
+        if (topTimer) {
+          directiveLines.push(
+            `[World Momentum] This beat can naturally advance the timer: "${topTimer.label}".`,
+          );
+        } else {
+          const topSeed = [...session.story.world.seeds]
+            .filter(s => s.status === "active")
+            .sort((a, b) => (b.ageTurns ?? 0) - (a.ageTurns ?? 0))[0];
+          if (topSeed) {
+            directiveLines.push(
+              `[World Momentum] This beat can naturally echo or pay off the seed: "${topSeed.label}".`,
+            );
+          }
+        }
+      }
+
+      // Smart pacing nudge (only when confidently non-steady)
+      let appliedPacing: string | null = null;
+      if (pacingAns && pacingAns.choice !== "steady" && pacingAns.confidence >= 0.72) {
+        const pacingMap: Record<string, string> = {
+          linger: "[Pacing Cue] Slow down and linger on the emotional beat, subtext, or physical tension.",
+          advance: "[Pacing Cue] Keep momentum moving forward with one concrete shift, action, or reveal.",
+          breather: "[Pacing Cue] Let the moment breathe briefly after recent intensity before escalating again.",
+        };
+        if (pacingMap[pacingAns.choice]) {
+          directiveLines.push(pacingMap[pacingAns.choice]);
+          appliedPacing = pacingAns.choice;
+        }
+      }
+
+      // Smart offscreen interruption (uses previously unused thresholds.interruptTrigger)
+      let interruptedBy: string | null = null;
+      if (
+        interruptCandidate &&
+        interruptAns &&
+        interruptAns.probability >= config.thresholds.interruptTrigger
+      ) {
+        const actBit = interruptCandidate.activity ? ` (last: ${interruptCandidate.activity})` : "";
+        directiveLines.push(
+          `[Offscreen Interruption] Consider a brief, grounded text, call, or sudden interruption from ${interruptCandidate.name}${actBit}.`,
+        );
+        interruptedBy = interruptCandidate.name;
+      }
+
+      // Decision-guided surprise beat when enabled (replaces blind RNG when model answered)
+      if (decisionSurpriseAllowed === true) {
+        surpriseSource = pickSurpriseSource({ ...config, surpriseChance: 1 }, input.random);
+        if (surpriseSource) {
+          directiveLines.push(
+            `[Surprise Beat · ${surpriseSource}] ${SURPRISE_PROMPTS[surpriseSource]}`,
+          );
+        }
+      } else if (decisionSurpriseAllowed === false) {
+        surpriseSource = null;
+      }
+
+      const logBits = [
+        `mode=${sceneMode ?? "none"}`,
+        `mods=[${injectedModules.join(",")}]`,
+        ...(appliedPacing ? [`pace=${appliedPacing}`] : []),
+        ...(interruptedBy ? [`int=${interruptedBy}`] : []),
+        ...(promotedRecallId ? [`recall=${promotedRecallId}`] : []),
+      ];
+      appendDecisionLog(session, {
+        id: `dec_${Date.now()}_pre`,
+        at: new Date().toISOString(),
+        turn,
+        phase: "pre",
+        model: response?.model ?? null,
+        durationMs: Date.now() - started,
+        ok: true,
+        summary: logBits.join(", "),
+        errorCode: null,
+      });
+    } catch (err) {
+      appendDecisionLog(session, {
+        id: `dec_${Date.now()}_pre_err`,
+        at: new Date().toISOString(),
+        turn,
+        phase: "pre",
+        model: null,
+        durationMs: Date.now() - started,
+        ok: false,
+        summary: "Pre-turn Decision skipped",
+        errorCode: err instanceof Error ? err.name || "ERROR" : "ERROR",
+      });
+    }
+  }
+
+  // 2b. Inject budgeted Contextual Memory Recall items
+  const recalledItems = config.features.memoryRecall
+    ? selectRecallItems(recallPool.items, {
+        maxItems: 5,
+        maxChars: 620,
+        promotedId: promotedRecallId,
+      })
+    : [];
+  if (recalledItems.length > 0) {
+    directiveLines.push(formatRecallBlock(recalledItems));
+  }
+  if (config.features.memoryRecall && session.story.turn > 0) {
+    session.meta.lastRecall = {
+      turn,
+      mode: config.memoryRecallMode,
+      items: recalledItems.map(item => ({
+        id: item.id,
+        kind: item.kind,
+        label: item.label,
+        text: item.text,
+        turn: item.turn,
+        score: Number(item.score.toFixed(1)),
+        source: recallSource,
+      })),
+      dedupSkipped: recallPool.dedupSkipped,
+      totalCandidates: recallPool.totalCandidates,
+      source: recallSource,
+    };
+  }
+
+  // 2c. Living Offscreen Cast & World Tick (deferred cooldowns, zero extra Decision calls)
+  if (
+    config.features.worldTick &&
+    (genType === "normal" || genType === "regenerate") &&
+    session.story.turn > 0
+  ) {
+    const npcLivesActive = Number(presetVars.npc_lives ?? 0) === 1;
+    const tickPlan = planWorldTick({
+      story: session.story,
+      cooldowns: session.meta.worldTickCooldowns ?? {},
+      nextTurn: turn,
+      npcLivesActive,
+    });
+    if (tickPlan.directive && tickPlan.items.length > 0) {
+      directiveLines.push(tickPlan.directive);
+      proposedWorldTickCooldowns = tickPlan.proposedCooldowns;
+      worldTickCount = tickPlan.items.length;
+      session.meta.lastWorldTick = {
+        turn,
+        npcLivesActive: tickPlan.npcLivesActive,
+        timeskipTriggered: tickPlan.timeskipTriggered,
+        items: tickPlan.items.map(item => ({
+          id: item.id,
+          kind: item.kind,
+          label: item.label,
+          summary: item.summary,
+        })),
+      };
+    }
+  }
+
+  // 3. Optional surprise nudge (deterministic RNG fallback only when Decision didn't already decide)
+  if (
+    !surpriseSource &&
+    config.features.surpriseRoller &&
+    config.ownership.surprise === "managed" &&
+    !(canEvaluate && host.decisions?.evaluate)
+  ) {
+    const presetPct = typeof presetVars.surprise_chance === "number" && Number.isFinite(presetVars.surprise_chance)
+      ? Math.max(0, Math.min(1, presetVars.surprise_chance / 100))
+      : config.surpriseChance;
+    surpriseSource = pickSurpriseSource({ ...config, surpriseChance: presetPct }, input.random);
+    if (surpriseSource) {
+      directiveLines.push(
+        `[Surprise Beat · ${surpriseSource}] ${SURPRISE_PROMPTS[surpriseSource]}`,
+      );
+    }
+  }
+
+  if (directiveLines.length === 0) {
+    return {
+      result: { messages },
+      skippedReason: null,
+      isOoc,
+      sceneMode,
+      injectedModules,
+      proposedCooldowns,
+      proposedWorldTickCooldowns,
+      consumedDirectorNoteIds,
+      recalledCount: recalledItems.length,
+      worldTickCount,
+      diceRoll,
+      surpriseSource,
+    };
+  }
+
+  const compactState = buildCompactStateLine(session);
+  const blockText = [
+    "[Weft Companion Director]",
+    ...(compactState ? [compactState] : []),
+    ...directiveLines,
+  ].join("\n");
+
+  const insertion = insertDirectorBlock(messages, blockText);
+  return {
+    result: {
+      messages: insertion.messages as SpindleLlmMessage[],
+      breakdown: insertion.inserted
+        ? insertion.breakdown.map(b => ({ messageIndex: b.messageIndex, name: "Weft Companion Director" }))
+        : undefined,
+    },
+    skippedReason: null,
+    isOoc,
+    sceneMode,
+    injectedModules,
+    proposedCooldowns,
+    proposedWorldTickCooldowns,
+    consumedDirectorNoteIds,
+    recalledCount: recalledItems.length,
+    worldTickCount,
+    diceRoll,
+    surpriseSource,
+  };
+}

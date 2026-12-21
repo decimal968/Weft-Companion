@@ -1,0 +1,1574 @@
+/**
+ * Weft Companion v4
+ * Native Lumiverse Spindle backend orchestrator.
+ *
+ * Exported as createWeftV4Backend(host) so the complete lifecycle is
+ * testable outside the live host.
+ */
+
+import {
+  Diagnostics,
+  detectCapabilities,
+  evaluateWithBudget,
+  extractMessageText,
+  findLatestUserInput,
+  readNoulAnswer,
+} from "./foundation";
+
+import {
+  addManualCharacter,
+  addManualThread,
+  addManualTimer,
+  buildPublicStoryView,
+  deleteCharacter,
+  editManualCharacter,
+  editManualRpg,
+  editManualWorld,
+  questDeadlines,
+  setThreadStatus,
+  setTimerStatus,
+  type ManualCharacterPatch,
+  type ManualRpgPatch,
+  type ManualWorldPatch,
+  type TrackedItemStatus,
+} from "./engine";
+
+import { parseStoryClock } from "./parsers/scene";
+import { parseLocation } from "./parsers/world";
+
+import {
+  COMPANION_VERSION,
+  type SpindleBackendHost,
+  type SpindleChatMessage,
+} from "./runtime";
+
+import {
+  appendDecisionLog,
+  buildSourceId,
+  clearCheckpoints,
+  createChatSession,
+  findCheckpointBefore,
+  GenerationLifecycleTracker,
+  getActiveMessageContent,
+  migrateV3ChatState,
+  parseBackupJson,
+  preserveManualState,
+  recoverStoryFromMessages,
+  shouldTrackGeneration,
+  WeftV4Store,
+  type ChatSessionRecord,
+  type RecoveryMode,
+} from "./storage";
+
+import {
+  applyPresetVariableChanges,
+  detectPresetConflicts,
+  emptyPresetSnapshot,
+  readActivePresetSnapshot,
+  restorePresetFromBackup,
+  type ActivePresetSnapshot,
+} from "./bridge";
+
+import {
+  runPostTurnDirectorSafe,
+} from "./backendHelpers";
+
+import {
+  appendMeterHistory,
+  buildAuditFixNote,
+  buildPreviouslyOnRecap,
+  collectWorldPulse,
+  diffCharacterMeters,
+  runPreTurnDirector,
+  snapshotCharacterMeters,
+  type MeterDeltaEntry,
+  type PreviouslyOnRecap,
+  type WorldPulseItem,
+} from "./director";
+
+export interface DecisionConnectionSummary {
+  id: string;
+  name: string;
+  provider: string;
+  model: string;
+  isDefault: boolean;
+  hasApiKey: boolean | null;
+}
+
+export interface DecisionModelOption {
+  id: string;
+  label: string;
+  protocol?: string;
+}
+
+export interface DecisionCatalogState {
+  supported: boolean;
+  connections: DecisionConnectionSummary[];
+  modelsSupported: boolean;
+  modelsConnectionId: string;
+  models: DecisionModelOption[];
+  error: string | null;
+  modelsError: string | null;
+}
+
+export interface BackendStatePayload {
+  type: "init_state" | "state_updated";
+  reason?: "chat_switch";
+  chatId: string;
+  version: string;
+  config: ReturnType<WeftV4Store["getConfig"]>;
+  modules: ReturnType<WeftV4Store["getModules"]>;
+  publicView: ReturnType<typeof buildPublicStoryView>;
+  rawCast: ChatSessionRecord["story"]["cast"];
+  rawWorld: ChatSessionRecord["story"]["world"];
+  rawRpg: ChatSessionRecord["story"]["rpg"];
+  rawCodex: ChatSessionRecord["story"]["codex"];
+  rawComms: ChatSessionRecord["story"]["communications"];
+  deadlines: ReturnType<typeof questDeadlines>;
+  decisionLog: ChatSessionRecord["decisionLog"];
+  auditFlags: ChatSessionRecord["auditFlags"];
+  directorQueue: ChatSessionRecord["meta"]["directorQueue"];
+  lastRecall: ChatSessionRecord["meta"]["lastRecall"];
+  worldPulse: WorldPulseItem[];
+  lastWorldTick: ChatSessionRecord["meta"]["lastWorldTick"];
+  meterHistory: MeterDeltaEntry[];
+  previouslyOn: PreviouslyOnRecap | null;
+  decisionCatalog: DecisionCatalogState;
+  preset: {
+    presetId: string | null;
+    presetName: string | null;
+    source: string;
+    cacheRevision: number | null;
+    isWeft: boolean;
+    versionHint: string | null;
+    hasNpcLives: boolean;
+    error: string | null;
+    variables: {
+      blockId: string;
+      blockName: string;
+      name: string;
+      type: string;
+      label: string;
+      description: string;
+      value: string | number;
+      defaultValue: string | number;
+      source: string;
+      options: { id: string; label: string }[];
+      min?: number;
+      max?: number;
+      step?: number;
+    }[];
+  };
+  conflicts: ReturnType<typeof detectPresetConflicts>;
+  backups: { id: string; createdAt: string; kind: string; reason: string }[];
+  diagnostics: ReturnType<Diagnostics["snapshot"]>;
+  capabilities: {
+    decisions: boolean;
+    presets: boolean;
+    chat: boolean;
+    decisionsV1: boolean;
+  };
+}
+
+function isRealChatId(id: string | null | undefined): id is string {
+  return Boolean(id && id !== "__preview__" && id !== "__default__" && id !== "__test__");
+}
+
+function emptyDecisionCatalog(host: SpindleBackendHost): DecisionCatalogState {
+  return {
+    supported: Boolean(host.decisions?.listConnections),
+    connections: [],
+    modelsSupported: Boolean(host.decisions?.getModels),
+    modelsConnectionId: "",
+    models: [],
+    error: null,
+    modelsError: null,
+  };
+}
+
+function normalizeDecisionConnections(raw: unknown): DecisionConnectionSummary[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object"
+      ? Array.isArray((raw as { connections?: unknown }).connections)
+        ? (raw as { connections: unknown[] }).connections
+        : Array.isArray((raw as { data?: unknown }).data)
+          ? (raw as { data: unknown[] }).data
+          : []
+      : [];
+
+  const out: DecisionConnectionSummary[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const hasKeyRaw = typeof rec.has_api_key === "boolean"
+      ? rec.has_api_key
+      : typeof rec.hasApiKey === "boolean"
+        ? rec.hasApiKey
+        : null;
+    const isDefault = Boolean(rec.is_default ?? rec.isDefault);
+    out.push({
+      id,
+      name: (typeof rec.name === "string" && rec.name.trim()) ? rec.name.trim() : id,
+      provider: (typeof rec.provider === "string" && rec.provider.trim()) ? rec.provider.trim() : "unknown",
+      model: typeof rec.model === "string" ? rec.model.trim() : "",
+      isDefault,
+      hasApiKey: hasKeyRaw,
+    });
+  }
+  return out;
+}
+
+function normalizeDecisionModels(raw: unknown): DecisionModelOption[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object"
+      ? Array.isArray((raw as { models?: unknown }).models)
+        ? (raw as { models: unknown[] }).models
+        : Array.isArray((raw as { data?: unknown }).data)
+          ? (raw as { data: unknown[] }).data
+          : []
+      : [];
+
+  const out: DecisionModelOption[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (typeof item === "string") {
+      const id = item.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, label: id });
+      continue;
+    }
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const label = (typeof rec.label === "string" && rec.label.trim())
+      ? rec.label.trim()
+      : (typeof rec.name === "string" && rec.name.trim())
+        ? rec.name.trim()
+        : id;
+    const protocol = (typeof rec.protocol === "string" && rec.protocol.trim()) ? rec.protocol.trim() : undefined;
+    out.push({ id, label, ...(protocol ? { protocol } : {}) });
+  }
+  return out;
+}
+
+function healWeftXmlSafe(content: string): string {
+  let out = content;
+  const pairedTags = [
+    "scene",
+    "choices",
+    "prop",
+    "World_State",
+    "Relations",
+    "Timeskip",
+    "Status",
+    "NPC_Inner_Chatter",
+  ];
+  for (const tag of pairedTags) {
+    const openRegex = new RegExp(`<${tag}\\b[^>]*>`, "gi");
+    const closeRegex = new RegExp(`</${tag}>`, "gi");
+    const opens = (out.match(openRegex) ?? []).filter(t => !t.endsWith("/>")).length;
+    const closes = (out.match(closeRegex) ?? []).length;
+    for (let i = 0; i < opens - closes; i++) {
+      out += `\n</${tag}>`;
+    }
+  }
+  return out;
+}
+
+export function attachWeftV4Backend(host: SpindleBackendHost) {
+  const lifecycle = new GenerationLifecycleTracker();
+  const diagnostics = new Diagnostics(60);
+  const store = new WeftV4Store(host.storage, {
+    onWriteError: (_path, err) => {
+      diagnostics.record("storage", "degraded", "WRITE_FAILED");
+      host.log.error("[Weft Companion v4] Storage write failed:", err);
+    },
+  });
+  const presetCache = new Map<string, ActivePresetSnapshot>();
+  const decisionCatalogCache = new Map<string, DecisionCatalogState>();
+  const lastPostUserMsg = new Map<string, string>();
+  const userIdByChat = new Map<string, string>();
+  let lastUserId: string | undefined;
+  let activeChatId = "";
+
+  function rememberUserId(chatId: string | undefined, userId: unknown): string | undefined {
+    const clean = typeof userId === "string" && userId.trim() ? userId.trim() : undefined;
+    if (clean) {
+      lastUserId = clean;
+      if (isRealChatId(chatId)) userIdByChat.set(chatId, clean);
+    }
+    return clean;
+  }
+
+  function resolveUserId(chatId?: string, explicitUserId?: unknown): string | undefined {
+    const remembered = rememberUserId(chatId, explicitUserId);
+    return remembered ?? (isRealChatId(chatId) ? userIdByChat.get(chatId) : undefined) ?? lastUserId;
+  }
+
+  const caps = detectCapabilities(host.host?.capabilities);
+  diagnostics.record("backend", "ready", "V4_STARTED");
+  diagnostics.record(
+    "decisions",
+    host.decisions?.evaluate ? "connected" : "unavailable",
+    host.decisions?.evaluate ? "API_PRESENT" : "API_MISSING",
+  );
+  diagnostics.record(
+    "preset",
+    host.presets?.getActive ? "connected" : "unavailable",
+    host.presets?.getActive ? "API_PRESENT" : "API_MISSING",
+  );
+
+  function subscribe(eventName: string, handler: (payload: Record<string, unknown>) => void | Promise<void>) {
+    if (host.events?.on) return host.events.on(eventName, handler);
+    if (host.on) return host.on(eventName, handler);
+    return undefined;
+  }
+
+  async function refreshPreset(
+    chatId: string,
+    explicitPresetId?: string | null,
+    explicitUserId?: unknown,
+  ): Promise<ActivePresetSnapshot> {
+    const realChat = isRealChatId(chatId) ? chatId : undefined;
+    const uid = resolveUserId(realChat, explicitUserId);
+    const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId, uid);
+    const key = realChat ?? "__default__";
+    presetCache.set(key, snap);
+    if (snap.error) {
+      diagnostics.record(
+        "preset",
+        "degraded",
+        `${uid ? "U1_" : "U0_"}${snap.error.slice(0, 36).toUpperCase().replace(/[^A-Z0-9_]/g, "_")}`,
+      );
+    } else if (snap.presetId) {
+      diagnostics.record("preset", "connected", snap.hasNpcLives ? "WEFT_V141" : snap.isWeft ? "WEFT_OK" : "NON_WEFT");
+    } else {
+      diagnostics.record("preset", "unknown", uid ? "U1_NO_PRESET" : "U0_NO_PRESET");
+    }
+    return snap;
+  }
+
+  function getCachedPreset(chatId: string): ActivePresetSnapshot {
+    const key = isRealChatId(chatId) ? chatId : "__default__";
+    return presetCache.get(key) ?? presetCache.get("__default__") ?? emptyPresetSnapshot(null);
+  }
+
+  function getCachedDecisionCatalog(userId?: string): DecisionCatalogState {
+    const key = userId?.trim() || "__default__";
+    return decisionCatalogCache.get(key) ?? decisionCatalogCache.get("__default__") ?? emptyDecisionCatalog(host);
+  }
+
+  async function refreshDecisionModels(
+    effectiveUserId: string | undefined,
+    connectionId: string,
+    baseCatalog?: DecisionCatalogState,
+  ): Promise<DecisionCatalogState> {
+    const key = effectiveUserId?.trim() || "__default__";
+    const current = baseCatalog ?? getCachedDecisionCatalog(effectiveUserId);
+    const trimmedConn = connectionId.trim();
+    const next: DecisionCatalogState = {
+      ...current,
+      modelsSupported: Boolean(host.decisions?.getModels),
+      modelsConnectionId: trimmedConn,
+      models: [],
+      modelsError: null,
+    };
+
+    if (!trimmedConn || !host.decisions?.getModels) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+
+    try {
+      const rawModels = effectiveUserId
+        ? await host.decisions.getModels(trimmedConn, { userId: effectiveUserId })
+        : await host.decisions.getModels(trimmedConn);
+      next.models = normalizeDecisionModels(rawModels);
+    } catch (err) {
+      next.modelsError = err instanceof Error ? err.message : "Could not load models";
+      diagnostics.record("decisions", "degraded", "MODELS_LIST_FAILED");
+    }
+    decisionCatalogCache.set(key, next);
+    return next;
+  }
+
+  async function refreshDecisionCatalog(
+    effectiveUserId?: string,
+    preferredConnectionId?: string,
+  ): Promise<DecisionCatalogState> {
+    const key = effectiveUserId?.trim() || "__default__";
+    const next = emptyDecisionCatalog(host);
+
+    if (!host.decisions?.listConnections) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+
+    try {
+      const rawConns = effectiveUserId
+        ? await host.decisions.listConnections({ userId: effectiveUserId })
+        : await host.decisions.listConnections();
+      next.connections = normalizeDecisionConnections(rawConns);
+      diagnostics.record(
+        "decisions",
+        "connected",
+        next.connections.length > 0 ? `CONNS_${next.connections.length}` : "CONNS_EMPTY",
+      );
+    } catch (err) {
+      next.error = err instanceof Error ? err.message : "Could not list Decision connections";
+      diagnostics.record("decisions", "degraded", "CONNS_LIST_FAILED");
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+
+    const explicitConn = (preferredConnectionId ?? store.getConfig().decisionConnectionId ?? "").trim();
+    const fallbackConn =
+      next.connections.find(c => c.isDefault)?.id ??
+      next.connections[0]?.id ??
+      "";
+    const targetConn = explicitConn || fallbackConn;
+    if (!targetConn) {
+      decisionCatalogCache.set(key, next);
+      return next;
+    }
+    return refreshDecisionModels(effectiveUserId, targetConn, next);
+  }
+
+  async function getSessionOrPreview(chatId: string): Promise<ChatSessionRecord> {
+    return isRealChatId(chatId) ? store.getSession(chatId) : createChatSession("__preview__");
+  }
+
+  async function safeSaveSession(session: ChatSessionRecord, userId?: string): Promise<boolean> {
+    if (!isRealChatId(session.chatId)) return false;
+    try {
+      await store.saveSession(session);
+      return true;
+    } catch {
+      host.sendToFrontend({ type: "toast", level: "error", text: "Storage write failed — check diagnostics." }, userId);
+      return false;
+    }
+  }
+
+  function buildPayload(
+    type: "init_state" | "state_updated",
+    session: ChatSessionRecord,
+    preset: ActivePresetSnapshot,
+    userId?: string,
+  ): BackendStatePayload {
+    const config = store.getConfig();
+    const conflicts = detectPresetConflicts(preset, config);
+    const minute = session.story.world.clock?.minuteOfDay ?? null;
+    const deadlines = minute !== null ? questDeadlines(session.story.rpg, minute) : [];
+    const effectiveUid = resolveUserId(isRealChatId(session.chatId) ? session.chatId : undefined, userId);
+
+    return {
+      type,
+      chatId: session.chatId,
+      version: COMPANION_VERSION,
+      config,
+      modules: store.getModules(),
+      publicView: buildPublicStoryView(session.story),
+      rawCast: session.story.cast,
+      rawWorld: session.story.world,
+      rawRpg: session.story.rpg,
+      rawCodex: session.story.codex,
+      rawComms: session.story.communications,
+      deadlines,
+      decisionLog: session.decisionLog,
+      auditFlags: session.auditFlags,
+      directorQueue: session.meta.directorQueue ?? [],
+      lastRecall: session.meta.lastRecall ?? null,
+      worldPulse: collectWorldPulse(session.story, {
+        maxItems: 6,
+        includeOnCooldown: true,
+        cooldowns: session.meta.worldTickCooldowns ?? {},
+      }),
+      lastWorldTick: session.meta.lastWorldTick ?? null,
+      meterHistory: session.meta.meterHistory ?? [],
+      previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, { deadlines }),
+      decisionCatalog: getCachedDecisionCatalog(effectiveUid),
+      preset: {
+        presetId: preset.presetId,
+        presetName: preset.presetName,
+        source: preset.source,
+        cacheRevision: preset.cacheRevision,
+        isWeft: preset.isWeft,
+        versionHint: preset.versionHint,
+        hasNpcLives: preset.hasNpcLives,
+        error: preset.error,
+        variables: preset.readings.map(r => ({
+          blockId: r.definition.blockId,
+          blockName: r.definition.blockName,
+          name: r.definition.name,
+          type: r.definition.type,
+          label: r.definition.label,
+          description: r.definition.description,
+          value: r.value,
+          defaultValue: r.definition.defaultValue,
+          source: r.source,
+          options: r.definition.options,
+          min: r.definition.min,
+          max: r.definition.max,
+          step: r.definition.step,
+        })),
+      },
+      conflicts,
+      backups: store.getBackups().map(b => ({
+        id: b.id,
+        createdAt: b.createdAt,
+        kind: b.kind,
+        reason: b.reason,
+      })),
+      diagnostics: diagnostics.snapshot(),
+      capabilities: {
+        decisions: Boolean(host.decisions?.evaluate),
+        presets: Boolean(host.presets?.getActive),
+        chat: Boolean(host.chat?.getMessages),
+        decisionsV1: caps.decisions,
+      },
+    };
+  }
+
+  function pushUpdate(
+    session: ChatSessionRecord,
+    userId?: string,
+    type: "init_state" | "state_updated" = "state_updated",
+    reason?: "chat_switch",
+  ) {
+    const preset = getCachedPreset(session.chatId);
+    const payload = buildPayload(type, session, preset, userId);
+    if (reason) payload.reason = reason;
+    host.sendToFrontend(payload, userId);
+  }
+
+  // Optional non-destructive XML closer for truncated assistant messages
+  if (typeof host.registerMessageContentProcessor === "function") {
+    host.registerMessageContentProcessor((content, ctx) => {
+      if (!store.getConfig().features.xmlAutoHealer) return content;
+      if (ctx?.role === "user" || ctx?.role === "system") return content;
+      if (!content || typeof content !== "string") return content;
+      return healWeftXmlSafe(content);
+    });
+  }
+
+  // Optional compact macro
+  if (typeof host.registerMacro === "function") {
+    host.registerMacro("weft_state", async ctx => {
+      await store.ready;
+      const id = ctx?.chatId ?? activeChatId;
+      if (!isRealChatId(id)) return "";
+      const session = await store.getSession(id);
+      const w = session.story.world;
+      const bits: string[] = [];
+      if (w.clock) bits.push(w.clock.raw);
+      if (w.place) bits.push(w.place.raw);
+      if (w.arc || w.phase) bits.push(`${w.arc ?? "?"}/${w.phase ?? "?"}`);
+      const present = session.story.cast.characters.filter(c => c.presence === "present").map(c => c.name);
+      if (present.length) bits.push(`Present: ${present.join(", ")}`);
+      return bits.join(" | ");
+    });
+  }
+
+  // Cache-safe pre-turn interceptor
+  host.registerInterceptor(async (messages, context) => {
+    await store.ready;
+    const chatId = context.chatId ?? activeChatId;
+    if (!isRealChatId(chatId)) return { messages };
+    activeChatId = chatId;
+
+    const session = await store.getSession(chatId);
+    const cachedPreset = presetCache.get(chatId);
+    const preset =
+      !cachedPreset ||
+      (cachedPreset.error && Boolean(resolveUserId(chatId, context.userId))) ||
+      (context.presetId && cachedPreset.presetId !== context.presetId)
+        ? await refreshPreset(chatId, context.presetId ?? null, context.userId)
+        : cachedPreset;
+    const genType = String(context.generationType ?? "normal");
+
+    // Extract latest real player message strictly via __isChatHistory === true (ignores unflagged preset nudges!)
+    const lastUser = findLatestUserInput(messages);
+    const userText = lastUser ? extractMessageText(lastUser.content) : "";
+    if (userText) lastPostUserMsg.set(chatId, userText);
+
+    const hadTap = Boolean(session.meta.verifiedChoiceTap);
+    const prevLogLen = session.decisionLog.length;
+    const prevRecallTurn = session.meta.lastRecall?.turn ?? -1;
+    const prevTickTurn = session.meta.lastWorldTick?.turn ?? -1;
+
+    const tx = lifecycle.beginFromInterceptor({
+      chatId,
+      generationType: genType,
+      userMessage: userText,
+      verifiedTap: session.meta.verifiedChoiceTap
+        ? {
+            actionId: session.meta.verifiedChoiceTap.actionId,
+            text: session.meta.verifiedChoiceTap.text,
+            kind: session.meta.verifiedChoiceTap.kind,
+            modifier: session.meta.verifiedChoiceTap.modifier,
+          }
+        : null,
+    });
+
+    const resolvedUserId = resolveUserId(chatId, context.userId);
+    const outcome = await runPreTurnDirector({
+      host,
+      session,
+      config: store.getConfig(),
+      modules: store.getModules(),
+      presetVars: preset.byName,
+      messages,
+      context,
+      userId: resolvedUserId,
+    });
+
+    lifecycle.attachDirectorOutcome(tx, {
+      sceneMode: outcome.sceneMode,
+      proposedCooldowns: outcome.proposedCooldowns,
+      proposedWorldTickCooldowns: outcome.proposedWorldTickCooldowns,
+      consumedDirectorNoteIds: outcome.consumedDirectorNoteIds,
+    });
+
+    diagnostics.record(
+      "interceptor",
+      outcome.skippedReason ? "ready" : "working",
+      outcome.skippedReason ?? "DIRECTOR_APPLIED",
+    );
+
+    // Persist if tap was consumed/cleared, dice rolled, module injected, recall updated, world tick recorded, OOC detected, or Decision log updated.
+    // Proposed cooldowns, worldTickCooldowns, and directorQueue consumption remain deferred until GENERATION_ENDED succeeds.
+    if (
+      outcome.diceRoll ||
+      outcome.injectedModules.length > 0 ||
+      outcome.recalledCount > 0 ||
+      outcome.worldTickCount > 0 ||
+      outcome.isOoc ||
+      (hadTap && !session.meta.verifiedChoiceTap) ||
+      (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn ||
+      (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn ||
+      session.decisionLog.length !== prevLogLen
+    ) {
+      await safeSaveSession(session);
+    }
+
+    return outcome.result;
+  }, 50);
+
+  // Generation lifecycle events
+  subscribe("GENERATION_STARTED", payload => {
+    lifecycle.attachStarted({
+      generationId: typeof payload.generationId === "string" ? payload.generationId : undefined,
+      chatId: typeof payload.chatId === "string" ? payload.chatId : undefined,
+      targetMessageId: typeof payload.targetMessageId === "string" ? payload.targetMessageId : undefined,
+      targetSwipeId: typeof payload.targetSwipeId === "number" ? payload.targetSwipeId : undefined,
+      backgroundSwipe: Boolean(payload.backgroundSwipe),
+    });
+  });
+
+  subscribe("GENERATION_STOPPED", payload => {
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    const genId = typeof payload.generationId === "string" ? payload.generationId : undefined;
+    if (isRealChatId(chatId)) lifecycle.discard(chatId, genId);
+    diagnostics.record("generation", "ready", "STOPPED_DISCARDED");
+  });
+
+  subscribe("GENERATION_ENDED", async payload => {
+    await store.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    const genId = typeof payload.generationId === "string" ? payload.generationId : undefined;
+    const tx = lifecycle.consumeEnded({ generationId: genId, chatId });
+
+    if (payload.error) {
+      diagnostics.record("generation", "degraded", "GENERATION_ERROR");
+      return;
+    }
+
+    if (!isRealChatId(chatId)) return;
+    activeChatId = chatId;
+
+    if (tx && !shouldTrackGeneration(tx)) {
+      diagnostics.record("generation", "ready", "IGNORED_NON_STORY");
+      return;
+    }
+
+    const messageId = typeof payload.messageId === "string" ? payload.messageId : tx?.targetMessageId ?? undefined;
+    const kind = String(tx?.generationType ?? "normal").toLowerCase();
+
+    let content = typeof payload.content === "string" ? payload.content : "";
+    // Continuation payloads may contain only the appended delta; re-read full stored message when available
+    if (kind === "continue" && host.chat?.getMessages) {
+      try {
+        const list = await host.chat.getMessages(chatId);
+        const match =
+          (messageId ? list.find(m => m.id === messageId) : undefined) ??
+          [...list].reverse().find(m => m.role === "assistant");
+        if (match) {
+          const full = getActiveMessageContent(match);
+          if (full.trim()) content = full;
+        }
+      } catch {
+        // Fall back to payload.content
+      }
+    }
+
+    if (!content.trim()) {
+      diagnostics.record("parser", "degraded", "EMPTY_GENERATION_CONTENT");
+      return;
+    }
+
+    const session = await store.getSession(chatId);
+
+    // If regenerate, swipe, or continue replaces an existing message, roll back to prior checkpoint first
+    if ((kind === "regenerate" || kind === "swipe" || kind === "continue") && messageId) {
+      const prior = findCheckpointBefore(session, messageId);
+      if (prior) {
+        session.story = prior;
+      }
+    }
+
+    const cachedPreset = presetCache.get(chatId);
+    const preset =
+      !cachedPreset || (cachedPreset.error && Boolean(resolveUserId(chatId, payload.userId)))
+        ? await refreshPreset(chatId, undefined, payload.userId)
+        : cachedPreset;
+    const sourceId = buildSourceId(
+      messageId,
+      tx?.targetSwipeId ?? null,
+      genId ?? `turn-${Date.now()}`,
+    );
+
+    const resolvedUserId = resolveUserId(chatId, payload.userId);
+    const outcome = await runPostTurnDirectorSafe({
+      host,
+      session,
+      config: store.getConfig(),
+      presetVars: preset.byName,
+      sourceId,
+      messageId,
+      content,
+      userMessage: tx?.userMessage || lastPostUserMsg.get(chatId) || "",
+      sceneMode: tx?.sceneMode ?? null,
+      proposedCooldowns: tx?.proposedCooldowns,
+      proposedWorldTickCooldowns: tx?.proposedWorldTickCooldowns,
+      consumedDirectorNoteIds: tx?.consumedDirectorNoteIds,
+      userId: resolvedUserId,
+      onImmediateUpdate: () => {
+        diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
+        pushUpdate(session);
+      },
+    });
+
+    await safeSaveSession(session);
+    if (outcome.applied) {
+      pushUpdate(session);
+    }
+  });
+
+  // Safe active-swipe rebuild helper for edit/delete/swipe navigation
+  async function rebuildChatQuick(chatId: string, messages?: SpindleChatMessage[]) {
+    if (!isRealChatId(chatId)) return;
+    if (!messages && !host.chat?.getMessages) return;
+    const list = messages ?? (await host.chat!.getMessages(chatId));
+    const session = await store.getSession(chatId);
+    const recovered = recoverStoryFromMessages(list, { mode: "full" });
+    session.story = preserveManualState(session.story, recovered.story);
+    clearCheckpoints(session);
+    await safeSaveSession(session);
+    diagnostics.record("recovery", "ready", `REBUILT_${recovered.appliedTurns}`);
+    pushUpdate(session);
+  }
+
+  subscribe("MESSAGE_SWIPED", async payload => {
+    await store.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    if (!isRealChatId(chatId)) return;
+    rememberUserId(chatId, payload.userId);
+    const action = String(payload.action ?? "");
+    if (action === "navigated" || action === "deleted") {
+      await rebuildChatQuick(chatId);
+    }
+  });
+
+  subscribe("MESSAGE_EDITED", async payload => {
+    await store.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    if (!isRealChatId(chatId)) return;
+    rememberUserId(chatId, payload.userId);
+    await rebuildChatQuick(chatId);
+  });
+
+  subscribe("MESSAGE_DELETED", async payload => {
+    await store.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    if (!isRealChatId(chatId)) return;
+    rememberUserId(chatId, payload.userId);
+    await rebuildChatQuick(chatId);
+  });
+
+  subscribe("CHAT_SWITCHED", async payload => {
+    await store.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : "";
+    if (!isRealChatId(chatId)) {
+      activeChatId = "";
+      await refreshPreset("", undefined, payload.userId);
+      pushUpdate(createChatSession("__preview__"), undefined, "init_state", "chat_switch");
+      return;
+    }
+    activeChatId = chatId;
+    const session = await store.getSession(chatId);
+    await refreshPreset(chatId, undefined, payload.userId);
+    pushUpdate(session, undefined, "init_state", "chat_switch");
+  });
+
+  subscribe("PRESET_CHANGED", async payload => {
+    await store.ready;
+    const presetId = typeof payload.presetId === "string" ? payload.presetId : null;
+    if (!isRealChatId(activeChatId)) {
+      await refreshPreset("", presetId, payload.userId);
+      pushUpdate(createChatSession("__preview__"));
+      return;
+    }
+    await refreshPreset(activeChatId, presetId, payload.userId);
+    const session = await store.getSession(activeChatId);
+    pushUpdate(session);
+  });
+
+  // Frontend bridge
+  host.onFrontendMessage(async (payload, userId) => {
+    if (!payload || typeof payload !== "object") return;
+    await store.ready;
+
+    const type = String(payload.type ?? "");
+    const explicitEmptyChat =
+      type === "get_state" &&
+      (payload.chatId === null || payload.chatId === "");
+    const incomingChatId = typeof payload.chatId === "string" ? payload.chatId : "";
+    const hasIncomingReal = isRealChatId(incomingChatId);
+    if (explicitEmptyChat) activeChatId = "";
+    const hasActiveReal = isRealChatId(activeChatId);
+    const chatId = explicitEmptyChat
+      ? "__preview__"
+      : hasIncomingReal
+        ? incomingChatId
+        : hasActiveReal
+          ? activeChatId
+          : "__preview__";
+    if (hasIncomingReal) activeChatId = incomingChatId;
+    const effectiveUserId = resolveUserId(isRealChatId(chatId) ? chatId : undefined, userId);
+
+    const requireChat = (silent = false): string | null => {
+      if (isRealChatId(chatId)) return chatId;
+      if (!silent) {
+        host.sendToFrontend({ type: "toast", level: "info", text: "Open a chat in Lumiverse first." }, userId);
+      }
+      return null;
+    };
+
+    switch (type) {
+      case "get_state": {
+        const session = await getSessionOrPreview(chatId);
+        await Promise.all([
+          refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
+          refreshDecisionCatalog(effectiveUserId),
+        ]);
+        pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
+        return;
+      }
+
+      case "update_config": {
+        const prevConnId = store.getConfig().decisionConnectionId;
+        try {
+          await store.saveConfig(payload.config);
+        } catch {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Could not save settings." }, userId);
+        }
+        const nextConnId = store.getConfig().decisionConnectionId;
+        if (nextConnId !== prevConnId) {
+          const catalog = getCachedDecisionCatalog(effectiveUserId);
+          const targetConn =
+            nextConnId ||
+            catalog.connections.find(c => c.isDefault)?.id ||
+            catalog.connections[0]?.id ||
+            "";
+          await refreshDecisionModels(effectiveUserId, targetConn, catalog);
+        }
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "refresh_decision_connections": {
+        const catalog = await refreshDecisionCatalog(effectiveUserId);
+        host.sendToFrontend(
+          {
+            type: "toast",
+            level: catalog.error ? "error" : "ok",
+            text: catalog.error
+              ? catalog.error
+              : catalog.supported
+                ? `Found ${catalog.connections.length} Decision connection(s).`
+                : "Host does not expose Decision connection listing — use manual ID override.",
+          },
+          userId,
+        );
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "refresh_decision_models": {
+        const catalog = getCachedDecisionCatalog(effectiveUserId);
+        const requested = typeof payload.connectionId === "string" ? payload.connectionId.trim() : "";
+        const targetConn =
+          requested ||
+          store.getConfig().decisionConnectionId ||
+          catalog.connections.find(c => c.isDefault)?.id ||
+          catalog.connections[0]?.id ||
+          "";
+        const updated = await refreshDecisionModels(effectiveUserId, targetConn, catalog);
+        host.sendToFrontend(
+          {
+            type: "toast",
+            level: updated.modelsError ? "error" : "ok",
+            text: updated.modelsError
+              ? updated.modelsError
+              : updated.modelsSupported
+                ? `Loaded ${updated.models.length} model(s).`
+                : "Host does not expose Decision model listing.",
+          },
+          userId,
+        );
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "save_modules": {
+        try {
+          await store.saveModules(payload.modules);
+        } catch {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Could not save modules." }, userId);
+        }
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "set_preset_vars": {
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
+        if (!snap.presetId) {
+          host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
+          pushUpdate(await getSessionOrPreview(chatId), userId);
+          return;
+        }
+        if (!Array.isArray(payload.changes) || payload.changes.length === 0) return;
+        const result = await applyPresetVariableChanges(
+          host,
+          store,
+          snap.presetId,
+          payload.changes as { blockId: string; name: string; value: unknown }[],
+          "Companion preset variable update",
+          effectiveUserId,
+        );
+        if (result.snapshot) presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
+        host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? `Updated ${result.appliedCount} setting(s).` : result.error ?? "Update failed" }, userId);
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "apply_preset_fix": {
+        const rawChange = payload.change as { blockId?: unknown; name?: unknown; value?: unknown } | undefined;
+        if (!rawChange || typeof rawChange.blockId !== "string" || typeof rawChange.name !== "string") {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Invalid preset fix payload." }, userId);
+          return;
+        }
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
+        if (!snap.presetId) {
+          host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
+          pushUpdate(await getSessionOrPreview(chatId), userId);
+          return;
+        }
+        const result = await applyPresetVariableChanges(
+          host,
+          store,
+          snap.presetId,
+          [{ blockId: rawChange.blockId, name: rawChange.name, value: rawChange.value }],
+          `Preset fix: ${rawChange.name}`,
+          effectiveUserId,
+        );
+        if (result.snapshot) presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
+        host.sendToFrontend({
+          type: "toast",
+          level: result.ok ? "ok" : "error",
+          text: result.ok ? `Applied ${rawChange.name} with backup.` : result.error ?? "Fix failed",
+        }, userId);
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "merge_conflicts": {
+        const snap = await refreshPreset(chatId, undefined, effectiveUserId);
+        if (!snap.presetId) {
+          host.sendToFrontend({ type: "toast", level: "error", text: snap.error ?? "No active preset detected." }, userId);
+          pushUpdate(await getSessionOrPreview(chatId), userId);
+          return;
+        }
+        const report = detectPresetConflicts(snap, store.getConfig());
+        const fixes = Array.isArray(payload.fixes) && payload.fixes.length > 0
+          ? payload.fixes
+          : report.proposedFixes;
+        if (!fixes.length) {
+          host.sendToFrontend({ type: "toast", level: "info", text: "No automatic conflict changes needed." }, userId);
+          pushUpdate(await getSessionOrPreview(chatId), userId);
+          return;
+        }
+        const result = await applyPresetVariableChanges(
+          host,
+          store,
+          snap.presetId,
+          fixes as { blockId: string; name: string; value: unknown }[],
+          "Merge & Fix Conflicts",
+          effectiveUserId,
+        );
+        if (result.snapshot) presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
+        host.sendToFrontend({
+          type: "toast",
+          level: result.ok ? "ok" : "error",
+          text: result.ok ? `Merged ${result.appliedCount} change(s) with backup.` : result.error ?? "Merge failed",
+        }, userId);
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "restore_backup": {
+        const backupId = typeof payload.backupId === "string" ? payload.backupId : "";
+        const backup = store.getBackupById(backupId);
+        if (!backup) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Backup not found." }, userId);
+          return;
+        }
+        if (backup.kind === "preset") {
+          const result = await restorePresetFromBackup(host, store, backupId, effectiveUserId);
+          if (result.snapshot) presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
+          host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? "Preset backup restored." : result.error ?? "Restore failed" }, userId);
+          pushUpdate(await getSessionOrPreview(chatId), userId);
+          return;
+        }
+        if (backup.kind === "chat") {
+          const realId = requireChat();
+          if (!realId) return;
+          try {
+            const rawSession = backup.payload as Partial<ChatSessionRecord> | null;
+            if (!rawSession || !rawSession.story) {
+              throw new Error("Backup payload is missing story state.");
+            }
+            const current = await store.getSession(realId);
+            await store.createBackup("chat", "Before restoring backup", current);
+            const restored = createChatSession(realId);
+            restored.story = JSON.parse(JSON.stringify(rawSession.story));
+            if (rawSession.meta && typeof rawSession.meta === "object") {
+              restored.meta = { ...restored.meta, ...rawSession.meta, verifiedChoiceTap: null };
+            }
+            if (Array.isArray(rawSession.decisionLog)) restored.decisionLog = rawSession.decisionLog;
+            if (Array.isArray(rawSession.auditFlags)) restored.auditFlags = rawSession.auditFlags;
+            clearCheckpoints(restored);
+            await store.replaceSession(restored);
+            host.sendToFrontend({ type: "toast", level: "ok", text: "Chat backup restored." }, userId);
+            pushUpdate(restored, userId);
+          } catch (err) {
+            host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Restore failed" }, userId);
+          }
+          return;
+        }
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "test_decision": {
+        if (!host.decisions?.evaluate) {
+          host.sendToFrontend({ type: "decision_test", ok: false, message: "Decisions API not available." }, userId);
+          return;
+        }
+        const cfg = store.getConfig();
+        const started = Date.now();
+        try {
+          const res = await evaluateWithBudget(
+            (req, opts) => host.decisions!.evaluate(req, opts),
+            {
+              ...(effectiveUserId ? { userId: effectiveUserId } : {}),
+              connection_id: cfg.decisionConnectionId || undefined,
+              model: cfg.decisionModel || undefined,
+              state: "Health check: player waves hello at a quiet train station.",
+              questions: {
+                ping: {
+                  type: "noul" as const,
+                  instructions: "Did a friendly greeting occur in the state?",
+                  criteria: {
+                    true: "A friendly greeting occurred.",
+                    false: "No greeting occurred.",
+                  },
+                },
+              },
+            },
+            { timeoutMs: 8000 },
+          );
+          const ans = readNoulAnswer(res?.answers?.ping);
+          if (!ans) throw new Error("Decision response missing valid noul score");
+          diagnostics.record("decisions", "connected", "HEALTH_OK");
+          const realId = isRealChatId(chatId) ? chatId : null;
+          if (realId) {
+            const session = await store.getSession(realId);
+            appendDecisionLog(session, {
+              id: `dec_${Date.now()}_test`,
+              at: new Date().toISOString(),
+              turn: session.story.turn,
+              phase: "test",
+              model: res?.model ?? null,
+              durationMs: Date.now() - started,
+              ok: true,
+              summary: `Health OK (noul=${ans.probability.toFixed(2)})`,
+              errorCode: null,
+            });
+            await safeSaveSession(session, userId);
+            pushUpdate(session, userId);
+          }
+          const activeConn = getCachedDecisionCatalog(effectiveUserId).connections.find(
+            c => c.id === cfg.decisionConnectionId,
+          );
+          const connLabel = cfg.decisionConnectionId
+            ? activeConn?.name ?? cfg.decisionConnectionId
+            : "default";
+          host.sendToFrontend({
+            type: "decision_test",
+            ok: true,
+            message: `OK (${Date.now() - started}ms · ${connLabel} · ${res?.model ?? (cfg.decisionModel || "default")} · p=${ans.probability.toFixed(2)})`,
+          }, userId);
+        } catch (err) {
+          diagnostics.record("decisions", "degraded", "HEALTH_FAILED");
+          host.sendToFrontend({
+            type: "decision_test",
+            ok: false,
+            message: err instanceof Error ? err.message : "Decision health check failed",
+          }, userId);
+        }
+        return;
+      }
+
+      case "register_choice_tap": {
+        const realId = requireChat(true);
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        if (
+          typeof payload.actionId === "string" &&
+          typeof payload.kind === "string" &&
+          typeof payload.modifier === "number"
+        ) {
+          session.meta.verifiedChoiceTap = {
+            actionId: payload.actionId,
+            text: typeof payload.text === "string" ? payload.text : "",
+            kind: payload.kind,
+            modifier: payload.modifier,
+            tappedAt: Date.now(),
+          };
+          await safeSaveSession(session, userId);
+        }
+        return;
+      }
+
+      case "queue_director_note": {
+        const realId = requireChat();
+        if (!realId) return;
+        const text = typeof payload.text === "string" ? payload.text.trim().slice(0, 280) : "";
+        if (!text) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Enter a note for the next turn." }, userId);
+          return;
+        }
+        const validKinds = new Set(["custom", "pace", "complication", "atmosphere", "comms", "timer", "guardrail"]);
+        const kind =
+          typeof payload.kind === "string" && validKinds.has(payload.kind)
+            ? (payload.kind as ChatSessionRecord["meta"]["directorQueue"][number]["kind"])
+            : "custom";
+        const session = await store.getSession(realId);
+        if (!Array.isArray(session.meta.directorQueue)) session.meta.directorQueue = [];
+        if (session.meta.directorQueue.length >= 5) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Director Queue holds up to 5 notes." }, userId);
+          return;
+        }
+        session.meta.directorQueue.push({
+          id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          text,
+          kind,
+          createdAt: new Date().toISOString(),
+        });
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Queued for next turn (one-shot)." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "queue_audit_fix": {
+        const realId = requireChat();
+        if (!realId) return;
+        const flagId =
+          typeof payload.flagId === "string"
+            ? payload.flagId
+            : typeof payload.id === "string"
+              ? payload.id
+              : "";
+        if (!flagId) return;
+        const session = await store.getSession(realId);
+        const flag = session.auditFlags.find(f => f.id === flagId);
+        if (!flag) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Quality alert not found." }, userId);
+          return;
+        }
+        if (!Array.isArray(session.meta.directorQueue)) session.meta.directorQueue = [];
+        if (session.meta.directorQueue.some(n => n.sourceFlagId === flag.id)) {
+          host.sendToFrontend({ type: "toast", level: "info", text: "Fix is already armed in Director's Queue." }, userId);
+          pushUpdate(session, userId);
+          return;
+        }
+        const fixText = buildAuditFixNote(flag, {
+          expectedClock: session.story.world.clock?.raw ?? null,
+        });
+        if (session.meta.directorQueue.some(n => n.text === fixText)) {
+          flag.fixQueuedAt = new Date().toISOString();
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({ type: "toast", level: "info", text: "Matching guardrail is already armed." }, userId);
+          pushUpdate(session, userId);
+          return;
+        }
+        if (session.meta.directorQueue.length >= 5) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Director Queue is full (5/5). Clear or remove a note first." }, userId);
+          return;
+        }
+        session.meta.directorQueue.push({
+          id: `dir_fix_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          text: fixText,
+          kind: "guardrail",
+          createdAt: new Date().toISOString(),
+          sourceFlagId: flag.id,
+        });
+        flag.fixQueuedAt = new Date().toISOString();
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Fix armed for next regen or turn." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "remove_director_note": {
+        const realId = requireChat(true);
+        if (!realId || typeof payload.id !== "string") return;
+        const session = await store.getSession(realId);
+        if (Array.isArray(session.meta.directorQueue)) {
+          session.meta.directorQueue = session.meta.directorQueue.filter(n => n.id !== payload.id);
+        }
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "clear_director_queue": {
+        const realId = requireChat(true);
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        session.meta.directorQueue = [];
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({ type: "toast", level: "ok", text: "Director Queue cleared." }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "recover_chat": {
+        const realId = requireChat();
+        if (!realId) return;
+        if (!host.chat?.getMessages) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Host chat history API unavailable." }, userId);
+          return;
+        }
+        try {
+          const mode = (payload.mode === "quick" || payload.mode === "recent" || payload.mode === "full" || payload.mode === "selective"
+            ? payload.mode
+            : "full") as RecoveryMode;
+          const messages = await host.chat.getMessages(realId);
+          const recovered = recoverStoryFromMessages(messages, {
+            mode,
+            limit: typeof payload.limit === "number" ? payload.limit : undefined,
+          });
+          const session = await store.getSession(realId);
+          await store.createBackup("chat", `Before ${mode} recovery`, session);
+          session.story = preserveManualState(session.story, recovered.story);
+          clearCheckpoints(session);
+          await safeSaveSession(session, userId);
+          diagnostics.record("recovery", "ready", `RECOVERED_${recovered.appliedTurns}`);
+          host.sendToFrontend({
+            type: "toast",
+            level: "ok",
+            text: `Recovered ${recovered.appliedTurns} turn(s) from ${recovered.scannedMessages} message(s).`,
+          }, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Recovery failed" }, userId);
+        }
+        return;
+      }
+
+      case "migrate_v3": {
+        const realId = requireChat();
+        if (!realId) return;
+        try {
+          const legacy = await store.readLegacyChatState(realId);
+          const result = migrateV3ChatState(legacy);
+          if (!result.migrated) {
+            host.sendToFrontend({ type: "toast", level: "info", text: "No v3.2.0 chat state found for this chat." }, userId);
+            return;
+          }
+          const session = await store.getSession(realId);
+          await store.createBackup("chat", "Before v3 migration", session);
+          session.story = result.story;
+          clearCheckpoints(session);
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({
+            type: "toast",
+            level: "ok",
+            text: `Migrated ${result.summary.npcs} cast, ${result.summary.lore} lore, ${result.summary.timers + result.summary.threads} trackers.`,
+          }, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Migration failed" }, userId);
+        }
+        return;
+      }
+
+      case "add_character": {
+        const realId = requireChat();
+        if (!realId || typeof payload.name !== "string") return;
+        const session = await store.getSession(realId);
+        try {
+          let nextCast = addManualCharacter(session.story.cast, payload.name);
+          const patch = (payload.patch ?? null) as ManualCharacterPatch | null;
+          if (patch && Object.keys(patch).length > 0) {
+            const added = nextCast.characters[nextCast.characters.length - 1];
+            if (added) nextCast = editManualCharacter(nextCast, added.id, patch);
+          }
+          session.story.cast = nextCast;
+          await safeSaveSession(session, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not add character" }, userId);
+        }
+        return;
+      }
+
+      case "edit_character": {
+        const realId = requireChat();
+        if (!realId || typeof payload.id !== "string") return;
+        const session = await store.getSession(realId);
+        try {
+          const beforeMeters = snapshotCharacterMeters(session.story);
+          session.story.cast = editManualCharacter(session.story.cast, payload.id, (payload.patch ?? {}) as ManualCharacterPatch);
+          const manualDeltas = diffCharacterMeters(beforeMeters, session.story, session.story.turn, "manual");
+          if (manualDeltas.length > 0) {
+            session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, manualDeltas);
+          }
+          await safeSaveSession(session, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update character" }, userId);
+        }
+        return;
+      }
+
+      case "delete_character": {
+        const realId = requireChat();
+        if (!realId || typeof payload.id !== "string") return;
+        const session = await store.getSession(realId);
+        try {
+          session.story.cast = deleteCharacter(session.story.cast, payload.id);
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({ type: "toast", level: "ok", text: "Character removed." }, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not remove character" }, userId);
+        }
+        return;
+      }
+
+      case "edit_world": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        try {
+          const rawPatch = (payload.patch ?? {}) as Record<string, unknown>;
+          const patch: ManualWorldPatch = {};
+          if (typeof rawPatch.clock === "string") {
+            const trimmedClock = rawPatch.clock.trim();
+            if (trimmedClock) {
+              const parsedClock = parseStoryClock(trimmedClock);
+              if (!parsedClock) {
+                host.sendToFrontend({ type: "toast", level: "error", text: "Could not parse clock (use e.g. Monday, 14 Oct, 19:30)." }, userId);
+                return;
+              }
+              patch.clock = parsedClock;
+            }
+          }
+          if (typeof rawPatch.place === "string") {
+            const trimmedPlace = rawPatch.place.trim();
+            if (trimmedPlace) {
+              const parsedPlace = parseLocation(trimmedPlace);
+              if (!parsedPlace) {
+                host.sendToFrontend({ type: "toast", level: "error", text: "Location cannot be blank." }, userId);
+                return;
+              }
+              patch.place = parsedPlace;
+            }
+          }
+          if (typeof rawPatch.weather === "string") patch.weather = rawPatch.weather.trim() || null;
+          if (typeof rawPatch.arc === "string") patch.arc = rawPatch.arc as ManualWorldPatch["arc"];
+          if (typeof rawPatch.phase === "string") patch.phase = rawPatch.phase as ManualWorldPatch["phase"];
+          if (rawPatch.locks && typeof rawPatch.locks === "object") {
+            patch.locks = rawPatch.locks as ManualWorldPatch["locks"];
+          }
+          session.story.world = editManualWorld(session.story.world, patch);
+          await safeSaveSession(session, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update world state" }, userId);
+        }
+        return;
+      }
+
+      case "add_thread": {
+        const realId = requireChat();
+        if (!realId || typeof payload.text !== "string") return;
+        const session = await store.getSession(realId);
+        try {
+          session.story.world = addManualThread(session.story.world, payload.text);
+          await safeSaveSession(session, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Invalid thread" }, userId);
+        }
+        return;
+      }
+
+      case "set_thread_status": {
+        const realId = requireChat();
+        if (!realId || typeof payload.id !== "string" || typeof payload.status !== "string") return;
+        const session = await store.getSession(realId);
+        try {
+          session.story.world = setThreadStatus(session.story.world, payload.id, payload.status as TrackedItemStatus);
+          await safeSaveSession(session, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update thread" }, userId);
+        }
+        return;
+      }
+
+      case "add_timer": {
+        const realId = requireChat();
+        if (!realId || typeof payload.label !== "string") return;
+        const session = await store.getSession(realId);
+        try {
+          session.story.world = addManualTimer(
+            session.story.world,
+            payload.label,
+            typeof payload.detail === "string" ? payload.detail : null,
+            typeof payload.remainingTurns === "number" ? payload.remainingTurns : null,
+          );
+          await safeSaveSession(session, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Invalid timer" }, userId);
+        }
+        return;
+      }
+
+      case "set_timer_status": {
+        const realId = requireChat();
+        if (!realId || typeof payload.id !== "string" || typeof payload.status !== "string") return;
+        const session = await store.getSession(realId);
+        try {
+          session.story.world = setTimerStatus(session.story.world, payload.id, payload.status as TrackedItemStatus);
+          await safeSaveSession(session, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update timer" }, userId);
+        }
+        return;
+      }
+
+      case "edit_rpg": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        try {
+          session.story.rpg = editManualRpg(session.story.rpg, (payload.patch ?? {}) as ManualRpgPatch);
+          await safeSaveSession(session, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update RPG state" }, userId);
+        }
+        return;
+      }
+
+      case "dismiss_flag": {
+        const realId = requireChat();
+        if (!realId || typeof payload.id !== "string") return;
+        const session = await store.getSession(realId);
+        const flag = session.auditFlags.find(f => f.id === payload.id);
+        if (flag) flag.dismissed = true;
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "export_backup": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        host.sendToFrontend({
+          type: "backup_export",
+          json: store.exportSnapshot(session),
+        }, userId);
+        return;
+      }
+
+      case "import_backup": {
+        const realId = requireChat();
+        if (!realId) return;
+        const rawJson = typeof payload.json === "string" ? payload.json : "";
+        if (!rawJson.trim()) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Paste backup JSON first." }, userId);
+          return;
+        }
+        try {
+          const parsed = parseBackupJson(rawJson, realId);
+          const current = await store.getSession(realId);
+          await store.createBackup("chat", "Before JSON import", current);
+          if (parsed.config !== undefined) await store.saveConfig(parsed.config);
+          if (parsed.modules !== undefined) await store.saveModules(parsed.modules);
+          await store.replaceSession(parsed.session);
+          diagnostics.record("recovery", "ready", "BACKUP_IMPORTED");
+          host.sendToFrontend({ type: "toast", level: "ok", text: `Imported backup (Turn ${parsed.session.story.turn}).` }, userId);
+          pushUpdate(parsed.session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Invalid backup JSON." }, userId);
+        }
+        return;
+      }
+    }
+  });
+
+  store.ready.then(() => {
+    host.log.info(`[Weft Companion v${COMPANION_VERSION}] Ready.`);
+  });
+
+  return { store, diagnostics, lifecycle };
+}

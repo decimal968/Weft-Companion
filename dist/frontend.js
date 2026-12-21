@@ -1,2044 +1,3906 @@
-// src/shared/constants.ts
-var SCHEMA_VERSION = 4;
-var RPC_METHODS = {
-  GET_STATE: "weft.getState",
-  GET_CONFIG: "weft.getConfig",
-  SAVE_CONFIG: "weft.saveConfig",
-  GET_MODULES: "weft.getModules",
-  SAVE_MODULES: "weft.saveModules",
-  REBUILD_CHAT: "weft.rebuildChat",
-  QUEUE_ROLL: "weft.queueRoll",
-  QUEUE_TIMESKIP: "weft.queueTimeskip",
-  CLEAR_PENDING: "weft.clearPending",
-  GET_PRESET_SNAPSHOT: "weft.getPresetSnapshot",
-  SET_PRESET_VARIABLE: "weft.setPresetVariable",
-  LIST_DECISION_CONNECTIONS: "weft.listDecisionConnections",
-  LIST_DECISION_MODELS: "weft.listDecisionModels",
-  TEST_DECISION_MODEL: "weft.testDecisionModel"
+// src/v4/ui/icons.ts
+var ICONS = {
+  home: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>`,
+  cast: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16.2 10.8a3 3 0 1 0 0-5.6"/><path d="M18 14.5a5.5 5.5 0 0 1 3.5 5.2"/></svg>`,
+  world: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a13.5 13.5 0 0 1 0 18a13.5 13.5 0 0 1 0-18"/></svg>`,
+  codex: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16"/><path d="M9 8h7M9 12h5"/></svg>`,
+  more: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="15" y2="17"/></svg>`,
+  refresh: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
+  alert: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>`,
+  clock: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  mapPin: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>`,
+  spark: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6 7 18.2l1.9-5.8L4 8.8h6.1z"/></svg>`,
+  flame: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2c1.5 3.5 5 5.6 5 10a5 5 0 1 1-10 0c0-2.5 1.3-4.6 2.5-6c.2 1.6 1.4 2.5 2.5 2.5c-.5-2.2-.8-4.1 0-6.5z"/></svg>`,
+  lock: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  unlock: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>`,
+  eye: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  pin: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a1 1 0 0 0 0-2H8a1 1 0 0 0 0 2h1z"/></svg>`,
+  dice: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>`,
+  chevDown: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  search: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>`,
+  bolt: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  inputAction: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14l-8-4-8 4z"/></svg>`,
+  copy: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`
 };
-var RPC_EVENTS = {
-  STATE_UPDATED: "weft.stateUpdated",
-  CONFIG_UPDATED: "weft.configUpdated",
-  PRESET_UPDATED: "weft.presetUpdated"
-};
-var DEFAULT_CONFIG = {
-  schemaVersion: 4,
-  ownership: {
-    sceneClock: "assisted",
-    worldState: "assisted",
-    relations: "assisted",
-    status: "assisted",
-    choices: "assisted",
-    dice: "assisted",
-    timeskip: "assisted"
-  },
-  decisionDirector: {
-    enabled: true,
-    preTurnEnabled: true,
-    postTurnEnabled: false,
-    connectionId: "",
-    model: "",
-    timeoutMs: 12e3,
-    confidenceThreshold: 0.55,
-    maxInjectedModules: 2
-  },
-  guardrails: {
-    healUnclosedTags: true,
-    enforceClockContinuity: true,
-    preserveLoreDefinitions: true,
-    stripRollTagsFromHistory: true,
-    cacheSafeInjection: true
-  },
-  ui: {
-    theme: "crimson",
-    compactCards: true,
-    showDiagnostics: false,
-    showSecretsByDefault: false
-  }
-};
-var DEFAULT_MODULES = [
-  {
-    id: "slow_burn_tension",
-    name: "Slow-Burn Tension",
-    category: "pacing",
-    enabled: true,
-    threshold: 0.6,
-    question: "Is there unresolved interpersonal tension, subtext, or emotional restraint in this scene?",
-    directive: "Hold the tension rather than resolving it early; favor physical subtext, pauses, and unfinished thoughts over overt declarations."
-  },
-  {
-    id: "offscreen_ripple",
-    name: "Offscreen World Ripple",
-    category: "world",
-    enabled: true,
-    threshold: 0.65,
-    question: "Has enough narrative time passed or a faction/NPC agenda escalated enough to warrant an offscreen development?",
-    directive: "Advance one offscreen thread or NPC agenda subtly through an environmental cue, message, or rumor rather than an info-dump."
-  },
-  {
-    id: "investigation_clue",
-    name: "Clue & Evidence Discipline",
-    category: "mystery",
-    enabled: true,
-    threshold: 0.6,
-    question: "Is the player actively investigating, inspecting, or questioning something that could yield concrete evidence?",
-    directive: "Reward concrete observation with specific, grounded physical details or an <item> clue; keep red herrings plausible and avoid handing out full answers."
-  },
-  {
-    id: "friction_and_cost",
-    name: "Friction & Consequence",
-    category: "realism",
-    enabled: true,
-    threshold: 0.62,
-    question: "Is the player attempting a risky, socially delicate, or resource-constrained action?",
-    directive: "Introduce natural friction, partial success, or a tangible cost; NPCs protect their own interests and remember slights."
-  },
-  {
-    id: "sensory_grounding",
-    name: "Sensory Grounding",
-    category: "craft",
-    enabled: true,
-    threshold: 0.58,
-    question: "Has the scene shifted location, time of day, or emotional register?",
-    directive: "Anchor the transition in two crisp sensory details (sound, humidity, light, or posture) without stalling momentum."
-  }
+
+// src/v4/runtime/config.ts
+var COMPANION_THEMES = [
+  "nocturne",
+  "aurora",
+  "terracotta",
+  "paper",
+  "obsidian",
+  "cobalt",
+  "emerald",
+  "violet",
+  "amber",
+  "slate",
+  "rose",
+  "crimson",
+  "ivory"
 ];
-var WEFT_KEY_VARIABLES = [
-  "card_theme",
-  "content_mode",
-  "reply_length",
-  "pace",
-  "difficulty",
-  "dice_mode",
-  "timeskip",
-  "relations",
-  "tracker_mode",
-  "system_mode",
-  "chatter_mode",
-  "cyoa",
-  "cyoa_count",
-  "scene_header_mode",
-  "paragraph_cap",
-  "surprise",
-  "surprise_chance"
+var HOME_PRESETS = [
+  "adaptive",
+  "relationship",
+  "adventure",
+  "minimal"
 ];
-var WEFT_THEME_ACCENTS = {
-  crimson: { accent: "#c0394d", soft: "rgba(192, 57, 77, 0.14)", label: "Crimson Journal" },
-  sakura: { accent: "#d96b8a", soft: "rgba(217, 107, 138, 0.14)", label: "Sakura" },
-  ocean: { accent: "#2f7fb8", soft: "rgba(47, 127, 184, 0.14)", label: "Ocean" },
-  ember: { accent: "#d96b27", soft: "rgba(217, 107, 39, 0.14)", label: "Ember" },
-  forest: { accent: "#2e8b57", soft: "rgba(46, 139, 87, 0.14)", label: "Forest" },
-  violet: { accent: "#8358c7", soft: "rgba(131, 88, 199, 0.14)", label: "Violet" },
-  gold: { accent: "#c4962c", soft: "rgba(196, 150, 44, 0.14)", label: "Gold" },
-  teal: { accent: "#1f8a8a", soft: "rgba(31, 138, 138, 0.14)", label: "Teal" },
-  mono: { accent: "#8e95a2", soft: "rgba(142, 149, 162, 0.14)", label: "Mono" }
-};
-function createEmptyChatState(chatId) {
-  return {
-    schemaVersion: SCHEMA_VERSION,
-    chatId,
-    turnCount: 0,
-    scene: {
-      location: "",
-      mood: "",
-      style: "slim",
-      theme: "crimson",
-      raw: "",
-      clock: {
-        weekday: "",
-        day: null,
-        month: "",
-        time24: "",
-        minutesOfDay: null,
-        rawDateLabel: "",
-        dayIndex: 0
-      },
-      updatedAtTurn: 0
-    },
-    player: {
-      name: "",
-      level: null,
-      hp: "",
-      mp: "",
-      sp: "",
-      xp: "",
-      stats: {},
-      points: null,
-      cash: "",
-      weapons: [],
-      bag: [],
-      effects: [],
-      quests: [],
-      location: "",
-      appearance: "",
-      extraFields: {}
-    },
-    cast: {},
-    world: {
-      arc: "",
-      phase: "",
-      threads: [],
-      seeds: [],
-      timers: [],
-      timeskips: []
-    },
-    codex: {
-      lore: {},
-      items: [],
-      notices: [],
-      artifacts: [],
-      comms: [],
-      diceLog: [],
-      chatter: []
-    },
-    choices: [],
-    processedMessages: {},
-    pendingRoll: null,
-    pendingTimeskip: null,
-    diagnostics: {
-      lastPreTurnAt: null,
-      lastPostTurnAt: null,
-      lastGenerationType: "",
-      decisionCapabilityAvailable: false,
-      lastDecisionLatencyMs: null,
-      lastDecisionMode: "skipped",
-      lastDecisionError: null,
-      lastInjectedModules: [],
-      lastPresetId: null,
-      lastPresetSyncError: null,
-      healedTagCount: 0,
-      clockRolloverWarnings: []
-    },
-    updatedAt: Date.now()
-  };
-}
-
-// src/frontend/mountManager.ts
-var MountManager = class {
-  handles = [];
-  track(handle) {
-    if (handle && typeof handle.destroy === "function") {
-      this.handles.push(handle);
-    }
-  }
-  destroyAll() {
-    while (this.handles.length > 0) {
-      const h = this.handles.pop();
-      try {
-        h?.destroy();
-      } catch {
-      }
-    }
+var HOME_CARD_IDS = [
+  "scene",
+  "turn_changes",
+  "actions",
+  "cast",
+  "rpg",
+  "quests",
+  "events"
+];
+var SURPRISE_SOURCE_KEYS = [
+  "anatomy",
+  "powers",
+  "personality",
+  "initiative",
+  "setting",
+  "mishap"
+];
+var HOME_LAYOUT_PRESETS = {
+  adaptive: {
+    preset: "adaptive",
+    order: ["scene", "cast", "events", "quests", "rpg", "turn_changes", "actions"],
+    hidden: ["actions"]
+  },
+  relationship: {
+    preset: "relationship",
+    order: ["scene", "cast", "events", "quests", "turn_changes", "rpg", "actions"],
+    hidden: ["rpg", "actions"]
+  },
+  adventure: {
+    preset: "adventure",
+    order: ["scene", "rpg", "quests", "events", "cast", "turn_changes", "actions"],
+    hidden: ["actions"]
+  },
+  minimal: {
+    preset: "minimal",
+    order: ["scene", "cast", "events", "quests", "turn_changes", "rpg", "actions"],
+    hidden: ["events", "quests", "turn_changes", "actions"]
   }
 };
-function clearContainerSafely(container, mounts) {
-  mounts?.destroyAll();
-  container.replaceChildren();
-}
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== void 0) node.textContent = text;
-  return node;
+var VALID_OWNERSHIP = new Set([
+  "native",
+  "assisted",
+  "managed",
+  "disabled"
+]);
+
+// src/v4/director/dice.ts
+function formatDiceTag(kind) {
+  return `[roll:${kind.trim().toLowerCase()}]`;
 }
 
-// src/frontend/styles.ts
-var CRIMSON_JOURNAL_CSS = `
-.weft-v4-shell {
-  --wf-accent: #c0394d;
-  --wf-accent-soft: rgba(192, 57, 77, 0.14);
-  --wf-bond: #d65772;
-  --wf-spark: #e0a63b;
-  --wf-heat: #e0533c;
-  --wf-hp: #d94a5b;
-  --wf-mp: #4e89d9;
-  --wf-sp: #47b881;
-  --wf-xp: #a678de;
-  --wf-text: var(--lumiverse-text, #f1ede8);
-  --wf-dim: var(--lumiverse-text-dim, #a79e99);
-  --wf-surface: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
-  --wf-border: var(--lumiverse-border, rgba(255, 255, 255, 0.1));
-  --wf-radius: var(--lumiverse-radius, 12px);
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  color: var(--wf-text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 14px;
-  line-height: 1.45;
-  box-sizing: border-box;
+// src/v4/ui/styles.ts
+function buildV4Styles() {
+  return `
+/* === Weft Companion v4.2 — Studio Nocturne (Original Co-GM Deck) === */
+.wc-shell{
+  --wc-shell-h: calc(var(--app-scaled-viewport-height, 100dvh) - 124px);
+  --wc-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, "Segoe UI", Roboto, sans-serif;
+  --wc-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, "Segoe UI", sans-serif;
+  --wc-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --wc-r-lg: 16px;
+  --wc-r-md: 12px;
+  --wc-r-sm: 8px;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  width:100%;
+  height:var(--wc-shell-h);
+  min-height:360px;
+  max-height:var(--app-scaled-viewport-height, 100dvh);
+  background:
+    radial-gradient(95% 36% at 12% 0%, var(--wc-bg-glow), transparent 65%),
+    radial-gradient(70% 28% at 96% 8%, color-mix(in oklab, var(--wc-ok) 6%, transparent), transparent 60%),
+    var(--wc-bg);
+  color:var(--wc-text);
+  font:400 0.875rem/1.42 var(--wc-font-sans);
+  overflow:hidden;
+  contain:layout style paint;
+  container:wc-shell / inline-size;
+  box-sizing:border-box;
+  -webkit-font-smoothing:antialiased;
 }
-.weft-v4-shell * { box-sizing: border-box; }
+.wc-shell *,.wc-shell *::before,.wc-shell *::after{box-sizing:border-box;}
+.wc-shell button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation;}
+.wc-shell input,.wc-shell select,.wc-shell textarea{font-family:inherit;}
+.wc-num{font-variant-numeric:tabular-nums;}
+.wc-mono{font-family:var(--wc-font-mono);font-size:0.71rem;font-variant-numeric:tabular-nums;}
 
-.weft-v4-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--wf-border);
-  background: linear-gradient(135deg, var(--wf-accent-soft), transparent 72%);
-  flex-shrink: 0;
+/* Minimal top studio bar (46px) */
+.wc-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:0 12px 0 14px;
+  height:46px;
+  min-height:46px;
+  border-bottom:1px solid var(--wc-border);
+  background:color-mix(in oklab, var(--wc-surface) 88%, transparent);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  flex-shrink:0;
 }
-.weft-v4-title-wrap { min-width: 0; }
-.weft-v4-title {
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: 0.015em;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.wc-brand{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  flex-shrink:0;
 }
-.weft-v4-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--wf-accent);
-  box-shadow: 0 0 8px var(--wf-accent);
-  flex-shrink: 0;
+.wc-live-dot{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:var(--wc-ok);
+  box-shadow:0 0 0 3px var(--wc-ok-soft);
+  flex-shrink:0;
 }
-.weft-v4-sub {
-  font-size: 12px;
-  color: var(--wf-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.wc-live-dot.idle{background:var(--wc-text-mute);box-shadow:none;}
+.wc-brand-mark{
+  font-family:var(--wc-font-display);
+  font-size:0.9rem;
+  font-weight:700;
+  letter-spacing:-0.02em;
+  color:var(--wc-text);
 }
+.wc-brand-turn{
+  font-family:var(--wc-font-mono);
+  font-size:0.69rem;
+  padding:2px 6px;
+  border-radius:6px;
+  background:var(--wc-surface-alt);
+  border:1px solid var(--wc-border);
+  color:var(--wc-text-dim);
+}
+.wc-health{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+  overflow-x:auto;
+  scrollbar-width:none;
+  flex:1;
+  justify-content:flex-end;
+}
+.wc-health::-webkit-scrollbar{display:none;}
+.wc-status-link{
+  appearance:none;
+  border:1px solid transparent;
+  background:transparent;
+  border-radius:999px;
+  padding:3px 7px;
+  min-height:26px;
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  color:var(--wc-text-dim);
+  font-size:0.69rem;
+  font-weight:600;
+  white-space:nowrap;
+  cursor:pointer;
+  flex:0 0 auto;
+}
+.wc-status-link:hover,.wc-status-link:active{background:var(--wc-surface-alt);color:var(--wc-text);}
+.wc-status-link.ok .wc-dot{background:var(--wc-ok);}
+.wc-status-link.warn{color:var(--wc-warn);background:var(--wc-warn-soft);}
+.wc-status-link.warn .wc-dot{background:var(--wc-warn);}
+.wc-status-link.danger{color:var(--wc-danger);background:var(--wc-danger-soft);}
+.wc-status-link.danger .wc-dot{background:var(--wc-danger);}
+.wc-status-link.accent{color:var(--wc-accent-text);}
+.wc-status-link.accent .wc-dot{background:var(--wc-accent);}
+.wc-dot{width:5px;height:5px;border-radius:50%;background:var(--wc-text-mute);flex-shrink:0;}
 
-.weft-v4-body {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  -webkit-overflow-scrolling: touch;
+.wc-icon-btn{
+  flex:0 0 auto;
+  width:32px;
+  height:32px;
+  min-width:32px;
+  min-height:32px;
+  border-radius:9px;
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  color:var(--wc-text-dim);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
 }
+.wc-icon-btn:active{background:var(--wc-surface-lift);color:var(--wc-text);}
 
-.weft-v4-panel { display: none; flex-direction: column; gap: 12px; }
-.weft-v4-panel.is-active { display: flex; }
+/* Toast bar */
+.wc-toast{
+  margin:8px 12px 0;
+  padding:9px 12px;
+  border-radius:10px;
+  font-size:0.78rem;
+  font-weight:550;
+  border:1px solid var(--wc-border-strong);
+  background:var(--wc-surface-lift);
+  color:var(--wc-text);
+  flex-shrink:0;
+}
+.wc-toast.ok{border-color:color-mix(in oklab,var(--wc-ok) 45%,transparent);background:var(--wc-ok-soft);color:var(--wc-ok);}
+.wc-toast.error{border-color:color-mix(in oklab,var(--wc-danger) 45%,transparent);background:var(--wc-danger-soft);color:var(--wc-danger);}
+.wc-toast[hidden]{display:none;}
 
-.weft-v4-card {
-  background: var(--wf-surface);
-  border: 1px solid var(--wf-border);
-  border-radius: var(--wf-radius);
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+/* Main scroll container */
+.wc-body{
+  flex:1 1 auto;
+  overflow-y:auto;
+  overflow-x:hidden;
+  overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;
+  scroll-padding-bottom:20px;
+  padding:12px 12px 24px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  scrollbar-width:thin;
+  scrollbar-color:var(--wc-border-strong) transparent;
 }
-.weft-v4-card-accent {
-  border-left: 3px solid var(--wf-accent);
-}
-.weft-v4-card-title {
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--wf-dim);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
+.wc-body > *{width:100%;max-width:720px;margin-inline:auto;flex-shrink:0;}
+.wc-list-stack{display:flex;flex-direction:column;gap:8px;flex-shrink:0;}
 
-.weft-v4-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.weft-v4-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  background: var(--wf-accent-soft);
-  color: var(--wf-text);
-  border: 1px solid var(--wf-border);
+/* Frosted Studio Surface Tile */
+.wc-tile{
+  background:linear-gradient(180deg, color-mix(in oklab, var(--wc-surface-lift) 38%, var(--wc-surface)) 0%, var(--wc-surface) 100%);
+  border:1px solid var(--wc-border);
+  border-radius:var(--wc-r-lg);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.055);
+  padding:13px 14px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  flex-shrink:0;
+  contain:layout style paint;
 }
-.weft-v4-pill-dim {
-  background: transparent;
-  color: var(--wf-dim);
+.wc-tile.flush{padding:0;overflow:hidden;}
+.wc-tile.hero{
+  background:
+    radial-gradient(110% 100% at 100% 0%, var(--wc-accent-soft), transparent 58%),
+    linear-gradient(180deg, color-mix(in oklab, var(--wc-surface-lift) 50%, var(--wc-surface)) 0%, var(--wc-surface) 100%);
+  border-color:var(--wc-border-strong);
+  padding:15px 15px 13px;
 }
-
-.weft-v4-btn {
-  appearance: none;
-  border: 1px solid var(--wf-border);
-  background: var(--wf-surface);
-  color: var(--wf-text);
-  border-radius: 10px;
-  min-height: 44px;
-  padding: 8px 12px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+.wc-tile.console{
+  border-color:color-mix(in oklab, var(--wc-accent) 26%, var(--wc-border));
+  background:
+    radial-gradient(120% 80% at 0% 100%, color-mix(in oklab, var(--wc-accent) 7%, transparent), transparent 65%),
+    var(--wc-surface);
 }
-.weft-v4-btn:hover, .weft-v4-btn:active {
-  border-color: var(--wf-accent);
-  background: var(--wf-accent-soft);
+.wc-tile.warn-tile{
+  background:linear-gradient(180deg, var(--wc-warn-soft) 0%, color-mix(in oklab, var(--wc-warn-soft) 55%, var(--wc-surface)) 100%);
+  border-color:color-mix(in oklab, var(--wc-warn) 38%, transparent);
 }
-.weft-v4-btn-primary {
-  background: var(--wf-accent);
-  border-color: var(--wf-accent);
-  color: #fff;
-}
-.weft-v4-btn-danger {
-  border-color: rgba(224, 83, 60, 0.5);
-  color: #f39b8e;
-}
-.weft-v4-btn-sm {
-  min-height: 36px;
-  padding: 6px 10px;
-  font-size: 12px;
-}
-
-/* Dual-action choice row */
-.weft-v4-choice-wrap {
-  display: flex;
-  gap: 6px;
-  align-items: stretch;
-}
-.weft-v4-choice {
-  flex: 1 1 auto;
-  text-align: left;
-  justify-content: flex-start;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding: 10px 12px;
-}
-.weft-v4-choice-roll {
-  flex: 0 0 46px;
-  padding: 0;
-  font-size: 16px;
-}
-.weft-v4-choice-meta {
-  font-size: 11px;
-  color: var(--wf-dim);
-}
-
-/* Visual fill bars (Vitals & Bond/Spark/Heat) */
-.weft-v4-bars {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-.weft-v4-bar-item {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.weft-v4-bar-head {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11.5px;
-  color: var(--wf-dim);
-}
-.weft-v4-bar-head strong { color: var(--wf-text); }
-.weft-v4-bar-track {
-  height: 7px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  overflow: hidden;
-}
-.weft-v4-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--wf-accent);
-  transition: width 220ms ease;
+.wc-lazy{
+  content-visibility:auto;
+  contain-intrinsic-size:auto 96px;
 }
 
-.weft-v4-meter-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+/* Section header inside tiles */
+.wc-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
 }
-.weft-v4-meter {
-  background: rgba(0, 0, 0, 0.16);
-  border: 1px solid var(--wf-border);
-  border-radius: 9px;
-  padding: 7px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 11.5px;
+.wc-eyebrow{
+  font-family:var(--wc-font-mono);
+  font-size:0.65rem;
+  font-weight:600;
+  letter-spacing:0.1em;
+  text-transform:uppercase;
+  color:var(--wc-text-mute);
 }
-.weft-v4-meter-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
+.wc-title{
+  font-family:var(--wc-font-display);
+  font-size:0.94rem;
+  font-weight:650;
+  letter-spacing:-0.012em;
+  color:var(--wc-text);
 }
-.weft-v4-meter-head strong {
-  font-size: 13.5px;
-  color: var(--wf-text);
+.wc-hero-place{
+  font-family:var(--wc-font-display);
+  font-size:1.22rem;
+  font-weight:700;
+  line-height:1.2;
+  letter-spacing:-0.025em;
+  color:var(--wc-text);
+  text-wrap:balance;
+}
+.wc-hero-meta{
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px 12px;
+  align-items:center;
+  font-family:var(--wc-font-mono);
+  font-size:0.71rem;
+  color:var(--wc-text-dim);
+}
+.wc-meta-item{display:inline-flex;align-items:center;gap:4px;}
+.wc-subtle{font-size:0.79rem;color:var(--wc-text-dim);line-height:1.42;overflow-wrap:break-word;}
+.wc-mute{font-size:0.72rem;color:var(--wc-text-mute);line-height:1.35;}
+
+/* 3-column Co-GM Telemetry Bento (shows invisible value chat never shows!) */
+.wc-bento-3{
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:8px;
+}
+.wc-metric{
+  background:var(--wc-surface);
+  border:1px solid var(--wc-border);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.045);
+  border-radius:var(--wc-r-md);
+  padding:9px 10px;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:0;
+}
+.wc-metric-label{
+  font-family:var(--wc-font-mono);
+  font-size:0.59rem;
+  letter-spacing:0.08em;
+  text-transform:uppercase;
+  color:var(--wc-text-mute);
+}
+.wc-metric-val{
+  font-family:var(--wc-font-display);
+  font-size:1.05rem;
+  font-weight:700;
+  letter-spacing:-0.02em;
+  color:var(--wc-text);
+  font-variant-numeric:tabular-nums;
+  line-height:1.15;
+}
+.wc-metric-val.accent{color:var(--wc-accent-text);}
+.wc-metric-val.ok{color:var(--wc-ok);}
+.wc-metric-sub{
+  font-size:0.67rem;
+  color:var(--wc-text-dim);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
 }
 
-/* Search & Sub-tabs */
-.weft-v4-search {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--wf-border);
-  background: rgba(0, 0, 0, 0.2);
-  color: var(--wf-text);
-  font-size: 13px;
+/* Segmented Arc Progress Bar */
+.wc-stepper{
+  display:grid;
+  grid-template-columns:repeat(5, minmax(0, 1fr));
+  gap:5px;
+  padding-top:3px;
 }
-.weft-v4-subtabs {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 4px;
+.wc-step{
+  appearance:none;
+  border:0;
+  background:transparent;
+  padding:3px 0 0;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:5px;
+  cursor:pointer;
+  color:var(--wc-text-mute);
+  font-family:var(--wc-font-mono);
+  font-size:0.58rem;
+  letter-spacing:0.03em;
+  text-transform:uppercase;
+  white-space:nowrap;
 }
-.weft-v4-subtab {
-  min-height: 36px;
-  padding: 6px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--wf-border);
-  background: transparent;
-  color: var(--wf-dim);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
+.wc-step::before{
+  content:"";
+  width:100%;
+  height:3px;
+  border-radius:999px;
+  background:var(--wc-surface-lift);
 }
-.weft-v4-subtab.is-active {
-  background: var(--wf-accent);
-  border-color: var(--wf-accent);
-  color: #fff;
-}
-
-/* Styled Comms & Docs */
-.weft-v4-chat-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.weft-v4-bubble {
-  max-width: 86%;
-  padding: 8px 11px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid var(--wf-border);
-  align-self: flex-start;
-  font-size: 13px;
-}
-.weft-v4-bubble.is-self {
-  align-self: flex-end;
-  background: var(--wf-accent-soft);
-  border-color: var(--wf-accent);
-}
-.weft-v4-bubble-meta {
-  font-size: 10.5px;
-  color: var(--wf-dim);
-  margin-bottom: 2px;
-}
-.weft-v4-doc-screen {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  background: rgba(0, 0, 0, 0.32);
-  border: 1px solid var(--wf-border);
-  border-radius: 8px;
-  padding: 10px;
-  white-space: pre-wrap;
-}
-.weft-v4-doc-sign {
-  text-align: center;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  border: 1px dashed var(--wf-border);
-  border-radius: 8px;
-  padding: 10px;
-}
-.weft-v4-doc-note {
-  font-style: italic;
-  border-left: 2px solid var(--wf-accent);
-  padding-left: 10px;
-  white-space: pre-wrap;
+.wc-step.done{color:var(--wc-text-dim);}
+.wc-step.done::before{background:color-mix(in oklab, var(--wc-accent) 46%, transparent);}
+.wc-step.active{color:var(--wc-accent-text);font-weight:700;}
+.wc-step.active::before{
+  background:var(--wc-accent);
+  box-shadow:0 0 8px color-mix(in oklab, var(--wc-accent) 55%, transparent);
 }
 
-.weft-v4-nav {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  border-top: 1px solid var(--wf-border);
-  background: var(--wf-surface);
-  flex-shrink: 0;
+/* Small crisp tags */
+.wc-tag{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  padding:2px 7px;
+  min-height:20px;
+  border-radius:6px;
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  color:var(--wc-text-dim);
+  font-family:var(--wc-font-mono);
+  font-size:0.65rem;
+  font-weight:600;
+  white-space:nowrap;
 }
-.weft-v4-nav-btn {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--wf-dim);
-  min-height: 52px;
-  padding: 6px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  cursor: pointer;
-  border-top: 2px solid transparent;
+button.wc-tag{cursor:pointer;}
+.wc-tag.ok{color:var(--wc-ok);border-color:color-mix(in oklab,var(--wc-ok) 32%,transparent);background:var(--wc-ok-soft);}
+.wc-tag.warn{color:var(--wc-warn);border-color:color-mix(in oklab,var(--wc-warn) 36%,transparent);background:var(--wc-warn-soft);}
+.wc-tag.danger{color:var(--wc-danger);border-color:color-mix(in oklab,var(--wc-danger) 40%,transparent);background:var(--wc-danger-soft);}
+.wc-tag.accent{color:var(--wc-accent-text);border-color:color-mix(in oklab,var(--wc-accent) 42%,transparent);background:var(--wc-accent-soft);}
+.wc-tag.rar-rare{color:#7cc0ff;border-color:rgba(124,192,255,.3);}
+.wc-tag.rar-uncommon{color:var(--wc-ok);border-color:color-mix(in oklab,var(--wc-ok) 32%,transparent);}
+.wc-tag.rar-epic{color:#c9a2ff;border-color:rgba(201,162,255,.3);}
+.wc-tag.rar-legendary,.wc-tag.rar-mythic,.wc-tag.rar-artifact{color:var(--wc-warn);border-color:color-mix(in oklab,var(--wc-warn) 40%,transparent);}
+
+/* Director Queue items */
+.wc-queue-item{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:8px;
+  padding:8px 10px;
+  border-radius:10px;
+  border:1px solid color-mix(in oklab, var(--wc-accent) 32%, transparent);
+  background:var(--wc-accent-soft);
+  font-size:0.79rem;
+  line-height:1.38;
+  color:var(--wc-text);
 }
-.weft-v4-nav-btn.is-active {
-  color: var(--wf-text);
-  border-top-color: var(--wf-accent);
-  background: var(--wf-accent-soft);
+.wc-queue-item.guardrail{
+  border-color:color-mix(in oklab, var(--wc-warn) 38%, transparent);
+  background:var(--wc-warn-soft);
 }
 
-.weft-v4-empty {
-  color: var(--wf-dim);
-  font-size: 13px;
-  padding: 16px 8px;
-  text-align: center;
+/* Alert item */
+.wc-alert-item{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  padding:9px 11px;
+  border-radius:10px;
+  background:color-mix(in oklab, var(--wc-bg) 42%, transparent);
+  border:1px solid color-mix(in oklab, var(--wc-warn) 28%, transparent);
+}
+.wc-alert-msg{font-size:0.8rem;font-weight:600;color:var(--wc-text);}
+.wc-alert-quote{
+  font-size:0.76rem;
+  font-style:italic;
+  color:var(--wc-text-dim);
+  padding-left:8px;
+  border-left:2px solid var(--wc-warn);
+  word-break:break-word;
 }
 
-.weft-v4-control-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--wf-border);
+/* Turn-0 Readiness list */
+.wc-ready-list{
+  display:flex;
+  flex-direction:column;
+  border-radius:var(--wc-r-md);
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  overflow:hidden;
 }
-.weft-v4-control-row:last-child { border-bottom: none; }
-.weft-v4-control-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--wf-text);
+.wc-ready-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 12px;
+  border-bottom:1px solid var(--wc-border);
 }
-.weft-v4-input, .weft-v4-select, .weft-v4-textarea {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--wf-border);
-  background: rgba(0, 0, 0, 0.22);
-  color: var(--wf-text);
-  font-size: 13px;
-}
-.weft-v4-textarea { min-height: 64px; resize: vertical; }
+.wc-ready-row:last-child{border-bottom:0;}
+.wc-ready-left{display:flex;flex-direction:column;gap:1px;min-width:0;}
+.wc-ready-label{font-size:0.82rem;font-weight:600;color:var(--wc-text);}
+.wc-ready-sub{font-size:0.72rem;color:var(--wc-text-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 
-@media (min-width: 720px) {
-  .weft-v4-body { padding: 16px; }
-  .weft-v4-bars { grid-template-columns: repeat(4, 1fr); }
+/* Cast Chemistry & Expandable Dossier */
+.wc-cast-card{
+  background:linear-gradient(180deg, color-mix(in oklab, var(--wc-surface-lift) 30%, var(--wc-surface)) 0%, var(--wc-surface) 100%);
+  border:1px solid var(--wc-border);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.05);
+  border-radius:var(--wc-r-lg);
+  overflow:hidden;
+}
+.wc-npc-summary{
+  list-style:none;
+  padding:11px 13px;
+  cursor:pointer;
+  display:flex;
+  flex-direction:column;
+  gap:9px;
+}
+.wc-npc-summary::-webkit-details-marker{display:none;}
+.wc-npc-summary:active{background:var(--wc-surface-alt);}
+.wc-npc-top{display:flex;align-items:center;gap:10px;}
+.wc-avatar{
+  width:34px;
+  height:34px;
+  border-radius:10px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-family:var(--wc-font-display);
+  font-size:0.9rem;
+  font-weight:700;
+  color:var(--wc-text);
+  background:var(--wc-surface-lift);
+  border:1px solid var(--wc-border-strong);
+  flex-shrink:0;
+}
+.wc-avatar.present{
+  border-color:color-mix(in oklab, var(--wc-ok) 65%, transparent);
+  background:var(--wc-ok-soft);
+  color:var(--wc-ok);
+}
+.wc-avatar.sm{width:30px;height:30px;font-size:0.8rem;border-radius:9px;}
+.wc-npc-name{
+  font-family:var(--wc-font-display);
+  font-size:0.92rem;
+  font-weight:650;
+  color:var(--wc-text);
+  letter-spacing:-0.01em;
+  line-height:1.2;
+}
+.wc-npc-sub{font-size:0.72rem;color:var(--wc-text-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.wc-npc-meters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;}
+.wc-mini-bar{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.wc-mini-bar-meta{
+  display:flex;
+  justify-content:space-between;
+  font-family:var(--wc-font-mono);
+  font-size:0.62rem;
+  color:var(--wc-text-mute);
+  text-transform:uppercase;
+}
+.wc-mini-track{height:4px;border-radius:999px;background:var(--wc-surface-lift);overflow:hidden;}
+.wc-mini-fill{height:100%;border-radius:999px;background:var(--wc-meter,var(--wc-accent));}
+
+.wc-npc-dossier{
+  padding:11px 13px 13px;
+  border-top:1px solid var(--wc-border);
+  background:color-mix(in oklab, var(--wc-bg) 40%, var(--wc-surface));
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.wc-chev{color:var(--wc-text-mute);display:inline-flex;flex-shrink:0;}
+details[open] > summary .wc-chev{transform:rotate(180deg);}
+
+/* Full Meter Bars */
+.wc-bar-row{display:flex;flex-direction:column;gap:4px;}
+.wc-bar-meta{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-family:var(--wc-font-mono);font-size:0.67rem;color:var(--wc-text-dim);}
+.wc-bar-name{font-weight:600;color:var(--wc-text);text-transform:uppercase;letter-spacing:0.04em;}
+.wc-bar-stage{font-family:var(--wc-font-sans);font-size:0.68rem;color:var(--wc-text-mute);font-weight:400;text-transform:none;letter-spacing:0;}
+.wc-bar{height:5px;border-radius:999px;background:var(--wc-surface-lift);overflow:hidden;}
+.wc-bar-fill{height:100%;border-radius:999px;background:var(--wc-meter,var(--wc-accent));}
+.wc-m-bond{--wc-meter:var(--wc-bond);}
+.wc-m-spark{--wc-meter:var(--wc-spark);}
+.wc-m-heat{--wc-meter:var(--wc-heat);}
+.wc-m-hp{--wc-meter:var(--wc-hp);}
+.wc-m-sp{--wc-meter:var(--wc-sp);}
+.wc-m-mp{--wc-meter:var(--wc-mp);}
+.wc-m-xp{--wc-meter:var(--wc-xp);}
+
+/* Optional Choice Mirror (OFF by default — only renders if user opts in!) */
+.wc-choice-list{display:flex;flex-direction:column;}
+.wc-choice{
+  width:100%;
+  appearance:none;
+  text-align:left;
+  padding:11px 13px;
+  border:0;
+  border-top:1px solid var(--wc-border);
+  border-left:3px solid var(--wc-k,var(--wc-accent));
+  background:transparent;
+  color:var(--wc-text);
+  cursor:pointer;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+.wc-choice:active{background:var(--wc-surface-alt);}
+.wc-choice-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-family:var(--wc-font-mono);font-size:0.64rem;text-transform:uppercase;color:var(--wc-text-mute);}
+.wc-choice-kind{color:var(--wc-k,var(--wc-accent-text));font-weight:700;}
+.wc-choice-text{font-size:0.84rem;line-height:1.4;color:var(--wc-text);}
+.wc-act-em{font-style:italic;color:var(--wc-text-dim);}
+.wc-act-q{color:var(--wc-text);font-weight:550;}
+.wc-choice-foot{font-size:0.72rem;color:var(--wc-text-mute);}
+.wc-k-careful{--wc-k:#58d4b0;}
+.wc-k-investigate{--wc-k:#6eb2f7;}
+.wc-k-social{--wc-k:#e5b96b;}
+.wc-k-action{--wc-k:#f27474;}
+.wc-k-intimate{--wc-k:#f28cb1;}
+.wc-k-wild{--wc-k:#a898f7;}
+
+/* Clean Ledger Rows */
+.wc-ledger{display:flex;flex-direction:column;}
+.wc-ledger-row{
+  padding:9px 0;
+  border-bottom:1px solid var(--wc-border);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+}
+.wc-ledger-row:first-child{padding-top:2px;}
+.wc-ledger-row:last-child{border-bottom:0;padding-bottom:2px;}
+.wc-ledger-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px;}
+.wc-ledger-title{font-size:0.82rem;font-weight:550;color:var(--wc-text);line-height:1.35;}
+
+/* Grids */
+.wc-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.wc-grid-2-resp{display:grid;grid-template-columns:1fr;gap:8px;}
+.wc-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;}
+@container wc-shell (inline-size >= 400px){
+  .wc-grid-2-resp{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+.wc-stat-box{
+  background:var(--wc-surface-alt);
+  border:1px solid var(--wc-border);
+  border-radius:10px;
+  padding:9px 8px;
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+  align-items:center;
+}
+.wc-stat-label{font-family:var(--wc-font-mono);font-size:0.61rem;color:var(--wc-text-mute);text-transform:uppercase;letter-spacing:0.08em;}
+.wc-stat-val{font-family:var(--wc-font-display);font-size:1.08rem;font-weight:700;color:var(--wc-text);font-variant-numeric:tabular-nums;}
+.wc-stat-sub{font-family:var(--wc-font-mono);font-size:0.66rem;color:var(--wc-text-dim);}
+
+/* Tactile Buttons */
+.wc-btn{
+  appearance:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  min-height:40px;
+  padding:0 13px;
+  border-radius:10px;
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  color:var(--wc-text);
+  font-size:0.8rem;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.wc-btn:active{background:var(--wc-surface-lift);transform:scale(0.985);}
+.wc-btn.primary{
+  background:linear-gradient(180deg, var(--wc-accent) 0%, var(--wc-accent-2) 100%);
+  border-color:color-mix(in oklab, var(--wc-accent) 85%, white);
+  color:var(--wc-accent-ink);
+  box-shadow:0 2px 10px color-mix(in oklab, var(--wc-accent) 24%, transparent);
+}
+.wc-btn.ghost{border-color:transparent;background:transparent;color:var(--wc-text-dim);padding:0 7px;}
+.wc-btn.ghost:active{color:var(--wc-text);background:var(--wc-surface-alt);}
+.wc-btn.sm{min-height:36px;padding:0 11px;font-size:0.75rem;}
+.wc-btn.xs{min-height:28px;padding:0 9px;font-size:0.7rem;border-radius:7px;}
+.wc-btn.active{background:var(--wc-accent-soft);border-color:color-mix(in oklab,var(--wc-accent) 55%,transparent);color:var(--wc-accent-text);}
+.wc-btn.danger{color:var(--wc-danger);border-color:color-mix(in oklab,var(--wc-danger) 40%,transparent);background:var(--wc-danger-soft);}
+.wc-btn:disabled,.wc-btn[aria-busy="true"]{opacity:0.52;cursor:wait;pointer-events:none;}
+.wc-btn-grow{flex:1 1 0;min-width:110px;}
+
+.wc-link-btn{
+  appearance:none;
+  border:0;
+  background:transparent;
+  padding:2px 0;
+  font-size:0.74rem;
+  font-weight:550;
+  color:var(--wc-accent-text);
+  cursor:pointer;
+}
+
+.wc-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.wc-row-between{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;}
+.wc-stack{display:flex;flex-direction:column;gap:8px;}
+.wc-nowrap{display:flex;gap:6px;align-items:center;}
+.wc-nowrap > .wc-input{flex:1 1 auto;min-width:0;}
+.wc-nowrap > .wc-btn{flex-shrink:0;}
+
+/* Inputs (16px minimum prevents iOS/Android auto-zoom) */
+.wc-search-wrap{position:relative;display:flex;align-items:center;}
+.wc-search-ico{position:absolute;left:11px;color:var(--wc-text-mute);pointer-events:none;display:flex;}
+.wc-input,.wc-select,.wc-textarea{
+  width:100%;
+  min-height:40px;
+  padding:8px 11px;
+  border-radius:10px;
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  color:var(--wc-text);
+  font-size:1rem;
+  line-height:1.35;
+}
+.wc-search-wrap .wc-input{padding-left:34px;}
+.wc-textarea{min-height:78px;resize:vertical;font-size:0.86rem;}
+.wc-input::placeholder,.wc-textarea::placeholder{color:var(--wc-text-mute);}
+.wc-input:focus-visible,.wc-select:focus-visible,.wc-textarea:focus-visible,.wc-btn:focus-visible,.wc-nav-btn:focus-visible,.wc-chip:focus-visible,.wc-step:focus-visible,.wc-tab:focus-visible{
+  outline:1.5px solid var(--wc-accent);
+  outline-offset:1px;
+}
+
+/* Segmented Tabs (Codex & Cast filter) */
+.wc-tabs{
+  display:flex;
+  gap:4px;
+  overflow-x:auto;
+  scrollbar-width:none;
+  padding:3px;
+  border-radius:11px;
+  background:var(--wc-surface);
+  border:1px solid var(--wc-border);
+}
+.wc-tabs::-webkit-scrollbar{display:none;}
+.wc-tab{
+  appearance:none;
+  border:0;
+  background:transparent;
+  color:var(--wc-text-dim);
+  padding:7px 10px;
+  border-radius:8px;
+  font-size:0.74rem;
+  font-weight:600;
+  white-space:nowrap;
+  cursor:pointer;
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  flex:1 0 auto;
+  justify-content:center;
+}
+.wc-tab.active{
+  background:var(--wc-surface-lift);
+  color:var(--wc-text);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.06);
+}
+.wc-tab-n{font-family:var(--wc-font-mono);font-size:0.63rem;color:var(--wc-text-mute);}
+.wc-tab.active .wc-tab-n{color:var(--wc-accent-text);}
+
+/* Smooth horizontal chips */
+.wc-chip-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px;}
+.wc-chip-row::-webkit-scrollbar{display:none;}
+.wc-chip{
+  flex:0 0 auto;
+  min-height:31px;
+  padding:0 11px;
+  border-radius:999px;
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  color:var(--wc-text-dim);
+  font-size:0.73rem;
+  font-weight:550;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.wc-chip:active{background:var(--wc-surface-lift);color:var(--wc-text);}
+.wc-chip.active{
+  background:var(--wc-accent-soft);
+  color:var(--wc-accent-text);
+  border-color:color-mix(in oklab, var(--wc-accent) 48%, transparent);
+}
+
+/* Spoiler & Preformatted Artifact */
+.wc-spoiler{
+  padding:9px 11px;
+  border-radius:10px;
+  background:var(--wc-surface-alt);
+  border:1px dashed var(--wc-border-strong);
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+}
+.wc-pre{
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  background:var(--wc-surface-alt);
+  border:1px solid var(--wc-border);
+  border-radius:10px;
+  padding:10px 12px;
+  font-family:var(--wc-font-mono);
+  font-size:0.73rem;
+  line-height:1.48;
+  margin:0;
+  color:var(--wc-text-dim);
+}
+
+/* Timeline vertical rail */
+.wc-timeline{display:flex;flex-direction:column;position:relative;padding-left:16px;}
+.wc-timeline::before{content:"";position:absolute;left:4px;top:7px;bottom:7px;width:1.5px;background:var(--wc-border);}
+.wc-tl-item{position:relative;padding:0 0 11px;}
+.wc-tl-item:last-child{padding-bottom:0;}
+.wc-tl-item::before{
+  content:"";
+  position:absolute;
+  left:-15px;
+  top:5px;
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--wc-surface);
+  border:2px solid var(--wc-accent);
+}
+.wc-tl-item.timeskip::before{background:var(--wc-warn);border-color:var(--wc-warn);}
+
+/* Accordion Tile */
+.wc-fold{
+  background:var(--wc-surface);
+  border:1px solid var(--wc-border);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.045);
+  border-radius:var(--wc-r-lg);
+  overflow:hidden;
+  flex-shrink:0;
+}
+.wc-fold > summary{
+  list-style:none;
+  padding:13px 14px;
+  min-height:48px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  font-family:var(--wc-font-display);
+  font-weight:650;
+  font-size:0.86rem;
+  cursor:pointer;
+  color:var(--wc-text);
+}
+.wc-fold > summary::-webkit-details-marker{display:none;}
+.wc-fold > summary > span:first-child{min-width:0;flex:1 1 auto;display:inline-flex;align-items:center;gap:7px;}
+.wc-fold > summary > span.wc-row{flex-wrap:nowrap;flex-shrink:0;gap:6px;}
+.wc-fold-body{
+  padding:2px 14px 14px;
+  border-top:1px solid var(--wc-border);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.wc-setting-group{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  padding:9px 0 0;
+  border-top:1px solid var(--wc-border);
+}
+.wc-setting-group:first-child{border-top:0;padding-top:4px;}
+.wc-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:38px;font-size:0.82rem;}
+
+/* Tactile Switch */
+.wc-switch{
+  appearance:none;
+  -webkit-appearance:none;
+  width:40px;
+  height:23px;
+  min-width:40px;
+  border-radius:999px;
+  background:var(--wc-surface-lift);
+  border:1px solid var(--wc-border-strong);
+  position:relative;
+  cursor:pointer;
+  margin:0;
+  flex-shrink:0;
+}
+.wc-switch::after{
+  content:"";
+  position:absolute;
+  top:2px;
+  left:2px;
+  width:17px;
+  height:17px;
+  border-radius:50%;
+  background:var(--wc-text-dim);
+}
+.wc-switch:checked{background:var(--wc-accent);border-color:var(--wc-accent);}
+.wc-switch:checked::after{left:19px;background:var(--wc-accent-ink);}
+
+/* Calm Grouped Settings (native mobile Settings feel — zero nested box soup!) */
+.wc-group-wrap{display:flex;flex-direction:column;gap:6px;}
+.wc-group-label{
+  padding:2px 4px 0;
+  font-family:var(--wc-font-mono);
+  font-size:0.62rem;
+  font-weight:600;
+  letter-spacing:0.1em;
+  text-transform:uppercase;
+  color:var(--wc-text-mute);
+}
+.wc-group{
+  background:var(--wc-surface);
+  border:1px solid var(--wc-border);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.045);
+  border-radius:var(--wc-r-lg);
+  overflow:hidden;
+}
+.wc-group-row{
+  padding:11px 14px;
+  border-bottom:1px solid var(--wc-border);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-height:46px;
+}
+.wc-group-row:last-child{border-bottom:0;}
+.wc-group-row.col{flex-direction:column;align-items:stretch;gap:8px;}
+.wc-group-row-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px;}
+.wc-group-row-title{font-size:0.84rem;font-weight:550;color:var(--wc-text);line-height:1.3;}
+.wc-group-row-sub{font-size:0.71rem;color:var(--wc-text-mute);line-height:1.35;}
+
+/* 2x2 / 3x1 / 4x1 Pill Segmented Control */
+.wc-seg-pills{
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:1fr;
+  gap:3px;
+  padding:3px;
+  border-radius:11px;
+  background:var(--wc-surface-alt);
+  border:1px solid var(--wc-border);
+}
+.wc-seg-pill{
+  appearance:none;
+  border:0;
+  background:transparent;
+  color:var(--wc-text-dim);
+  min-height:33px;
+  padding:0 6px;
+  border-radius:8px;
+  font-size:0.72rem;
+  font-weight:600;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.wc-seg-pill.active{
+  background:var(--wc-accent);
+  color:var(--wc-accent-ink);
+  box-shadow:0 1px 6px color-mix(in oklab, var(--wc-accent) 28%, transparent);
+}
+
+/* Visual Theme Preview Cards (featured 2x2) */
+.wc-theme-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.wc-theme-card{
+  appearance:none;
+  text-align:left;
+  border-radius:12px;
+  border:1.5px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  padding:8px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  cursor:pointer;
+  min-width:0;
+}
+.wc-theme-card.active{
+  border-color:var(--wc-accent);
+  background:var(--wc-accent-soft);
+}
+.wc-theme-mock{
+  height:44px;
+  border-radius:8px;
+  padding:7px 8px;
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  border:1px solid rgba(128,128,128,.22);
+}
+.wc-theme-mock-bar{height:5px;width:54%;border-radius:999px;opacity:0.8;}
+.wc-theme-mock-row{display:flex;align-items:center;justify-content:space-between;}
+.wc-theme-mock-pill{height:7px;width:28px;border-radius:999px;}
+.wc-theme-mock-dot{width:7px;height:7px;border-radius:50%;}
+.wc-theme-card-foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  font-size:0.77rem;
+  font-weight:650;
+  color:var(--wc-text);
+}
+
+/* Compact Theme Swatches (legacy drawer) */
+.wc-swatch-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
+@container wc-shell (inline-size < 330px){
+  .wc-swatch-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+.wc-swatch{
+  min-height:40px;
+  min-width:0;
+  border-radius:10px;
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+  color:var(--wc-text);
+  font-size:0.7rem;
+  font-weight:600;
+  display:flex;
+  align-items:center;
+  gap:5px;
+  padding:0 6px;
+  cursor:pointer;
+  white-space:nowrap;
+  overflow:hidden;
+}
+.wc-swatch.active{
+  border-color:var(--wc-accent);
+  color:var(--wc-accent-text);
+  background:var(--wc-accent-soft);
+}
+.wc-swatch-chip{
+  width:13px;
+  height:13px;
+  border-radius:4px;
+  display:flex;
+  align-items:flex-end;
+  justify-content:flex-end;
+  padding:2px;
+  border:1px solid rgba(128,128,128,.35);
+  flex-shrink:0;
+}
+.wc-swatch-dot{width:5px;height:5px;border-radius:50%;}
+.wc-seg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+
+/* Sticky Cast/Codex filter header */
+.wc-sticky-tools{
+  position:sticky;
+  top:-12px;
+  z-index:3;
+  padding:12px 0 6px;
+  margin-top:-12px;
+  background:color-mix(in oklab, var(--wc-bg) 92%, transparent);
+  backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+
+/* Empty state */
+.wc-empty{
+  padding:24px 16px;
+  text-align:center;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  align-items:center;
+  color:var(--wc-text-dim);
+  font-size:0.81rem;
+}
+
+/* Frosted Bottom Dock */
+.wc-nav{
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  border-top:1px solid var(--wc-border);
+  background:color-mix(in oklab, var(--wc-surface) 92%, transparent);
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+  flex-shrink:0;
+  padding:4px 6px max(6px, env(safe-area-inset-bottom, 0px));
+  gap:2px;
+}
+.wc-nav-btn{
+  appearance:none;
+  background:transparent;
+  border:0;
+  color:var(--wc-text-mute);
+  min-height:48px;
+  border-radius:11px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  font-size:0.64rem;
+  font-weight:600;
+  letter-spacing:0.015em;
+  cursor:pointer;
+  position:relative;
+}
+.wc-nav-btn[aria-selected="true"],.wc-nav-btn.active{
+  color:var(--wc-accent-text);
+  background:var(--wc-accent-soft);
+}
+.wc-badge{
+  position:absolute;
+  top:4px;
+  left:calc(50% + 5px);
+  min-width:15px;
+  height:15px;
+  padding:0 4px;
+  border-radius:999px;
+  background:var(--wc-accent);
+  color:var(--wc-accent-ink);
+  font-family:var(--wc-font-mono);
+  font-size:0.57rem;
+  font-weight:700;
+  line-height:15px;
+  text-align:center;
+}
+
+@media (prefers-reduced-motion: no-preference){
+  .wc-btn,.wc-chip,.wc-nav-btn,.wc-swatch,.wc-chev,.wc-switch::after,.wc-switch,.wc-tab{
+    transition:background .14s ease,border-color .14s ease,color .14s ease,transform .1s ease,left .14s ease;
+  }
+  .wc-bar-fill,.wc-mini-fill{transition:width .24s ease;}
+  @keyframes wcPulse{
+    0%,100%{box-shadow:0 0 0 2px var(--wc-ok-soft);}
+    50%{box-shadow:0 0 0 5px transparent;}
+  }
+  .wc-live-dot:not(.idle){animation:wcPulse 2.6s ease-in-out infinite;}
+}
+
+@media (forced-colors: active){
+  .wc-tile,.wc-metric,.wc-btn,.wc-chip,.wc-tag,.wc-nav-btn.active{border:1px solid CanvasText;}
 }
 `;
-function injectWeftStyles(rootDoc = document) {
-  const id = "weft-companion-v4-styles";
-  const existing = rootDoc.getElementById(id);
-  if (existing) {
-    existing.textContent = CRIMSON_JOURNAL_CSS;
-    return;
-  }
-  const style = rootDoc.createElement("style");
-  style.id = id;
-  style.textContent = CRIMSON_JOURNAL_CSS;
-  rootDoc.head.appendChild(style);
 }
 
-// src/frontend/views/castView.ts
-function createMeterBar(label, val, colorVar) {
-  const box = el("div", "weft-v4-meter");
-  const head = el("div", "weft-v4-meter-head");
-  head.append(el("span", "", label), el("strong", "", val !== null ? String(val) : "\u2014"));
-  const track = el("div", "weft-v4-bar-track");
-  const fill = el("div", "weft-v4-bar-fill");
-  const clamped = val !== null ? Math.max(0, Math.min(100, val)) : 0;
-  fill.style.width = `${clamped}%`;
-  fill.style.background = `var(${colorVar})`;
-  track.append(fill);
-  box.append(head, track);
-  return box;
-}
-function renderCastView(container, state, config, searchQuery, onSearchChange) {
-  container.replaceChildren();
-  const allMembers = Object.values(state.cast).sort((a, b) => b.lastSeenTurn - a.lastSeenTurn);
-  if (allMembers.length === 0) {
-    container.append(
-      el("div", "weft-v4-empty", "No cast members tracked yet. Send a turn with World State or Relations enabled.")
-    );
-    return;
+// src/v4/ui/themes.ts
+var DARK_METERS = {
+  bond: "#45d093",
+  spark: "#f179ab",
+  heat: "#f59256",
+  hp: "#ef6468",
+  sp: "#eab54c",
+  mp: "#69a9f5",
+  xp: "#a88af5"
+};
+var LIGHT_METERS = {
+  bond: "#167a50",
+  spark: "#b0326a",
+  heat: "#b85116",
+  hp: "#b42b38",
+  sp: "#9a6608",
+  mp: "#1f5fb4",
+  xp: "#5a3ca8"
+};
+var THEME_PALETTES = {
+  nocturne: {
+    id: "nocturne",
+    label: "Nocturne",
+    scheme: "dark",
+    bg: "#0b0e13",
+    bgGlow: "rgba(227, 184, 104, 0.11)",
+    surface: "#12161f",
+    surfaceAlt: "#181d29",
+    surfaceLift: "#212737",
+    border: "rgba(255, 255, 255, 0.08)",
+    borderStrong: "rgba(227, 184, 104, 0.28)",
+    text: "#f3efe7",
+    textDim: "#b8b6ad",
+    textMute: "#7e828f",
+    accent: "#e3b868",
+    accent2: "#c89742",
+    accentSoft: "rgba(227, 184, 104, 0.14)",
+    accentText: "#f5d79b",
+    accentInk: "#151108",
+    ok: "#58d4b0",
+    okSoft: "rgba(88, 212, 176, 0.13)",
+    warn: "#f0ad58",
+    warnSoft: "rgba(240, 173, 88, 0.13)",
+    danger: "#f27474",
+    dangerSoft: "rgba(242, 116, 116, 0.14)",
+    bond: "#58d4b0",
+    spark: "#f28cb1",
+    heat: "#f29d5e",
+    hp: "#ef6c6c",
+    sp: "#e5b96b",
+    mp: "#6eb2f7",
+    xp: "#a898f7"
+  },
+  aurora: {
+    id: "aurora",
+    label: "Aurora",
+    scheme: "dark",
+    bg: "#081014",
+    bgGlow: "rgba(88, 212, 232, 0.12)",
+    surface: "#0e191f",
+    surfaceAlt: "#14232c",
+    surfaceLift: "#1b2e39",
+    border: "rgba(176, 232, 244, 0.09)",
+    borderStrong: "rgba(95, 212, 232, 0.28)",
+    text: "#ebf6f8",
+    textDim: "#9ebbc2",
+    textMute: "#6e8b93",
+    accent: "#5fd4e8",
+    accent2: "#35acc4",
+    accentSoft: "rgba(95, 212, 232, 0.14)",
+    accentText: "#b8f0fa",
+    accentInk: "#04161a",
+    ok: "#5ce0a8",
+    okSoft: "rgba(92, 224, 168, 0.13)",
+    warn: "#f0be5e",
+    warnSoft: "rgba(240, 190, 94, 0.13)",
+    danger: "#f27676",
+    dangerSoft: "rgba(242, 118, 118, 0.14)",
+    ...DARK_METERS
+  },
+  terracotta: {
+    id: "terracotta",
+    label: "Dusk",
+    scheme: "dark",
+    bg: "#120f0d",
+    bgGlow: "rgba(222, 122, 84, 0.12)",
+    surface: "#1a1512",
+    surfaceAlt: "#231c18",
+    surfaceLift: "#2e241f",
+    border: "rgba(244, 212, 192, 0.09)",
+    borderStrong: "rgba(222, 122, 84, 0.3)",
+    text: "#f7f0ea",
+    textDim: "#c5b3a7",
+    textMute: "#8c7a6e",
+    accent: "#e07e57",
+    accent2: "#bd5f3c",
+    accentSoft: "rgba(224, 126, 87, 0.15)",
+    accentText: "#f9c8b3",
+    accentInk: "#1a0b05",
+    ok: "#6dc497",
+    okSoft: "rgba(109, 196, 151, 0.14)",
+    warn: "#eebb5d",
+    warnSoft: "rgba(238, 187, 93, 0.14)",
+    danger: "#f07167",
+    dangerSoft: "rgba(240, 113, 103, 0.15)",
+    ...DARK_METERS
+  },
+  paper: {
+    id: "paper",
+    label: "Paper",
+    scheme: "light",
+    bg: "#f5f1e8",
+    bgGlow: "rgba(184, 74, 45, 0.07)",
+    surface: "#fffdf9",
+    surfaceAlt: "#ede8dd",
+    surfaceLift: "#e3dcd0",
+    border: "rgba(26, 25, 23, 0.1)",
+    borderStrong: "rgba(26, 25, 23, 0.22)",
+    text: "#1a1917",
+    textDim: "#57534e",
+    textMute: "#7d7770",
+    accent: "#b84a2d",
+    accent2: "#94381f",
+    accentSoft: "rgba(184, 74, 45, 0.1)",
+    accentText: "#8a321a",
+    accentInk: "#ffffff",
+    ok: "#167550",
+    okSoft: "rgba(22, 117, 80, 0.1)",
+    warn: "#9c620a",
+    warnSoft: "rgba(156, 98, 10, 0.1)",
+    danger: "#b22e35",
+    dangerSoft: "rgba(178, 46, 53, 0.1)",
+    ...LIGHT_METERS
+  },
+  crimson: {
+    id: "crimson",
+    label: "Crimson",
+    scheme: "dark",
+    bg: "#120a0d",
+    bgGlow: "rgba(196, 62, 92, 0.14)",
+    surface: "#1a1014",
+    surfaceAlt: "#23151b",
+    surfaceLift: "#2c1b22",
+    border: "rgba(244, 166, 184, 0.13)",
+    borderStrong: "rgba(244, 166, 184, 0.28)",
+    text: "#f9eff2",
+    textDim: "#c9adb5",
+    textMute: "#9b7e87",
+    accent: "#d94f6e",
+    accent2: "#b63a57",
+    accentSoft: "rgba(217, 79, 110, 0.16)",
+    accentText: "#ffd1dc",
+    accentInk: "#ffffff",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#f0b454",
+    warnSoft: "rgba(240, 180, 84, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  obsidian: {
+    id: "obsidian",
+    label: "Obsidian",
+    scheme: "dark",
+    bg: "#0b0c0f",
+    bgGlow: "rgba(160, 174, 198, 0.1)",
+    surface: "#13151a",
+    surfaceAlt: "#1b1e25",
+    surfaceLift: "#232730",
+    border: "rgba(255, 255, 255, 0.1)",
+    borderStrong: "rgba(255, 255, 255, 0.24)",
+    text: "#f2f4f8",
+    textDim: "#b3bac7",
+    textMute: "#858d9d",
+    accent: "#a5b1c6",
+    accent2: "#7c889e",
+    accentSoft: "rgba(165, 177, 198, 0.15)",
+    accentText: "#e6ebf4",
+    accentInk: "#0e1014",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#f0b454",
+    warnSoft: "rgba(240, 180, 84, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  amber: {
+    id: "amber",
+    label: "Amber",
+    scheme: "dark",
+    bg: "#120e08",
+    bgGlow: "rgba(217, 147, 53, 0.14)",
+    surface: "#1a140d",
+    surfaceAlt: "#241c12",
+    surfaceLift: "#2e2417",
+    border: "rgba(240, 192, 112, 0.14)",
+    borderStrong: "rgba(240, 192, 112, 0.3)",
+    text: "#faf3e8",
+    textDim: "#ceb99b",
+    textMute: "#9f8a6e",
+    accent: "#dc9536",
+    accent2: "#b67420",
+    accentSoft: "rgba(220, 149, 54, 0.16)",
+    accentText: "#ffe3b8",
+    accentInk: "#171005",
+    ok: "#55d194",
+    okSoft: "rgba(85, 209, 148, 0.14)",
+    warn: "#f2bf57",
+    warnSoft: "rgba(242, 191, 87, 0.15)",
+    danger: "#f07167",
+    dangerSoft: "rgba(240, 113, 103, 0.15)",
+    ...DARK_METERS
+  },
+  emerald: {
+    id: "emerald",
+    label: "Emerald",
+    scheme: "dark",
+    bg: "#09110e",
+    bgGlow: "rgba(56, 178, 122, 0.13)",
+    surface: "#101b16",
+    surfaceAlt: "#16251f",
+    surfaceLift: "#1d3028",
+    border: "rgba(116, 218, 170, 0.13)",
+    borderStrong: "rgba(116, 218, 170, 0.28)",
+    text: "#eef8f3",
+    textDim: "#a8c9b8",
+    textMute: "#7a9b8b",
+    accent: "#3cb37c",
+    accent2: "#288b5e",
+    accentSoft: "rgba(60, 179, 124, 0.16)",
+    accentText: "#c2f2db",
+    accentInk: "#07140e",
+    ok: "#55d89a",
+    okSoft: "rgba(85, 216, 154, 0.15)",
+    warn: "#ebb553",
+    warnSoft: "rgba(235, 181, 83, 0.14)",
+    danger: "#f06f70",
+    dangerSoft: "rgba(240, 111, 112, 0.15)",
+    ...DARK_METERS
+  },
+  cobalt: {
+    id: "cobalt",
+    label: "Cobalt",
+    scheme: "dark",
+    bg: "#090e16",
+    bgGlow: "rgba(78, 139, 230, 0.14)",
+    surface: "#101825",
+    surfaceAlt: "#162133",
+    surfaceLift: "#1e2c42",
+    border: "rgba(140, 184, 248, 0.14)",
+    borderStrong: "rgba(140, 184, 248, 0.28)",
+    text: "#eff4fc",
+    textDim: "#a9bddb",
+    textMute: "#7d92b1",
+    accent: "#5291ed",
+    accent2: "#336cc4",
+    accentSoft: "rgba(82, 145, 237, 0.16)",
+    accentText: "#cce0ff",
+    accentInk: "#071122",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#efb553",
+    warnSoft: "rgba(239, 181, 83, 0.14)",
+    danger: "#f27070",
+    dangerSoft: "rgba(242, 112, 112, 0.15)",
+    ...DARK_METERS
+  },
+  violet: {
+    id: "violet",
+    label: "Violet",
+    scheme: "dark",
+    bg: "#0e0a14",
+    bgGlow: "rgba(154, 110, 227, 0.14)",
+    surface: "#161121",
+    surfaceAlt: "#1f182e",
+    surfaceLift: "#29203b",
+    border: "rgba(196, 166, 250, 0.14)",
+    borderStrong: "rgba(196, 166, 250, 0.28)",
+    text: "#f4f0fc",
+    textDim: "#c1b0db",
+    textMute: "#9180ad",
+    accent: "#9f74e8",
+    accent2: "#7d51c9",
+    accentSoft: "rgba(159, 116, 232, 0.16)",
+    accentText: "#e3d4ff",
+    accentInk: "#ffffff",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#efb553",
+    warnSoft: "rgba(239, 181, 83, 0.14)",
+    danger: "#f26e80",
+    dangerSoft: "rgba(242, 110, 128, 0.15)",
+    ...DARK_METERS
+  },
+  rose: {
+    id: "rose",
+    label: "Rose",
+    scheme: "dark",
+    bg: "#140a10",
+    bgGlow: "rgba(223, 111, 158, 0.14)",
+    surface: "#1d1018",
+    surfaceAlt: "#271620",
+    surfaceLift: "#321d2a",
+    border: "rgba(248, 174, 206, 0.14)",
+    borderStrong: "rgba(248, 174, 206, 0.28)",
+    text: "#fbf0f5",
+    textDim: "#d0adb9",
+    textMute: "#9f7c8a",
+    accent: "#e36d9e",
+    accent2: "#bd4a7b",
+    accentSoft: "rgba(227, 109, 158, 0.16)",
+    accentText: "#ffd4e7",
+    accentInk: "#1d0610",
+    ok: "#50d295",
+    okSoft: "rgba(80, 210, 149, 0.14)",
+    warn: "#f0b657",
+    warnSoft: "rgba(240, 182, 87, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  slate: {
+    id: "slate",
+    label: "Slate",
+    scheme: "dark",
+    bg: "#0b1015",
+    bgGlow: "rgba(111, 150, 184, 0.13)",
+    surface: "#121a22",
+    surfaceAlt: "#1a2530",
+    surfaceLift: "#22303e",
+    border: "rgba(166, 192, 214, 0.14)",
+    borderStrong: "rgba(166, 192, 214, 0.28)",
+    text: "#eff4f8",
+    textDim: "#a7bacb",
+    textMute: "#7b8f9f",
+    accent: "#709cc2",
+    accent2: "#4d789e",
+    accentSoft: "rgba(112, 156, 194, 0.17)",
+    accentText: "#d3e8f9",
+    accentInk: "#071018",
+    ok: "#50d093",
+    okSoft: "rgba(80, 208, 147, 0.14)",
+    warn: "#ebb553",
+    warnSoft: "rgba(235, 181, 83, 0.14)",
+    danger: "#f0706c",
+    dangerSoft: "rgba(240, 112, 108, 0.15)",
+    ...DARK_METERS
+  },
+  ivory: {
+    id: "ivory",
+    label: "Ivory",
+    scheme: "light",
+    bg: "#f4efe8",
+    bgGlow: "rgba(166, 58, 82, 0.08)",
+    surface: "#ffffff",
+    surfaceAlt: "#f0eae1",
+    surfaceLift: "#e6dfd4",
+    border: "rgba(74, 48, 52, 0.14)",
+    borderStrong: "rgba(74, 48, 52, 0.28)",
+    text: "#221619",
+    textDim: "#5d494e",
+    textMute: "#7e696f",
+    accent: "#a8324d",
+    accent2: "#832238",
+    accentSoft: "rgba(168, 50, 77, 0.1)",
+    accentText: "#7a1d33",
+    accentInk: "#ffffff",
+    ok: "#157347",
+    okSoft: "rgba(21, 115, 71, 0.1)",
+    warn: "#935a08",
+    warnSoft: "rgba(147, 90, 8, 0.11)",
+    danger: "#a8242b",
+    dangerSoft: "rgba(168, 36, 43, 0.1)",
+    ...LIGHT_METERS
   }
-  if (allMembers.length >= 2) {
-    const search = document.createElement("input");
-    search.className = "weft-v4-search";
-    search.placeholder = "Filter cast by name, location, or mood...";
-    search.value = searchQuery;
-    search.oninput = () => onSearchChange(search.value);
-    container.append(search);
-  }
-  const q = searchQuery.trim().toLowerCase();
-  const members = q ? allMembers.filter(
-    (m) => `${m.name} ${m.location} ${m.mood} ${m.offscreen}`.toLowerCase().includes(q)
-  ) : allMembers;
-  if (members.length === 0) {
-    container.append(el("div", "weft-v4-empty", `No cast members matching "${searchQuery}".`));
-    return;
-  }
-  for (const m of members) {
-    const card = el("div", "weft-v4-card weft-v4-card-accent");
-    const titleRow = el("div", "weft-v4-card-title");
-    titleRow.append(
-      el("span", "", `${m.name}${m.isPc ? " (PC)" : ""}`),
-      el("span", "weft-v4-pill weft-v4-pill-dim", `T${m.lastSeenTurn}`)
-    );
-    card.append(titleRow);
-    const pills = el("div", "weft-v4-row");
-    if (m.location) pills.append(el("span", "weft-v4-pill", m.location));
-    if (m.mood) pills.append(el("span", "weft-v4-pill weft-v4-pill-dim", m.mood));
-    if (pills.childNodes.length > 0) card.append(pills);
-    if (m.bond !== null || m.spark !== null || m.heat !== null) {
-      const meters = el("div", "weft-v4-meter-row");
-      meters.append(
-        createMeterBar("Bond", m.bond, "--wf-bond"),
-        createMeterBar("Spark", m.spark, "--wf-spark"),
-        createMeterBar("Heat", m.heat, "--wf-heat")
-      );
-      card.append(meters);
-    }
-    if (m.thinking) card.append(el("div", "", `Thinking: ${m.thinking}`));
-    if (m.want) card.append(el("div", "", `Wants: ${m.want}`));
-    if (m.offscreen) card.append(el("div", "weft-v4-sub", `Offscreen: ${m.offscreen}`));
-    if (m.secret) {
-      const details = document.createElement("details");
-      details.open = config.ui.showSecretsByDefault;
-      const summary = document.createElement("summary");
-      summary.textContent = "Secret";
-      summary.style.cursor = "pointer";
-      summary.style.fontSize = "12px";
-      summary.style.color = "var(--wf-dim)";
-      details.append(summary, el("div", "", m.secret));
-      card.append(details);
-    }
-    if (m.relations.length > 0) {
-      const relWrap = el("div", "weft-v4-row");
-      for (const r of m.relations) {
-        const text = [r.target, r.label, r.attitude].filter(Boolean).join(" \xB7 ");
-        relWrap.append(el("span", "weft-v4-pill weft-v4-pill-dim", text));
-      }
-      card.append(relWrap);
-    }
-    container.append(card);
-  }
+};
+function themeStyleVars(theme) {
+  const p = THEME_PALETTES[theme] ?? THEME_PALETTES.nocturne;
+  return [
+    `color-scheme:${p.scheme}`,
+    `--wc-bg:${p.bg}`,
+    `--wc-bg-glow:${p.bgGlow}`,
+    `--wc-surface:${p.surface}`,
+    `--wc-surface-alt:${p.surfaceAlt}`,
+    `--wc-surface-lift:${p.surfaceLift}`,
+    `--wc-border:${p.border}`,
+    `--wc-border-strong:${p.borderStrong}`,
+    `--wc-text:${p.text}`,
+    `--wc-text-dim:${p.textDim}`,
+    `--wc-text-mute:${p.textMute}`,
+    `--wc-accent:${p.accent}`,
+    `--wc-accent-2:${p.accent2}`,
+    `--wc-accent-soft:${p.accentSoft}`,
+    `--wc-accent-text:${p.accentText}`,
+    `--wc-accent-ink:${p.accentInk}`,
+    `--wc-ok:${p.ok}`,
+    `--wc-ok-soft:${p.okSoft}`,
+    `--wc-warn:${p.warn}`,
+    `--wc-warn-soft:${p.warnSoft}`,
+    `--wc-danger:${p.danger}`,
+    `--wc-danger-soft:${p.dangerSoft}`,
+    `--wc-bond:${p.bond}`,
+    `--wc-spark:${p.spark}`,
+    `--wc-heat:${p.heat}`,
+    `--wc-hp:${p.hp}`,
+    `--wc-sp:${p.sp}`,
+    `--wc-mp:${p.mp}`,
+    `--wc-xp:${p.xp}`
+  ].join(";");
 }
 
-// src/frontend/views/codexView.ts
-function renderCodexView(container, state, ctx, activeSubTab, searchQuery, onSelectSubTab, onSearchChange) {
-  container.replaceChildren();
+// src/v4/parsers/mechanics.ts
+function attributeModifier(score) {
+  if (!Number.isSafeInteger(score) || score < 1) {
+    return null;
+  }
+  if (score <= 2)
+    return -2;
+  if (score <= 4)
+    return -1;
+  if (score <= 6)
+    return 0;
+  if (score <= 8)
+    return 1;
+  if (score <= 10)
+    return 2;
+  if (score <= 12)
+    return 3;
+  if (score <= 14)
+    return 4;
+  if (score <= 16)
+    return 5;
+  return 6;
+}
+
+// src/v4/ui/views.ts
+var ARC_ORDER = ["Setup", "Escalation", "Complication", "Crisis", "Resolution"];
+var ARC_SHORT = {
+  Setup: "Setup",
+  Escalation: "Rising",
+  Complication: "Twist",
+  Crisis: "Crisis",
+  Resolution: "End"
+};
+var PHASES = ["Early Simmer", "Building", "Midpoint Tension", "Climax", "Breather"];
+var HOME_CARD_LABELS = {
+  scene: "Scene Masthead",
+  turn_changes: "Turn Deltas",
+  actions: "Choice Mirror (opt-in)",
+  cast: "Cast Chemistry",
+  rpg: "RPG Vitals",
+  quests: "Deadlines",
+  events: "Timers & Pulse"
+};
+function esc(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function formatActionText(raw) {
+  let safe = esc(raw);
+  safe = safe.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  safe = safe.replace(/\*([^*\n]+)\*/g, `<em class="wc-act-em">$1</em>`);
+  safe = safe.replace(/&quot;((?:(?!&quot;)[^\n]){1,360})&quot;/g, `<span class="wc-act-q">“$1”</span>`);
+  return safe;
+}
+function initialChar(name) {
+  const ch = name.trim().charAt(0);
+  return ch ? ch.toUpperCase() : "?";
+}
+function meterBar(label, value, max, cls, stage = "") {
+  const known = value !== null && value !== undefined;
+  const pct = known && max > 0 ? Math.max(0, Math.min(100, Math.round(value / max * 100))) : 0;
+  return `
+    <div class="wc-bar-row wc-m-${cls}">
+      <div class="wc-bar-meta">
+        <span class="wc-bar-name">${esc(label)}${stage ? ` <span class="wc-bar-stage">· ${esc(stage)}</span>` : ""}</span>
+        <span>${known ? `${esc(value)}/${esc(max)}` : "—"}</span>
+      </div>
+      <div class="wc-bar"><div class="wc-bar-fill" style="width:${pct}%"></div></div>
+    </div>
+  `;
+}
+function miniMeterBar(label, value, cls) {
+  const known = value !== null && value !== undefined;
+  const pct = known ? Math.max(0, Math.min(100, Math.round(value))) : 0;
+  return `
+    <div class="wc-mini-bar wc-m-${cls}">
+      <div class="wc-mini-bar-meta"><span>${esc(label)}</span><span>${known ? esc(value) : "—"}</span></div>
+      <div class="wc-mini-track"><div class="wc-mini-fill" style="width:${pct}%"></div></div>
+    </div>
+  `;
+}
+function arcStepper(currentArc) {
+  const idx = Math.max(0, ARC_ORDER.findIndex((a) => a.toLowerCase() === (currentArc ?? "Setup").toLowerCase()));
+  return `
+    <div class="wc-stepper" role="group" aria-label="Story arc">
+      ${ARC_ORDER.map((arc, i) => {
+    const cls = i < idx ? "done" : i === idx ? "active" : "";
+    return `<button class="wc-step ${cls}" data-action="set_world_arc_btn" data-arc="${arc}" type="button" aria-pressed="${i === idx ? "true" : "false"}">${ARC_SHORT[arc]}</button>`;
+  }).join("")}
+    </div>
+  `;
+}
+function rarityClass(rarity) {
+  const r = (rarity ?? "").toLowerCase();
+  if (r === "uncommon")
+    return "rar-uncommon";
+  if (r === "rare")
+    return "rar-rare";
+  if (r === "epic")
+    return "rar-epic";
+  if (r === "legendary" || r === "mythic" || r === "artifact" || r === "unique")
+    return "rar-legendary";
+  return "";
+}
+function resolveActiveDecisionInfo(state) {
+  const catalog = state.decisionCatalog ?? {
+    supported: false,
+    connections: [],
+    modelsSupported: false,
+    modelsConnectionId: "",
+    models: [],
+    error: null,
+    modelsError: null
+  };
+  const cfgId = state.config.decisionConnectionId.trim();
+  const defaultConn = catalog.connections.find((c) => c.isDefault) ?? null;
+  const selectedConn = cfgId ? catalog.connections.find((c) => c.id === cfgId) ?? null : null;
+  const effectiveConn = selectedConn ?? defaultConn ?? catalog.connections[0] ?? null;
+  const savedConnMissing = Boolean(cfgId && catalog.connections.length > 0 && !selectedConn);
+  const modelsForActive = effectiveConn && catalog.modelsConnectionId === effectiveConn.id ? catalog.models : cfgId && catalog.modelsConnectionId === cfgId ? catalog.models : [];
+  return { defaultConn, selectedConn, effectiveConn, savedConnMissing, modelsForActive };
+}
+function renderDecisionSetup(state, ui) {
+  const cfg = state.config;
+  const busy = (id) => ui.busyActions.has(id) ? ` disabled aria-busy="true"` : "";
+  const catalog = state.decisionCatalog ?? {
+    supported: false,
+    connections: [],
+    modelsSupported: false,
+    modelsConnectionId: "",
+    models: [],
+    error: null,
+    modelsError: null
+  };
+  const { defaultConn, selectedConn, effectiveConn, savedConnMissing, modelsForActive } = resolveActiveDecisionInfo(state);
+  const showManualConn = !catalog.supported || catalog.connections.length === 0 || savedConnMissing || Boolean(catalog.error);
+  const customModelMissing = Boolean(cfg.decisionModel && modelsForActive.length > 0 && !modelsForActive.some((m) => m.id === cfg.decisionModel));
+  let connHint = "";
+  if (!state.capabilities.decisions) {
+    connHint = "Decisions API unavailable — running deterministically.";
+  } else if (catalog.error) {
+    connHint = `Connection error: ${catalog.error}`;
+  } else if (selectedConn) {
+    const parts = [selectedConn.provider];
+    if (selectedConn.model)
+      parts.push(selectedConn.model);
+    if (selectedConn.hasApiKey === false)
+      parts.push("no API key");
+    else if (selectedConn.hasApiKey === true)
+      parts.push("key set");
+    connHint = parts.join(" · ");
+  } else if (savedConnMissing) {
+    connHint = `Saved ID "${cfg.decisionConnectionId}" not found — pick another or keep override.`;
+  } else if (defaultConn) {
+    const parts = [defaultConn.provider];
+    if (defaultConn.model)
+      parts.push(defaultConn.model);
+    connHint = `Default: ${defaultConn.name} (${parts.join(" · ")})`;
+  } else if (!catalog.supported) {
+    connHint = "Manual Connection ID override (blank = Lumiverse default).";
+  } else if (catalog.connections.length === 0) {
+    connHint = "No connections found. Add one in Lumiverse Settings, then refresh.";
+  } else {
+    connHint = `Using default (${effectiveConn?.name ?? "auto"}).`;
+  }
+  return `
+    <div class="wc-group-row col">
+      <div class="wc-row-between">
+        <span class="wc-group-row-title">Connection</span>
+        <button class="wc-btn ghost xs" data-action="refresh_decision_connections" type="button"${busy("refresh_decision_connections")}>${ICONS.refresh} Refresh</button>
+      </div>
+      <select class="wc-select" data-action="set_decision_connection" aria-label="Decision connection"${!state.capabilities.decisions ? " disabled" : ""}>
+        <option value=""${!cfg.decisionConnectionId ? " selected" : ""}>Lumiverse default${defaultConn ? ` (${esc(defaultConn.name)})` : ""}</option>
+        ${catalog.connections.map((c) => {
+    const meta = [c.provider, c.model].filter(Boolean).join(" · ");
+    const flags = `${c.isDefault ? " ★" : ""}${c.hasApiKey === false ? " · no key" : ""}`;
+    return `<option value="${esc(c.id)}"${cfg.decisionConnectionId === c.id ? " selected" : ""}>${esc(c.name)}${meta ? ` (${esc(meta)})` : ""}${flags}</option>`;
+  }).join("")}
+        ${savedConnMissing ? `<option value="${esc(cfg.decisionConnectionId)}" selected>${esc(cfg.decisionConnectionId)} (saved override)</option>` : ""}
+      </select>
+      <div class="wc-group-row-sub">${esc(connHint)}</div>
+      ${showManualConn ? `<div class="wc-nowrap">
+               <input class="wc-input" id="wc-decision-conn-input" type="text" placeholder="Manual Connection ID" value="${esc(cfg.decisionConnectionId)}" aria-label="Manual Decision Connection ID" />
+               <button class="wc-btn sm" data-action="save_decision_conn_id" type="button">Save</button>
+             </div>` : ""}
+    </div>
+
+    <div class="wc-group-row col">
+      <div class="wc-row-between">
+        <span class="wc-group-row-title">Model</span>
+        ${catalog.modelsSupported && (effectiveConn || cfg.decisionConnectionId) ? `<button class="wc-btn ghost xs" data-action="refresh_decision_models" type="button"${busy("refresh_decision_models")}>${ICONS.refresh} Load</button>` : ""}
+      </div>
+      ${modelsForActive.length > 0 ? `<select class="wc-select" data-action="set_decision_model" aria-label="Decision model">
+               <option value=""${!cfg.decisionModel ? " selected" : ""}>Connection default${effectiveConn?.model ? ` (${esc(effectiveConn.model)})` : ""}</option>
+               ${modelsForActive.map((m) => `<option value="${esc(m.id)}"${cfg.decisionModel === m.id ? " selected" : ""}>${esc(m.label || m.id)}</option>`).join("")}
+               ${customModelMissing ? `<option value="${esc(cfg.decisionModel)}" selected>${esc(cfg.decisionModel)} (custom)</option>` : ""}
+             </select>` : ""}
+      <div class="wc-group-row-sub">${catalog.modelsError ? esc(`Could not load models: ${catalog.modelsError}`) : modelsForActive.length > 0 ? esc(`${modelsForActive.length} model${modelsForActive.length === 1 ? "" : "s"} · ${effectiveConn?.name ?? catalog.modelsConnectionId}`) : esc(effectiveConn?.model ? `Default: ${effectiveConn.model}` : "Blank uses connection default.")}</div>
+      <details data-section="more_manual_model"${ui.openSections.has("more_manual_model") ? " open" : ""}>
+        <summary class="wc-link-btn" style="list-style:none">Manual model ID override</summary>
+        <div class="wc-nowrap" style="margin-top:8px">
+          <input class="wc-input" id="wc-decision-model-input" type="text" placeholder="${effectiveConn?.model ? `Default: ${esc(effectiveConn.model)}` : "Custom model ID"}" value="${esc(cfg.decisionModel)}" aria-label="Decision model override" />
+          <button class="wc-btn sm" data-action="save_decision_model_id" type="button">Save</button>
+          ${cfg.decisionModel ? `<button class="wc-btn ghost sm" data-action="clear_decision_model_id" type="button">Clear</button>` : ""}
+        </div>
+      </details>
+    </div>
+
+    <div class="wc-group-row col" style="gap:8px">
+      <div class="wc-row" style="justify-content:space-between">
+        <button class="wc-btn primary sm wc-btn-grow" data-action="test_decision" type="button"${busy("test_decision")}>${ICONS.bolt} Test Connection</button>
+      </div>
+      ${ui.decisionTestMessage ? `<div class="wc-tag ${ui.decisionTestOk === true ? "ok" : ui.decisionTestOk === false ? "danger" : ""}" style="padding:7px 10px;white-space:normal;line-height:1.35">${esc(ui.decisionTestMessage)}</div>` : ""}
+    </div>
+  `;
+}
+function presetErrorHint(error) {
+  if (!error)
+    return "No preset bound to this chat";
+  if (error === "NO_ACTIVE_PRESET")
+    return "No preset linked to this chat";
+  if (error === "PRESETS_API_UNAVAILABLE")
+    return "Host Presets API unavailable";
+  if (error === "PRESET_NOT_FOUND")
+    return "Preset ID not found";
+  if (/userid/i.test(error))
+    return "Waiting for Lumiverse user context (tap Sync)";
+  return error;
+}
+function renderHeader(state) {
+  if (!state) {
+    return `<div class="wc-brand"><span class="wc-live-dot idle"></span><span class="wc-brand-mark">Weft</span><span class="wc-brand-turn">…</span></div>`;
+  }
+  const turn = state.publicView.turn;
+  const presetShort = state.preset.presetId ? state.preset.hasNpcLives ? esc(state.preset.versionHint ?? "1.4.1") : state.preset.isWeft ? esc(state.preset.versionHint ?? "Weft") : "Other" : "No preset";
+  const presetCls = state.preset.isWeft ? "ok" : "warn";
+  const aiActive = state.config.decisionProfile !== "deterministic" && state.capabilities.decisions;
+  const aiShort = state.config.decisionProfile === "deterministic" ? "Det." : aiActive ? `${state.config.decisionProfile[0].toUpperCase()}${state.config.decisionProfile.slice(1)}` : "No AI";
+  const aiCls = aiActive ? "accent" : state.config.decisionProfile === "deterministic" ? "" : "warn";
+  const conflictCount = state.conflicts.conflicts.filter((c) => c.severity === "conflict").length;
+  return `
+    <div class="wc-brand">
+      <span class="wc-live-dot${state.chatId === "__preview__" ? " idle" : ""}"></span>
+      <span class="wc-brand-mark">Weft</span>
+      <span class="wc-brand-turn">T${esc(turn)}</span>
+    </div>
+    <div class="wc-health" role="status" aria-live="polite">
+      <button class="wc-status-link ${presetCls}" data-action="go_section" data-tab="more" data-section="more_bridge" type="button" title="Preset Bridge"><span class="wc-dot"></span>${presetShort}</button>
+      <button class="wc-status-link ${aiCls}" data-action="go_section" data-tab="more" data-section="more_intelligence" type="button" title="Decision Director"><span class="wc-dot"></span>${esc(aiShort)}</button>
+      ${conflictCount > 0 ? `<button class="wc-status-link danger" data-action="go_section" data-tab="more" data-section="more_bridge" type="button"><span class="wc-dot"></span>${conflictCount}</button>` : ""}
+    </div>
+    <button class="wc-icon-btn" data-action="refresh_state" type="button" aria-label="Refresh state and preset" title="Sync">${ICONS.refresh}</button>
+  `;
+}
+function renderNav(active, state) {
+  const openFlags = state?.auditFlags.filter((f) => !f.dismissed).length ?? 0;
+  const conflictCount = state?.conflicts.conflicts.filter((c) => c.severity === "conflict").length ?? 0;
+  const queueCount = state?.directorQueue?.length ?? 0;
+  const items = [
+    { id: "home", label: "Director", icon: ICONS.home, badge: openFlags > 0 ? openFlags : active !== "home" ? queueCount : 0 },
+    { id: "cast", label: "Cast", icon: ICONS.cast, badge: 0 },
+    { id: "world", label: "World", icon: ICONS.world, badge: 0 },
+    { id: "codex", label: "Codex", icon: ICONS.codex, badge: 0 },
+    { id: "more", label: "Settings", icon: ICONS.more, badge: conflictCount }
+  ];
+  return items.map((item) => `
+        <button class="wc-nav-btn${active === item.id ? " active" : ""}" data-nav="${item.id}" type="button" aria-label="${item.label}" aria-selected="${active === item.id ? "true" : "false"}">
+          ${item.icon}
+          <span>${item.label}</span>
+          ${item.badge > 0 ? `<span class="wc-badge">${item.badge > 99 ? "99+" : item.badge}</span>` : ""}
+        </button>
+      `).join("");
+}
+function renderHome(state) {
+  const pv = state.publicView;
+  const isEmpty = pv.turn === 0;
+  const hidden = new Set(state.config.homeLayout.hidden);
+  const queue = state.directorQueue ?? [];
+  const lastRecall = state.lastRecall;
+  const lastTick = state.lastWorldTick;
+  const lastDec = state.decisionLog[0] ?? null;
+  const cards = {};
+  cards.scene = isEmpty ? `
+      <div class="wc-tile hero">
+        <div class="wc-head">
+          <span class="wc-eyebrow">Companion · v${esc(state.version)}</span>
+          <span class="wc-tag accent">${esc(pv.world.arc ?? "Setup")}</span>
+        </div>
+        <div class="wc-hero-place">Ready to co-direct your story</div>
+        <div class="wc-subtle">Your behind-the-scenes memory, pacing, offscreen world, and quality guardrails — without duplicating what&rsquo;s already in chat.</div>
+        <div class="wc-ready-list">
+          <div class="wc-ready-row">
+            <div class="wc-ready-left">
+              <span class="wc-ready-label">Chat Binding</span>
+              <span class="wc-ready-sub">${state.chatId === "__preview__" ? "Waiting for active chat" : "Connected to current chat"}</span>
+            </div>
+            <span class="wc-tag ${state.chatId === "__preview__" ? "warn" : "ok"}">${state.chatId === "__preview__" ? "Pending" : "Live"}</span>
+          </div>
+          <div class="wc-ready-row">
+            <div class="wc-ready-left">
+              <span class="wc-ready-label">Preset Bridge</span>
+              <span class="wc-ready-sub">${state.preset.presetId ? esc(state.preset.presetName ?? "Connected") : esc(presetErrorHint(state.preset.error))}</span>
+            </div>
+            <button class="wc-tag ${state.preset.isWeft ? "ok" : "warn"}" data-action="go_section" data-tab="more" data-section="more_bridge" type="button">${state.preset.isWeft ? state.preset.hasNpcLives ? "v1.4.1" : "Weft" : state.preset.presetId ? "Other" : "Link"}</button>
+          </div>
+          <div class="wc-ready-row">
+            <div class="wc-ready-left">
+              <span class="wc-ready-label">Decision Director</span>
+              <span class="wc-ready-sub">${(() => {
+    if (!state.capabilities.decisions)
+      return "Unavailable — deterministic mode";
+    const info = resolveActiveDecisionInfo(state);
+    const modelBit = state.config.decisionModel || info.effectiveConn?.model || "";
+    const connBit = info.selectedConn?.name ?? (state.config.decisionConnectionId || info.defaultConn?.name || "default");
+    return `${esc(state.config.decisionProfile)} · ${esc(connBit)}${modelBit ? ` / ${esc(modelBit)}` : ""}`;
+  })()}</span>
+            </div>
+            <button class="wc-tag ${state.capabilities.decisions && state.config.decisionProfile !== "deterministic" ? "accent" : ""}" data-action="go_section" data-tab="more" data-section="more_intelligence" type="button">${state.capabilities.decisions ? "Setup" : "Off"}</button>
+          </div>
+        </div>
+        <div class="wc-row">
+          ${state.capabilities.chat && state.chatId !== "__preview__" ? `<button class="wc-btn primary wc-btn-grow" data-action="recover_chat" data-mode="full" type="button">Recover Chat</button>` : ""}
+          <button class="wc-btn wc-btn-grow" data-action="go_section" data-tab="more" data-section="more_bridge" type="button">Preset Bridge</button>
+        </div>
+        ${state.capabilities.chat && state.chatId !== "__preview__" ? `<div class="wc-row" style="justify-content:center;gap:14px">
+                 <button class="wc-link-btn" data-action="recover_chat" data-mode="quick" type="button">Quick (4)</button>
+                 <button class="wc-link-btn" data-action="recover_chat" data-mode="recent" type="button">Recent (12)</button>
+                 <button class="wc-link-btn" data-action="migrate_v3" type="button">Migrate v3</button>
+               </div>` : ""}
+      </div>
+    ` : `
+      <div class="wc-tile hero">
+        <div class="wc-head">
+          <span class="wc-eyebrow">${esc(pv.world.phase ?? "Active Scene")}</span>
+          <span class="wc-tag accent">${esc(pv.world.arc ?? "Setup")}</span>
+        </div>
+        <div class="wc-hero-place">${esc(pv.world.place ?? "Current Scene")}</div>
+        <div class="wc-hero-meta">
+          <span class="wc-meta-item">${ICONS.clock} ${esc(pv.world.clock ?? "No clock")}</span>
+          ${pv.world.weather || pv.world.temperatureC !== null ? `<span class="wc-meta-item">${esc(pv.world.weather ? /\d\s*°?\s*c\b/i.test(pv.world.weather) || pv.world.temperatureC === null ? pv.world.weather : `${pv.world.weather} · ${pv.world.temperatureC}°C` : `${pv.world.temperatureC}°C`)}</span>` : ""}
+        </div>
+        ${arcStepper(pv.world.arc)}
+      </div>
+    `;
+  const bentoHtml = !isEmpty ? `<div class="wc-bento-3">
+         <div class="wc-metric">
+           <span class="wc-metric-label">Recalled</span>
+           <span class="wc-metric-val accent">${lastRecall ? lastRecall.items.length : 0}</span>
+           <span class="wc-metric-sub">${lastRecall ? lastRecall.dedupSkipped ? `${lastRecall.dedupSkipped} deduped` : esc(lastRecall.source) : state.config.features.memoryRecall ? "armed" : "off"}</span>
+         </div>
+         <div class="wc-metric">
+           <span class="wc-metric-label">World Tick</span>
+           <span class="wc-metric-val">${lastTick ? lastTick.items.length : state.worldPulse?.length ?? 0}</span>
+           <span class="wc-metric-sub">${lastTick ? esc(lastTick.items[0]?.label ?? `T${lastTick.turn}`) : state.worldPulse?.length ? "queued pulse" : "quiet"}</span>
+         </div>
+         <div class="wc-metric">
+           <span class="wc-metric-label">Director</span>
+           <span class="wc-metric-val ${lastDec?.ok ? "ok" : ""}">${lastDec ? `${lastDec.durationMs}ms` : state.config.decisionProfile === "deterministic" ? "Det" : "Idle"}</span>
+           <span class="wc-metric-sub">${lastDec ? lastDec.ok ? `T${lastDec.turn} ${lastDec.phase}` : "skipped" : esc(state.config.decisionProfile)}</span>
+         </div>
+       </div>` : "";
+  const activeFlags = state.auditFlags.filter((f) => !f.dismissed).slice(0, 4);
+  const flagsHtml = activeFlags.length ? `<div class="wc-tile warn-tile">
+         <div class="wc-head">
+           <span class="wc-eyebrow" style="color:var(--wc-warn)">Quality Guardrails · ${activeFlags.length}</span>
+         </div>
+         ${activeFlags.map((f) => {
+    const fixArmed = queue.some((n) => n.sourceFlagId === f.id);
+    return `<div class="wc-alert-item">
+               <div class="wc-row-between">
+                 <span class="wc-alert-msg">${esc(f.message)}</span>
+                 <span class="wc-mono wc-mute">T${esc(f.turn)}</span>
+               </div>
+               ${f.excerpt ? `<div class="wc-alert-quote">&ldquo;${esc(f.excerpt)}&rdquo;</div>` : ""}
+               <div class="wc-row" style="padding-top:2px">
+                 ${fixArmed ? `<span class="wc-tag ok">Fix armed</span>` : `<button class="wc-btn xs primary" data-action="queue_audit_fix" data-id="${esc(f.id)}" type="button">Fix on Next Regen</button>`}
+                 <button class="wc-btn ghost xs" data-action="dismiss_flag" data-id="${esc(f.id)}" type="button">Dismiss</button>
+               </div>
+             </div>`;
+  }).join("")}
+       </div>` : "";
+  const offscreenNpc = state.publicView.cast.find((c) => c.presence === "offscreen") ?? null;
+  const topTimer = pv.world.activeTimers[0] ?? null;
+  const directorHtml = state.chatId !== "__preview__" ? `<div class="wc-tile console">
+           <div class="wc-head">
+             <span class="wc-eyebrow" style="color:var(--wc-accent-text)">Director&rsquo;s Queue</span>
+             ${queue.length ? `<span class="wc-row" style="gap:5px"><span class="wc-tag accent">${queue.length} armed</span><button class="wc-btn ghost xs" data-action="clear_director_queue" type="button">Clear</button></span>` : `<span class="wc-mono wc-mute">secret · one-shot</span>`}
+           </div>
+           ${queue.length ? `<div class="wc-stack" style="gap:6px">
+                    ${queue.map((n) => `<div class="wc-queue-item${n.kind === "guardrail" ? " guardrail" : ""}">
+                          <span style="min-width:0;flex:1">${n.kind === "guardrail" ? `<span class="wc-tag warn" style="margin-right:5px">Fix</span>` : ""}${esc(n.text)}</span>
+                          <button class="wc-btn ghost xs" style="min-height:22px;padding:0 5px" data-action="remove_director_note" data-id="${esc(n.id)}" type="button" aria-label="Remove queued note">&times;</button>
+                        </div>`).join("")}
+                  </div>` : ""}
+           <div class="wc-nowrap">
+             <input class="wc-input" id="wc-director-note-input" data-bind="directorNote" type="text" maxlength="280" placeholder="Nudge next turn…" aria-label="Director note for next turn" />
+             <button class="wc-btn primary sm" data-action="queue_director_note" type="button">Queue</button>
+           </div>
+           <div class="wc-chip-row">
+             <button class="wc-chip" data-action="quick_director_note" data-kind="pace" data-text="Slow down and linger on this moment without rushing or skipping ahead." type="button">Slow down</button>
+             <button class="wc-chip" data-action="quick_director_note" data-kind="complication" data-text="Introduce one grounded, character-true complication or friction point." type="button">Complication</button>
+             <button class="wc-chip" data-action="quick_director_note" data-kind="atmosphere" data-text="Shift the scene atmosphere subtly with weather, lighting, or ambient sound." type="button">Mood shift</button>
+             ${offscreenNpc ? `<button class="wc-chip" data-action="quick_director_note" data-kind="comms" data-text="Have ${esc(offscreenNpc.name)} send a brief, natural in-character text message." type="button">Text ${esc(offscreenNpc.name)}</button>` : ""}
+             ${topTimer ? `<button class="wc-chip" data-action="quick_director_note" data-kind="timer" data-text="Naturally foreshadow or advance the active timer: ${esc(topTimer.label)}." type="button">Advance timer</button>` : ""}
+           </div>
+         </div>` : "";
+  const highlightCast = [...pv.cast].filter((c) => c.pinned || c.presence === "present").slice(0, 4);
+  cards.cast = highlightCast.length ? `<div class="wc-tile">
+         <div class="wc-head">
+           <span class="wc-eyebrow">Cast Chemistry</span>
+           <button class="wc-btn ghost xs" data-action="go_tab" data-tab="cast" type="button">All (${pv.cast.length})</button>
+         </div>
+         <div class="wc-ledger">
+           ${highlightCast.map((c) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:7px">
+                 <div class="wc-npc-top">
+                   <div class="wc-avatar sm ${c.presence === "present" ? "present" : ""}">${esc(initialChar(c.name))}</div>
+                   <div style="min-width:0;flex:1">
+                     <div class="wc-npc-name" style="font-size:0.88rem">${esc(c.name)}</div>
+                     <div class="wc-npc-sub">${esc(c.mood || c.roles[0] || c.presence)}</div>
+                   </div>
+                   <span class="wc-tag ${c.presence === "present" ? "ok" : ""}">${esc(c.presence === "present" ? "here" : "away")}</span>
+                 </div>
+                 <div class="wc-npc-meters">
+                   ${miniMeterBar("Bond", c.meters.bond?.value ?? null, "bond")}
+                   ${miniMeterBar("Spark", c.meters.spark?.value ?? null, "spark")}
+                   ${miniMeterBar("Heat", c.meters.heat?.value ?? null, "heat")}
+                 </div>
+               </div>`).join("")}
+         </div>
+       </div>` : "";
+  const duePulse = (state.worldPulse ?? []).slice(0, 2);
+  cards.events = pv.world.activeTimers.length || duePulse.length ? `<div class="wc-tile">
+         <div class="wc-head">
+           <span class="wc-eyebrow">Ticking &amp; Offscreen</span>
+           <button class="wc-btn ghost xs" data-action="go_tab" data-tab="world" type="button">World</button>
+         </div>
+         <div class="wc-ledger">
+           ${pv.world.activeTimers.slice(0, 3).map((t) => `<div class="wc-ledger-row"><span class="wc-ledger-title">${esc(t.label)}</span>${t.remainingTurns !== null ? `<span class="wc-tag ${t.remainingTurns <= 1 ? "danger" : "warn"}">${esc(t.remainingTurns)}t</span>` : ""}</div>`).join("")}
+           ${duePulse.filter((p) => p.kind === "offscreen_npc").map((p) => `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-ledger-title">${esc(p.label)}</span><span class="wc-mute">${esc(p.summary)}</span></div><button class="wc-btn xs" data-action="quick_director_note" data-kind="${esc(p.actionKind)}" data-text="${esc(p.actionNote)}" type="button">${esc(p.actionLabel)}</button></div>`).join("")}
+         </div>
+       </div>` : "";
+  cards.quests = state.deadlines.length ? `<div class="wc-tile">
+         <div class="wc-head"><span class="wc-eyebrow">Deadlines</span><span class="wc-mono wc-mute">${state.deadlines.length}</span></div>
+         <div class="wc-ledger">
+           ${state.deadlines.map((d) => {
+    const urgent = d.minutesRemaining !== null && d.minutesRemaining < 60;
+    const rem = d.minutesRemaining === null ? d.deadline : d.minutesRemaining < 0 ? `Past (${d.deadline})` : `${Math.floor(d.minutesRemaining / 60)}h ${d.minutesRemaining % 60}m`;
+    return `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-ledger-title">${esc(d.objectiveText)}</span><span class="wc-mute">${esc(d.questTitle)}</span></div><span class="wc-tag ${d.minutesRemaining !== null && d.minutesRemaining < 0 ? "danger" : urgent ? "warn" : ""}">${esc(rem)}</span></div>`;
+  }).join("")}
+         </div>
+       </div>` : "";
+  cards.rpg = pv.rpg.hasStatus ? `<div class="wc-tile">
+         <div class="wc-head">
+           <span class="wc-eyebrow">${esc(pv.rpg.name ?? "Vitals")} · Lv ${esc(pv.rpg.level ?? "?")}${pv.rpg.rank ? ` · ${esc(pv.rpg.rank)}` : ""}</span>
+           ${pv.rpg.cash ? `<span class="wc-mono" style="color:var(--wc-ok)">${esc(pv.rpg.cash.raw)}</span>` : ""}
+         </div>
+         <div class="wc-grid-2">
+           ${pv.rpg.hp ? meterBar("HP", pv.rpg.hp.current, pv.rpg.hp.maximum ?? pv.rpg.hp.current, "hp") : ""}
+           ${pv.rpg.sp ? meterBar("SP", pv.rpg.sp.current, pv.rpg.sp.maximum ?? pv.rpg.sp.current, "sp") : ""}
+           ${pv.rpg.mp ? meterBar("MP", pv.rpg.mp.current, pv.rpg.mp.maximum ?? pv.rpg.mp.current, "mp") : ""}
+           ${pv.rpg.xp ? meterBar("XP", pv.rpg.xp.current, pv.rpg.xp.maximum ?? 100, "xp") : ""}
+         </div>
+       </div>` : "";
+  const ch = pv.lastTurnChanges;
+  cards.turn_changes = ch ? `<details class="wc-fold" data-section="home_deltas">
+         <summary>
+           <span>Turn ${esc(ch.turn)} Deltas</span>
+           <span class="wc-row">${ch.elapsedMinutes !== null ? `<span class="wc-tag">+${esc(ch.elapsedMinutes)}m</span>` : ""}<span class="wc-chev">${ICONS.chevDown}</span></span>
+         </summary>
+         <div class="wc-fold-body">
+           <div class="wc-row">
+             ${ch.castAdded.length ? `<span class="wc-tag ok">+${ch.castAdded.length} cast</span>` : ""}
+             ${ch.threadsAdded.length ? `<span class="wc-tag">+${ch.threadsAdded.length} thread</span>` : ""}
+             ${ch.timersAdded.length ? `<span class="wc-tag warn">+${ch.timersAdded.length} timer</span>` : ""}
+             ${ch.newLore.length ? `<span class="wc-tag">+${ch.newLore.length} lore</span>` : ""}
+             ${ch.newDocuments ? `<span class="wc-tag">+${ch.newDocuments} doc</span>` : ""}
+             ${ch.newArtifacts ? `<span class="wc-tag">+${ch.newArtifacts} prop</span>` : ""}
+             ${ch.newDiceCount ? `<span class="wc-tag accent">${ch.newDiceCount} roll</span>` : ""}
+             ${ch.expiredEffects.length ? `<span class="wc-tag warn">${ch.expiredEffects.length} expired</span>` : ""}
+             ${ch.phoneMessagesAdded + ch.discordMessagesAdded + ch.twitterPostsAdded > 0 ? `<span class="wc-tag">+${ch.phoneMessagesAdded + ch.discordMessagesAdded + ch.twitterPostsAdded} msg</span>` : ""}
+             ${!ch.castAdded.length && !ch.threadsAdded.length && !ch.timersAdded.length && !ch.newLore.length && !ch.newDocuments && !ch.newArtifacts && !ch.newDiceCount && !ch.expiredEffects.length && !(ch.phoneMessagesAdded + ch.discordMessagesAdded + ch.twitterPostsAdded) ? `<span class="wc-mute">Quiet beat — no state changes.</span>` : ""}
+           </div>
+         </div>
+       </details>` : "";
+  const actions = pv.latestActions;
+  cards.actions = actions.length ? `<div class="wc-tile flush">
+         <div class="wc-head" style="padding:11px 14px 9px">
+           <span class="wc-eyebrow">Choice Mirror</span>
+           <span class="wc-mono wc-mute">${actions.length} · ${esc(state.config.composerSendMode)}</span>
+         </div>
+         <div class="wc-choice-list">
+           ${actions.map((a) => {
+    const kindKey = a.source === "story" ? (a.kind ?? "careful").toLowerCase() : a.source;
+    const modLabel = a.modifier !== null ? `${a.modifier >= 0 ? "+" : ""}${a.modifier}` : null;
+    return `<button class="wc-choice wc-k-${esc(kindKey)}" data-action="tap_choice" data-id="${esc(a.id)}" type="button">
+                 <span class="wc-choice-meta"><span class="wc-choice-kind">${esc(a.source === "story" ? a.kind ?? "choice" : a.source)}</span>${modLabel ? `<span class="wc-tag accent">DC12 ${esc(modLabel)}</span>` : ""}</span>
+                 <span class="wc-choice-text">${formatActionText(a.text)}</span>
+                 ${a.stakes ? `<span class="wc-choice-foot">${esc(a.stakes)}</span>` : ""}
+               </button>`;
+  }).join("")}
+         </div>
+       </div>` : "";
+  const recap = state.previouslyOn;
+  const recapHtml = recap && state.chatId !== "__preview__" ? `<details class="wc-fold" data-section="home_previously_on">
+           <summary>
+             <span>Previously On&hellip;</span>
+             <span class="wc-row"><span class="wc-mono wc-mute">T${esc(recap.turn)}</span><span class="wc-chev">${ICONS.chevDown}</span></span>
+           </summary>
+           <div class="wc-fold-body">
+             <div style="font-weight:600;font-size:0.84rem">${esc(recap.headline)}</div>
+             <div class="wc-mute">${esc(recap.settingLine)}</div>
+             ${recap.presentNames.length ? `<div class="wc-row">${recap.presentNames.map((n) => `<span class="wc-tag ok">${esc(n)}</span>`).join("")}</div>` : ""}
+             ${recap.meterShifts.length ? `<div class="wc-stack" style="gap:2px"><div class="wc-eyebrow" style="margin-top:3px">Relationship Shifts</div>${recap.meterShifts.map((s) => `<div class="wc-mono wc-mute">${esc(s)}</div>`).join("")}</div>` : ""}
+             ${recap.openHooks.length ? `<div class="wc-stack" style="gap:2px"><div class="wc-eyebrow" style="margin-top:3px">Open Hooks</div>${recap.openHooks.map((h) => `<div class="wc-mute">${esc(h)}</div>`).join("")}</div>` : ""}
+             <div class="wc-row" style="justify-content:flex-end;padding-top:2px">
+               <button class="wc-btn xs" data-action="copy_recap" type="button">${ICONS.copy} Copy Recap</button>
+               <button class="wc-btn ghost xs" data-action="go_tab" data-tab="world" type="button">Chronicle</button>
+             </div>
+           </div>
+         </details>` : "";
+  const recallFoldHtml = lastRecall && state.chatId !== "__preview__" ? `<details class="wc-fold" data-section="home_last_recall">
+           <summary>
+             <span>Memory Recall Inspector</span>
+             <span class="wc-row"><span class="wc-tag">${lastRecall.items.length} used</span><span class="wc-chev">${ICONS.chevDown}</span></span>
+           </summary>
+           <div class="wc-fold-body">
+             ${lastRecall.items.length ? `<div class="wc-ledger">${lastRecall.items.map((item) => `<div class="wc-ledger-row">
+                         <div class="wc-ledger-main"><span class="wc-ledger-title">${esc(item.label)}</span><span class="wc-mute">${esc(item.text)}</span></div>
+                         <span class="wc-tag">${esc(item.kind)} T${esc(item.turn)}</span>
+                       </div>`).join("")}</div>` : `<div class="wc-mute">No extra memories needed last turn (${esc(lastRecall.dedupSkipped)} already in context).</div>`}
+           </div>
+         </details>` : "";
+  const orderedKeys = state.config.homeLayout.order.filter((id) => !hidden.has(id) && cards[id]);
+  const bodyCards = orderedKeys.filter((id) => id !== "scene").map((id) => cards[id]);
+  return `${orderedKeys.includes("scene") ? cards.scene : ""}${bentoHtml}${flagsHtml}${directorHtml}${bodyCards.join("")}${recapHtml}${recallFoldHtml}`;
+}
+function renderCastList(state, ui) {
+  const q = ui.castSearch.trim().toLowerCase();
+  const list = state.rawCast.characters.filter((c) => {
+    if (ui.castFilter === "present" && c.presence !== "present")
+      return false;
+    if (ui.castFilter === "offscreen" && c.presence !== "offscreen")
+      return false;
+    if (ui.castFilter === "pinned" && !c.pinned)
+      return false;
+    if (!q)
+      return true;
+    return c.name.toLowerCase().includes(q) || c.aliases.some((a) => a.toLowerCase().includes(q)) || c.roles.some((r) => r.toLowerCase().includes(q));
+  }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.presence === "present" ? -1 : 1) - (b.presence === "present" ? -1 : 1));
+  if (list.length === 0) {
+    return `<div class="wc-tile wc-empty"><div>No characters match this view.</div><div class="wc-mute">Add one above, recover chat, or check Weft&rsquo;s tracker mode.</div></div>`;
+  }
+  return list.map((c, idx) => {
+    const revealed = state.config.autoRevealSpoilers || ui.revealedSpoilers.has(c.id);
+    const hasPrivate = Boolean(c.thought || c.secret);
+    const dossierKey = `npc_${c.id}`;
+    const isOpen = ui.openSections.has(dossierKey) ? " open" : "";
+    const lazyCls = idx >= 5 ? " wc-lazy" : "";
+    return `<details class="wc-cast-card${lazyCls}" data-section="${esc(dossierKey)}"${isOpen}>
+        <summary class="wc-npc-summary">
+          <div class="wc-npc-top">
+            <div class="wc-avatar ${c.presence === "present" ? "present" : ""}">${esc(initialChar(c.name))}</div>
+            <div style="min-width:0;flex:1">
+              <div class="wc-npc-name">${esc(c.name)}${c.pinned ? ` <span style="color:var(--wc-accent-text);font-size:0.72rem">★</span>` : ""}</div>
+              <div class="wc-npc-sub">${esc(c.roles[0] || "Character")}${c.mood ? ` · ${esc(c.mood)}` : ""}${c.aliases.length ? ` · ${esc(c.aliases[0])}` : ""}</div>
+            </div>
+            <span class="wc-tag ${c.presence === "present" ? "ok" : ""}">${esc(c.presence === "present" ? "here" : "away")}</span>
+            <span class="wc-chev">${ICONS.chevDown}</span>
+          </div>
+          <div class="wc-npc-meters">
+            ${miniMeterBar("Bond", c.meters.bond?.value ?? null, "bond")}
+            ${miniMeterBar("Spark", c.meters.spark?.value ?? null, "spark")}
+            ${miniMeterBar("Heat", c.meters.heat?.value ?? null, "heat")}
+          </div>
+        </summary>
+        <div class="wc-npc-dossier">
+          <div class="wc-row-between">
+            <div class="wc-row">
+              <button class="wc-btn xs ${c.presence === "present" ? "active" : ""}" data-action="toggle_char_presence" data-id="${esc(c.id)}" data-presence="${esc(c.presence)}" type="button">${c.presence === "present" ? "Move Away" : "Bring Here"}</button>
+              <button class="wc-btn xs${c.pinned ? " active" : ""}" data-action="toggle_pin" data-id="${esc(c.id)}" data-pinned="${c.pinned ? "1" : "0"}" type="button">${ICONS.pin} ${c.pinned ? "Pinned" : "Pin"}</button>
+            </div>
+            <button class="wc-btn xs${ui.pendingDeleteId === c.id ? " danger" : " ghost"}" data-action="delete_character" data-id="${esc(c.id)}" type="button">${ui.pendingDeleteId === c.id ? "Confirm?" : "Delete"}</button>
+          </div>
+          <div class="wc-stack" style="gap:6px">
+            ${meterBar("Bond", c.meters.bond?.value ?? null, 100, "bond", c.meters.bond?.stage ?? "")}
+            ${meterBar("Spark", c.meters.spark?.value ?? null, 100, "spark", c.meters.spark?.stage ?? "")}
+            ${meterBar("Heat", c.meters.heat?.value ?? null, 100, "heat", c.meters.heat?.stage ?? "")}
+          </div>
+          <div class="wc-row">
+            <button class="wc-btn xs wc-mono" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="bond" data-delta="-2" type="button">B−2</button>
+            <button class="wc-btn xs wc-mono" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="bond" data-delta="2" type="button">B+2</button>
+            <button class="wc-btn xs wc-mono" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="spark" data-delta="-2" type="button">S−2</button>
+            <button class="wc-btn xs wc-mono" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="spark" data-delta="2" type="button">S+2</button>
+            ${c.meters.heat ? `<button class="wc-btn xs wc-mono" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="heat" data-delta="-5" type="button">H−5</button><button class="wc-btn xs wc-mono" data-action="nudge_meter" data-id="${esc(c.id)}" data-meter="heat" data-delta="5" type="button">H+5</button>` : ""}
+          </div>
+          <div class="wc-row">
+            <button class="wc-btn xs${c.locks.bond ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="bond" data-locked="${c.locks.bond ? "1" : "0"}" type="button">${c.locks.bond ? ICONS.lock : ICONS.unlock} Bond</button>
+            <button class="wc-btn xs${c.locks.spark ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="spark" data-locked="${c.locks.spark ? "1" : "0"}" type="button">${c.locks.spark ? ICONS.lock : ICONS.unlock} Spark</button>
+            <button class="wc-btn xs${c.locks.heat ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="heat" data-locked="${c.locks.heat ? "1" : "0"}" type="button">${c.locks.heat ? ICONS.lock : ICONS.unlock} Heat</button>
+          </div>
+          ${c.mood || c.outfit || c.activity || c.want || c.addresses.length ? `<div class="wc-stack" style="gap:3px">
+                   ${c.want ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Wants:</strong> ${esc(c.want)}</div>` : ""}
+                   ${c.activity ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Doing:</strong> ${esc(c.activity)}</div>` : ""}
+                   ${c.outfit ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Wearing:</strong> ${esc(c.outfit)}</div>` : ""}
+                   ${c.addresses.length ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Calls:</strong> ${esc(c.addresses.map((a) => `${a.speaker} → ${a.term}`).join(" · "))}</div>` : ""}
+                 </div>` : ""}
+          ${hasPrivate ? `<div class="wc-spoiler">
+                   <div class="wc-row-between">
+                     <span class="wc-eyebrow">Private Notes</span>
+                     <button class="wc-btn ghost xs" data-action="toggle_spoiler" data-id="${esc(c.id)}" type="button">${ICONS.eye} ${revealed ? "Hide" : "Reveal"}</button>
+                   </div>
+                   ${revealed ? `<div class="wc-stack" style="gap:3px">
+                            ${c.thought ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Thought:</strong> ${esc(c.thought)}</div>` : ""}
+                            ${c.secret ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Secret:</strong> ${esc(c.secret)}</div>` : ""}
+                          </div>` : ""}
+                 </div>` : ""}
+          <div class="wc-mono wc-mute">Updated T${esc(c.lastUpdatedTurn)}${c.lastPresentTurn !== null ? ` · Last present T${esc(c.lastPresentTurn)}` : ""}</div>
+        </div>
+      </details>`;
+  }).join("");
+}
+function renderCast(state, ui) {
+  const all = state.rawCast.characters;
+  const presentCount = all.filter((c) => c.presence === "present").length;
+  const offCount = all.filter((c) => c.presence === "offscreen").length;
+  const pinCount = all.filter((c) => c.pinned).length;
+  const addOpen = ui.openSections.has("cast_add") ? " open" : "";
+  return `
+    <div class="wc-sticky-tools">
+      <div class="wc-search-wrap">
+        <span class="wc-search-ico">${ICONS.search}</span>
+        <input class="wc-input" data-bind="castSearch" type="search" placeholder="Search cast, alias, role…" value="${esc(ui.castSearch)}" aria-label="Search cast" />
+      </div>
+      <div class="wc-tabs" role="tablist" aria-label="Filter cast">
+        ${[
+    ["all", "All", all.length],
+    ["present", "Here", presentCount],
+    ["offscreen", "Away", offCount],
+    ["pinned", "Pin", pinCount]
+  ].map(([id, label, count]) => `<button class="wc-tab${ui.castFilter === id ? " active" : ""}" data-action="cast_filter" data-filter="${id}" type="button" aria-pressed="${ui.castFilter === id ? "true" : "false"}">${label} <span class="wc-tab-n">${count}</span></button>`).join("")}
+      </div>
+    </div>
+    <details class="wc-fold" data-section="cast_add"${addOpen}>
+      <summary><span>${ICONS.plus} Add Character</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+      <div class="wc-fold-body">
+        <div class="wc-grid-2-resp">
+          <input class="wc-input" id="wc-add-npc-name" placeholder="Name" aria-label="Character name" />
+          <input class="wc-input" id="wc-add-npc-role" placeholder="Role (optional)" aria-label="Character role" />
+        </div>
+        <button class="wc-btn primary sm" data-action="add_character" type="button">Add to Cast</button>
+      </div>
+    </details>
+    <div class="wc-list-stack" data-list="cast">${renderCastList(state, ui)}</div>
+  `;
+}
+function renderWorld(state, ui) {
+  const w = state.rawWorld;
+  return `
+    <div class="wc-tile hero">
+      <div class="wc-head">
+        <span class="wc-eyebrow">World &amp; Pace</span>
+        <span class="wc-tag accent">${esc(w.phase ?? "Early Simmer")}</span>
+      </div>
+      <div class="wc-hero-place">${esc(w.place?.raw ?? "No location tracked")}</div>
+      <div class="wc-hero-meta">
+        <span class="wc-meta-item">${ICONS.clock} ${esc(w.clock?.raw ?? "No clock")}</span>
+        ${w.weather ? `<span>${esc(w.weather)}</span>` : ""}
+      </div>
+      ${arcStepper(w.arc)}
+      <div class="wc-chip-row" style="padding-top:2px">
+        ${PHASES.map((p) => `<button class="wc-chip${w.phase === p ? " active" : ""}" data-action="set_world_phase_btn" data-phase="${p}" type="button">${p}</button>`).join("")}
+      </div>
+    </div>
+
+    <details class="wc-fold" data-section="world_edit_scene"${ui.openSections.has("world_edit_scene") ? " open" : ""}>
+      <summary><span>Edit Clock, Place &amp; Weather</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+      <div class="wc-fold-body">
+        <input class="wc-input" id="wc-edit-clock" placeholder="Monday, 14 Oct, 19:30" value="${esc(w.clock?.raw ?? "")}" aria-label="Scene clock" />
+        <input class="wc-input" id="wc-edit-place" placeholder="Marine Drive | Rainy pier" value="${esc(w.place?.raw ?? "")}" aria-label="Scene location" />
+        <input class="wc-input" id="wc-edit-weather" placeholder="Light mist, 24°C" value="${esc(w.weather ?? "")}" aria-label="Scene weather" />
+        <button class="wc-btn sm primary" data-action="save_world_scene" type="button">Save &amp; Lock</button>
+      </div>
+    </details>
+
+    <div class="wc-tile">
+      <div class="wc-head">
+        <span class="wc-eyebrow">Timeskip</span>
+        <span class="wc-mono wc-mute">composer</span>
+      </div>
+      <div class="wc-chip-row">
+        ${["15 minutes", "1 hour", "3 hours", "next morning", "next day"].map((span) => `<button class="wc-chip" data-action="preset_timeskip" data-span="${span}" type="button">+ ${span}</button>`).join("")}
+      </div>
+      <div class="wc-grid-2-resp">
+        <input class="wc-input" data-bind="timeskipSpan" placeholder="Span, e.g. 2 hours" value="${esc(ui.timeskipSpan)}" aria-label="Timeskip duration" />
+        <input class="wc-input" data-bind="timeskipActivity" placeholder="Activity (optional)" value="${esc(ui.timeskipActivity)}" aria-label="Timeskip activity" />
+      </div>
+      <button class="wc-btn sm primary" data-action="insert_timeskip" type="button">Insert [Skip: …]</button>
+    </div>
+
+    ${(state.worldPulse?.length ?? 0) > 0 || state.lastWorldTick ? `<div class="wc-tile">
+             <div class="wc-head">
+               <span class="wc-eyebrow">World Pulse &middot; Offscreen Lives</span>
+               <span class="wc-tag ${state.config.features.worldTick ? "ok" : ""}">${state.config.features.worldTick ? state.lastWorldTick ? `T${esc(state.lastWorldTick.turn)}` : "Live" : "Off"}</span>
+             </div>
+             ${state.worldPulse && state.worldPulse.length ? `<div class="wc-ledger">
+                      ${state.worldPulse.slice(0, 5).map((item) => `<div class="wc-ledger-row">
+                            <div class="wc-ledger-main">
+                              <span class="wc-ledger-title">${esc(item.label)} <span class="wc-tag ${item.urgent ? "warn" : ""}" style="margin-left:4px">${esc(item.kind === "timer_due" ? "Timer" : item.kind === "seed_ripe" ? `Seed ${item.staleTurns}t` : `Away ${item.staleTurns}t`)}</span></span>
+                              <span class="wc-mute">${esc(item.summary)}</span>
+                            </div>
+                            <button class="wc-btn xs" data-action="quick_director_note" data-kind="${esc(item.actionKind)}" data-text="${esc(item.actionNote)}" type="button">${esc(item.actionLabel)}</button>
+                          </div>`).join("")}
+                    </div>` : `<div class="wc-mute">No offscreen ripples due right now.</div>`}
+             ${state.lastWorldTick ? `<div class="wc-mono wc-mute">Last tick T${esc(state.lastWorldTick.turn)}${state.lastWorldTick.npcLivesActive ? " · npc_lives" : ""}${state.lastWorldTick.timeskipTriggered ? " · skip" : ""}: ${esc(state.lastWorldTick.items.map((i) => i.label).join(", "))}</div>` : ""}
+           </div>` : ""}
+
+    <div class="wc-tile">
+      <div class="wc-head">
+        <span class="wc-eyebrow">Plot Threads</span>
+        <span class="wc-mono wc-mute">${w.threads.length}</span>
+      </div>
+      <div class="wc-nowrap">
+        <input class="wc-input" id="wc-add-thread-text" placeholder="Add plot thread…" aria-label="New thread" />
+        <button class="wc-btn sm primary" data-action="add_thread" type="button">Add</button>
+      </div>
+      ${w.threads.length ? `<div class="wc-ledger">
+               ${w.threads.map((t) => `<div class="wc-ledger-row">
+                     <div class="wc-ledger-main">
+                       <span class="wc-ledger-title">${esc(t.text)}</span>
+                       <span class="wc-mono wc-mute">T${esc(t.firstSeenTurn)}–T${esc(t.lastSeenTurn)} · ${esc(t.status === "active" && !t.activeInLatest ? "held" : t.status)}</span>
+                     </div>
+                     <button class="wc-btn ghost xs" data-action="set_thread_status" data-id="${esc(t.id)}" data-status="${t.status === "active" ? "resolved" : "active"}" type="button">${t.status === "active" ? "Resolve" : "Reopen"}</button>
+                   </div>`).join("")}
+             </div>` : `<div class="wc-mute">No threads tracked yet.</div>`}
+    </div>
+
+    <div class="wc-tile">
+      <div class="wc-head">
+        <span class="wc-eyebrow">Timers &amp; Seeds</span>
+        <span class="wc-mono wc-mute">${w.timers.length + w.seeds.length}</span>
+      </div>
+      <div class="wc-nowrap">
+        <input class="wc-input" id="wc-add-timer-label" placeholder="Timer label…" style="flex:1" aria-label="Timer label" />
+        <input class="wc-input" id="wc-add-timer-turns" type="number" min="0" placeholder="Turns" style="width:74px;flex:0 0 74px" aria-label="Turns remaining" />
+        <button class="wc-btn sm primary" data-action="add_timer" type="button">Add</button>
+      </div>
+      ${w.timers.length || w.seeds.length ? `<div class="wc-ledger">
+               ${w.timers.map((t) => `<div class="wc-ledger-row">
+                     <div class="wc-ledger-main">
+                       <span class="wc-ledger-title">${esc(t.label)}</span>
+                       ${t.detail ? `<span class="wc-mute">${esc(t.detail)}</span>` : ""}
+                     </div>
+                     <div class="wc-row" style="flex-wrap:nowrap">
+                       <span class="wc-tag ${t.status === "active" ? t.remainingTurns !== null && t.remainingTurns <= 1 ? "danger" : "warn" : ""}">${t.remainingTurns !== null ? `${esc(t.remainingTurns)}t` : esc(t.status)}</span>
+                       <button class="wc-btn ghost xs" data-action="set_timer_status" data-id="${esc(t.id)}" data-status="${t.status === "active" ? "resolved" : "active"}" type="button">${t.status === "active" ? "Done" : "Open"}</button>
+                     </div>
+                   </div>`).join("")}
+               ${w.seeds.map((s) => `<div class="wc-ledger-row">
+                     <div class="wc-ledger-main">
+                       <span class="wc-ledger-title">${esc(s.label)}</span>
+                       ${s.detail ? `<span class="wc-mute">${esc(s.detail)}</span>` : ""}
+                     </div>
+                     <span class="wc-tag">${s.ageTurns !== null ? `age ${esc(s.ageTurns)}` : "seed"}</span>
+                   </div>`).join("")}
+             </div>` : `<div class="wc-mute">No timers or seeds yet.</div>`}
+    </div>
+
+    ${state.meterHistory && state.meterHistory.length ? `<div class="wc-tile">
+             <div class="wc-head">
+               <span class="wc-eyebrow">Relationship Chronicle</span>
+               <span class="wc-row" style="gap:6px">
+                 <span class="wc-mono wc-mute">${state.meterHistory.length}</span>
+                 ${state.previouslyOn ? `<button class="wc-btn xs" data-action="copy_recap" type="button">${ICONS.copy} Recap</button>` : ""}
+               </span>
+             </div>
+             <div class="wc-ledger">
+               ${state.meterHistory.slice(0, 14).map((entry) => {
+    const positive = entry.delta !== null && entry.delta > 0;
+    const negative = entry.delta !== null && entry.delta < 0;
+    const cls = positive ? "ok" : negative ? "danger" : "";
+    const deltaLabel = entry.delta === null ? `= ${entry.after}` : `${entry.delta > 0 ? "+" : ""}${entry.delta} → ${entry.after}`;
+    return `<div class="wc-ledger-row">
+                     <div class="wc-ledger-main">
+                       <span class="wc-ledger-title">${esc(entry.characterName)} · <span style="text-transform:capitalize">${esc(entry.meter)}</span>${entry.milestone ? ` <span class="wc-tag accent">Milestone</span>` : ""}</span>
+                       <span class="wc-mono wc-mute">T${esc(entry.turn)} · ${esc(entry.source)}${entry.stageChanged ? ` · ${esc(entry.stage)}` : ""}</span>
+                     </div>
+                     <span class="wc-tag ${cls}">${esc(deltaLabel)}</span>
+                   </div>`;
+  }).join("")}
+             </div>
+           </div>` : ""}
+
+    ${w.timeline.length ? `<div class="wc-tile">
+             <div class="wc-head"><span class="wc-eyebrow">Timeline</span><span class="wc-mono wc-mute">${w.timeline.length}</span></div>
+             <div class="wc-timeline">
+               ${[...w.timeline].reverse().slice(0, 15).map((e) => `<div class="wc-tl-item ${e.kind === "timeskip" ? "timeskip" : ""}">
+                 <div class="wc-row-between"><span class="wc-mono" style="color:var(--wc-text);font-weight:600">T${esc(e.turn)} · ${esc(e.kind)}</span><span class="wc-mono wc-mute">${esc(e.clockText ?? "")}</span></div>
+                 <div class="wc-mute">${esc(e.place ?? "")}${e.elapsedMinutes !== null ? ` (+${esc(e.elapsedMinutes)}m)` : ""}${e.summary ? ` — ${esc(e.summary)}` : ""}</div>
+               </div>`).join("")}
+             </div>
+           </div>` : ""}
+  `;
+}
+function renderCodexList(state, ui) {
+  const q = ui.codexSearch.trim().toLowerCase();
+  const r = state.rawRpg;
+  const cx = state.rawCodex;
+  const cm = state.rawComms;
+  if (ui.codexTab === "inventory") {
+    const items = r.inventory.filter((i) => !q || i.name.toLowerCase().includes(q));
+    const discs = r.discoveries.filter((d) => !q || d.name.toLowerCase().includes(q));
+    return `
+      <div class="wc-tile">
+        <div class="wc-head"><span class="wc-eyebrow">Inventory</span>${r.cash ? `<span class="wc-mono" style="color:var(--wc-ok)">${esc(r.cash.raw)}</span>` : `<span class="wc-mono wc-mute">${items.length}</span>`}</div>
+        ${items.length ? `<div class="wc-ledger">${items.map((i) => `<div class="wc-ledger-row"><span class="wc-ledger-title">${esc(i.name)}${i.quantity && i.quantity > 1 ? ` <span class="wc-mono wc-mute">×${esc(i.quantity)}</span>` : ""}</span><span class="wc-tag ${rarityClass(i.rarity)}">${esc(i.rarity ?? i.type ?? "item")}</span></div>`).join("")}</div>` : `<div class="wc-mute">No bag items tracked yet.</div>`}
+      </div>
+      <div class="wc-tile">
+        <div class="wc-head"><span class="wc-eyebrow">Discoveries</span><span class="wc-mono wc-mute">${discs.length}</span></div>
+        ${discs.length ? `<div class="wc-ledger">${discs.map((d) => `<div class="wc-ledger-row wc-lazy"><div class="wc-ledger-main"><span class="wc-ledger-title">${esc(d.name)}</span>${d.description ? `<span class="wc-mute">${esc(d.description)}</span>` : ""}</div><span class="wc-tag">${esc(d.kind)}${d.alreadyInBagOrGear ? " · owned" : ""}</span></div>`).join("")}</div>` : `<div class="wc-mute">No item cards discovered yet.</div>`}
+      </div>
+    `;
+  }
+  if (ui.codexTab === "quests") {
+    const quests = r.quests.filter((qu) => !q || qu.title.toLowerCase().includes(q));
+    return quests.length ? quests.map((qu) => `<div class="wc-tile">
+              <div class="wc-head"><span class="wc-title">${esc(qu.title)}</span><span class="wc-tag ${qu.status === "done" ? "ok" : qu.status === "failed" ? "danger" : "accent"}">${esc(qu.status ?? "active")}</span></div>
+              <div class="wc-stack" style="gap:4px">
+                ${qu.objectives.map((o) => `<div class="wc-subtle" style="display:flex;gap:7px;align-items:flex-start"><span class="wc-mono" style="color:${o.completed ? "var(--wc-ok)" : "var(--wc-text-mute)"}">${o.completed ? "✓" : "○"}</span><span>${esc(o.text)}${o.deadline ? ` <span class="wc-tag warn">by ${esc(o.deadline)}</span>` : ""}</span></div>`).join("")}
+              </div>
+              ${qu.rewards.length ? `<div class="wc-mute"><strong style="color:var(--wc-ok)">Rewards:</strong> ${esc(qu.rewards.join(", "))}</div>` : ""}
+              ${qu.penalties.length ? `<div class="wc-mute"><strong style="color:var(--wc-danger)">Penalty:</strong> ${esc(qu.penalties.join(", "))}</div>` : ""}
+            </div>`).join("") : `<div class="wc-tile wc-empty">No quests tracked yet.</div>`;
+  }
+  if (ui.codexTab === "rpg") {
+    return `
+      <div class="wc-tile">
+        <div class="wc-head"><span class="wc-eyebrow">${esc(r.name ?? "Attributes")}</span><span class="wc-tag accent">Pts ${esc(r.points ?? 0)}</span></div>
+        <div class="wc-grid-3">
+          ${["str", "dex", "int", "cha", "con", "wis"].map((k) => {
+      const v = r.stats[k];
+      const mod = v !== null ? attributeModifier(v) : null;
+      return `<div class="wc-stat-box"><div class="wc-stat-label">${k}</div><div class="wc-stat-val">${esc(v ?? "—")}</div><div class="wc-stat-sub">${mod !== null ? `${mod >= 0 ? "+" : ""}${mod}` : "—"}</div></div>`;
+    }).join("")}
+        </div>
+        ${r.effects.length ? `<div class="wc-row">${r.effects.map((e) => `<span class="wc-tag warn">${esc(e.name)}${e.durationMinutes !== null ? ` · ${esc(e.durationMinutes)}m` : ""}</span>`).join("")}</div>` : ""}
+      </div>
+      <div class="wc-tile">
+        <span class="wc-eyebrow">Equipment &amp; Skills</span>
+        <div class="wc-ledger">
+          <div class="wc-ledger-row"><span class="wc-mute">Weapons</span><span class="wc-subtle" style="text-align:right;color:var(--wc-text)">${esc(r.weapons.map((w) => w.raw).join(", ") || "—")}</span></div>
+          <div class="wc-ledger-row"><span class="wc-mute">Armor</span><span class="wc-subtle" style="text-align:right;color:var(--wc-text)">${esc(r.armor.map((a) => a.raw).join(", ") || "—")}</span></div>
+          <div class="wc-ledger-row"><span class="wc-mute">Accessories</span><span class="wc-subtle" style="text-align:right;color:var(--wc-text)">${esc(r.accessories.map((a) => a.raw).join(", ") || "—")}</span></div>
+          <div class="wc-ledger-row"><span class="wc-mute">Skills</span><span class="wc-subtle" style="text-align:right;color:var(--wc-text)">${esc(r.skills.join(", ") || "—")}</span></div>
+        </div>
+      </div>
+      <div class="wc-tile">
+        <div class="wc-head"><span class="wc-eyebrow">Dice History</span><span class="wc-mono wc-mute">${r.diceHistory.length}</span></div>
+        ${r.diceHistory.length ? `<div class="wc-ledger">${[...r.diceHistory].reverse().slice(0, 15).map((d) => `<div class="wc-ledger-row wc-lazy"><div class="wc-ledger-main"><span class="wc-ledger-title">T${esc(d.turn)} · ${esc(d.who ?? "Roll")}</span><span class="wc-mute">${esc(d.action ?? "")}${d.dc !== null ? ` vs DC ${esc(d.dc)}` : ""}${d.verdict ? ` · ${esc(d.verdict)}` : ""}</span></div><span class="wc-tag ${d.arithmeticValid === false ? "danger" : d.natural === "critical" ? "ok" : d.natural === "fumble" ? "danger" : ""}">${esc(d.roll ?? "?")}${d.modifier !== null ? d.modifier >= 0 ? `+${d.modifier}` : d.modifier : ""} = ${esc(d.total ?? "?")}</span></div>`).join("")}</div>` : `<div class="wc-mute">No dice rolls recorded yet.</div>`}
+      </div>
+    `;
+  }
+  if (ui.codexTab === "lore") {
+    const lore = cx.lore.filter((l) => !q || l.key.includes(q) || (l.definition ?? "").toLowerCase().includes(q));
+    return lore.length ? `<div class="wc-tile"><div class="wc-ledger">${lore.map((l, i) => `<div class="wc-ledger-row${i >= 6 ? " wc-lazy" : ""}">
+              <div class="wc-ledger-main">
+                <span class="wc-ledger-title">${esc(l.term)}</span>
+                <span class="wc-subtle">${esc(l.definition ?? "Mentioned without definition.")}</span>
+                ${l.alternatives.length ? `<span class="wc-mute">Also: ${esc(l.alternatives.join(" | "))}</span>` : ""}
+              </div>
+              <span class="wc-mono wc-mute">${esc(l.mentions)}×</span>
+            </div>`).join("")}</div></div>` : `<div class="wc-tile wc-empty">No lore entries yet.</div>`;
+  }
+  if (ui.codexTab === "docs") {
+    const docs = cx.documents.filter((d) => !q || (d.title ?? "").toLowerCase().includes(q) || d.content.toLowerCase().includes(q));
+    const arts = cx.artifacts.filter((a) => !q || (a.title ?? "").toLowerCase().includes(q) || a.content.toLowerCase().includes(q));
+    if (!docs.length && !arts.length)
+      return `<div class="wc-tile wc-empty">No documents or artifacts archived yet.</div>`;
+    return [
+      ...docs.map((d) => `<div class="wc-tile wc-lazy"><div class="wc-head"><span class="wc-title">${esc(d.title ?? d.kind)}</span><span class="wc-tag accent">${esc(d.kind)}</span></div><pre class="wc-pre">${esc(d.content)}</pre></div>`),
+      ...arts.map((a) => `<div class="wc-tile wc-lazy"><div class="wc-head"><span class="wc-title">${esc(a.title ?? a.kind)}</span><span class="wc-tag">${esc(a.kind)}${a.containsMarkup ? " · inert" : ""}</span></div>${a.sender ? `<div class="wc-mute">From: ${esc(a.sender)}</div>` : ""}<pre class="wc-pre">${esc(a.content)}</pre></div>`)
+    ].join("");
+  }
+  return `
+    <div class="wc-tile">
+      <div class="wc-head"><span class="wc-eyebrow">Phone Threads</span><span class="wc-mono wc-mute">${cm.phoneThreads.length}</span></div>
+      ${cm.phoneThreads.length ? `<div class="wc-ledger">${cm.phoneThreads.map((t) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:4px"><div class="wc-row-between"><span class="wc-ledger-title">${esc(t.contact)}</span><span class="wc-mono wc-mute">${t.messages.length} msg${t.battery !== null ? ` · ${esc(t.battery)}%` : ""}</span></div>${t.messages.slice(-4).map((m) => `<div class="wc-subtle"><span class="wc-mono wc-mute">${esc(m.direction)} ${esc(m.time ?? "")}</span> ${esc(m.text)}</div>`).join("")}</div>`).join("")}</div>` : `<div class="wc-mute">No phone messages archived.</div>`}
+    </div>
+    <div class="wc-tile">
+      <div class="wc-head"><span class="wc-eyebrow">Discord</span><span class="wc-mono wc-mute">${cm.discordChannels.length}</span></div>
+      ${cm.discordChannels.length ? `<div class="wc-ledger">${cm.discordChannels.map((ch) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:4px"><div class="wc-row-between"><span class="wc-ledger-title">#${esc(ch.name)}</span><span class="wc-mono wc-mute">${esc(ch.server ?? "")}${ch.onlineCount !== null ? ` · ${esc(ch.onlineCount)} on` : ""}</span></div>${ch.messages.slice(-4).map((m) => `<div class="wc-subtle"><strong style="color:var(--wc-text)">${esc(m.author ?? "?")}:</strong> ${esc(m.text)}</div>`).join("")}</div>`).join("")}</div>` : `<div class="wc-mute">No Discord channels archived.</div>`}
+    </div>
+    <div class="wc-tile">
+      <div class="wc-head"><span class="wc-eyebrow">Twitter</span><span class="wc-mono wc-mute">${cm.twitterPosts.length}</span></div>
+      ${cm.twitterPosts.length ? `<div class="wc-ledger">${cm.twitterPosts.map((p) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:3px"><div class="wc-ledger-title">${esc(p.author ?? "")} <span class="wc-mono wc-mute">${esc(p.handle ?? "")}</span></div><div class="wc-subtle" style="color:var(--wc-text)">${esc(p.text)}</div><div class="wc-mono wc-mute">${esc(p.metrics ?? "")} · ${p.replies.length} replies</div></div>`).join("")}</div>` : `<div class="wc-mute">No Twitter posts archived.</div>`}
+    </div>
+  `;
+}
+function renderCodex(state, ui) {
+  const counts = {
+    inventory: state.rawRpg.inventory.length + state.rawRpg.discoveries.length,
+    quests: state.rawRpg.quests.length,
+    rpg: state.rawRpg.diceHistory.length,
+    lore: state.rawCodex.lore.length,
+    docs: state.rawCodex.documents.length + state.rawCodex.artifacts.length,
+    comms: state.rawComms.phoneThreads.length + state.rawComms.discordChannels.length + state.rawComms.twitterPosts.length
+  };
   const subTabs = [
-    { id: "lore", label: "Lore", count: Object.keys(state.codex.lore).length },
-    { id: "items", label: "Items", count: state.codex.items.length + state.player.bag.length },
-    { id: "comms", label: "Comms", count: state.codex.comms.length },
-    { id: "docs", label: "Docs", count: state.codex.artifacts.length },
-    { id: "notices", label: "Notices", count: state.codex.notices.length },
-    { id: "chatter", label: "Chatter", count: state.codex.chatter.length },
-    { id: "dice", label: "Dice", count: state.codex.diceLog.length }
+    { id: "inventory", label: "Bag" },
+    { id: "quests", label: "Quests" },
+    { id: "rpg", label: "RPG" },
+    { id: "lore", label: "Lore" },
+    { id: "docs", label: "Docs" },
+    { id: "comms", label: "Comms" }
   ];
-  const bar = el("div", "weft-v4-subtabs");
-  for (const st of subTabs) {
-    const btn = el(
-      "button",
-      `weft-v4-subtab${st.id === activeSubTab ? " is-active" : ""}`,
-      `${st.label} (${st.count})`
-    );
-    btn.onclick = () => onSelectSubTab(st.id);
-    bar.append(btn);
+  return `
+    <div class="wc-sticky-tools">
+      <div class="wc-search-wrap">
+        <span class="wc-search-ico">${ICONS.search}</span>
+        <input class="wc-input" data-bind="codexSearch" type="search" placeholder="Search codex…" value="${esc(ui.codexSearch)}" aria-label="Search codex" />
+      </div>
+      <div class="wc-tabs" role="tablist" aria-label="Codex sections">
+        ${subTabs.map((t) => `<button class="wc-tab${ui.codexTab === t.id ? " active" : ""}" data-action="codex_tab" data-sub="${t.id}" type="button" aria-selected="${ui.codexTab === t.id ? "true" : "false"}">${t.label}${counts[t.id] > 0 ? ` <span class="wc-tab-n">${counts[t.id]}</span>` : ""}</button>`).join("")}
+      </div>
+    </div>
+    <div class="wc-list-stack" data-list="codex">${renderCodexList(state, ui)}</div>
+  `;
+}
+function renderPresetVarList(state, ui) {
+  const pq = ui.presetSearch.trim().toLowerCase();
+  const total = state.preset.variables.length;
+  const presetVars = state.preset.variables.filter((v) => !pq || v.name.toLowerCase().includes(pq) || v.label.toLowerCase().includes(pq) || v.blockName.toLowerCase().includes(pq));
+  if (!presetVars.length) {
+    return `<div class="wc-group-row"><span class="wc-mute">${state.preset.presetId ? "No matching variables." : "Link a Weft preset in Lumiverse to edit variables live."}</span></div>`;
   }
-  container.append(bar);
-  const search = document.createElement("input");
-  search.className = "weft-v4-search";
-  search.placeholder = `Search ${activeSubTab}...`;
-  search.value = searchQuery;
-  search.oninput = () => onSearchChange(search.value);
-  container.append(search);
-  const q = searchQuery.trim().toLowerCase();
-  const matches = (haystack) => !q || haystack.toLowerCase().includes(q);
-  if (activeSubTab === "lore") {
-    const entries = Object.values(state.codex.lore).filter((e) => matches(`${e.term} ${e.definition}`)).sort((a, b) => b.lastSeenTurn - a.lastSeenTurn);
-    if (entries.length === 0) {
-      container.append(el("div", "weft-v4-empty", "No matching lore terms."));
-      return;
-    }
-    for (const entry of entries) {
-      const card = el("div", "weft-v4-card");
-      const head = el("div", "weft-v4-card-title");
-      head.append(el("span", "", entry.term), el("span", "weft-v4-pill weft-v4-pill-dim", `T${entry.firstSeenTurn}`));
-      card.append(head, el("div", "", entry.definition || "Referenced in prose (no tooltip definition yet)."));
-      container.append(card);
-    }
-  } else if (activeSubTab === "items") {
-    if ((state.player.weapons.length > 0 || state.player.bag.length > 0) && !q) {
-      const invCard = el("div", "weft-v4-card");
-      invCard.append(el("div", "weft-v4-card-title", "Equipped & Bag"));
-      if (state.player.weapons.length > 0) {
-        invCard.append(el("div", "", `Gear: ${state.player.weapons.join(", ")}`));
-      }
-      if (state.player.bag.length > 0) {
-        invCard.append(el("div", "", `Bag: ${state.player.bag.join(", ")}`));
-      }
-      container.append(invCard);
-    }
-    const items = [...state.codex.items].reverse().filter((i) => matches(`${i.title} ${i.kind} ${i.description} ${i.detail}`));
-    if (items.length === 0 && state.player.bag.length === 0) {
-      container.append(el("div", "weft-v4-empty", "No matching items or clues."));
-      return;
-    }
-    for (const item of items) {
-      const card = el("div", "weft-v4-card weft-v4-card-accent");
-      const head = el("div", "weft-v4-card-title");
-      head.append(el("span", "", item.title), el("span", "weft-v4-pill", item.kind));
-      card.append(head);
-      if (item.description) card.append(el("div", "", item.description));
-      if (item.detail) card.append(el("div", "weft-v4-sub", item.detail));
-      container.append(card);
-    }
-  } else if (activeSubTab === "comms") {
-    const threads = [...state.codex.comms].reverse().filter(
-      (t) => matches(`${t.title} ${t.platform} ${t.messages.map((m) => `${m.sender} ${m.text}`).join(" ")}`)
-    );
-    if (threads.length === 0) {
-      container.append(el("div", "weft-v4-empty", "No matching phone, Discord, or social threads."));
-      return;
-    }
-    for (const thread of threads) {
-      const card = el("div", "weft-v4-card");
-      const head = el("div", "weft-v4-card-title");
-      head.append(el("span", "", thread.title), el("span", "weft-v4-pill", thread.platform));
-      card.append(head);
-      const list = el("div", "weft-v4-chat-list");
-      for (const msg of thread.messages) {
-        const bubble = el("div", `weft-v4-bubble${msg.isSelf ? " is-self" : ""}`);
-        const meta = el(
-          "div",
-          "weft-v4-bubble-meta",
-          `${msg.sender}${msg.timestamp ? ` \xB7 ${msg.timestamp}` : ""}`
-        );
-        bubble.append(meta, el("div", "", msg.text));
-        list.append(bubble);
-      }
-      card.append(list);
-      if (thread.replies.length > 0) {
-        const repRow = el("div", "weft-v4-row");
-        for (const r of thread.replies) {
-          const rBtn = el("button", "weft-v4-btn weft-v4-btn-sm", r);
-          rBtn.onclick = () => {
-            if (ctx.composer?.insertText) {
-              ctx.composer.insertText(r, { at: "end" });
-              ctx.composer.focus?.();
-              ctx.ui.toast?.("Inserted quick reply", "info");
-            }
-          };
-          repRow.append(rBtn);
-        }
-        card.append(repRow);
-      }
-      container.append(card);
-    }
-  } else if (activeSubTab === "docs") {
-    const docs = [...state.codex.artifacts].reverse().filter((a) => matches(`${a.title} ${a.kind} ${a.from ?? ""} ${a.body}`));
-    if (docs.length === 0) {
-      container.append(el("div", "weft-v4-empty", "No matching notes, signs, screens, or records."));
-      return;
-    }
-    for (const art of docs) {
-      const card = el("div", "weft-v4-card weft-v4-card-accent");
-      const head = el("div", "weft-v4-card-title");
-      head.append(el("span", "", art.title), el("span", "weft-v4-pill", art.kind));
-      card.append(head);
-      const bodyClass = art.kind === "screen" ? "weft-v4-doc-screen" : art.kind === "sign" ? "weft-v4-doc-sign" : art.kind === "note" ? "weft-v4-doc-note" : "";
-      card.append(el("div", bodyClass, art.body));
-      container.append(card);
-    }
-  } else if (activeSubTab === "notices") {
-    const notices = [...state.codex.notices].reverse().filter((n) => matches(`${n.kind} ${n.text}`));
-    if (notices.length === 0) {
-      container.append(el("div", "weft-v4-empty", "No matching notices."));
-      return;
-    }
-    for (const n of notices) {
-      const card = el("div", "weft-v4-card");
-      const head = el("div", "weft-v4-card-title");
-      head.append(el("span", "", n.kind), el("span", "weft-v4-pill weft-v4-pill-dim", `T${n.turn}`));
-      card.append(head, el("div", "", n.text));
-      container.append(card);
-    }
-  } else if (activeSubTab === "chatter") {
-    const chatter = [...state.codex.chatter].reverse().filter((c) => matches(`${c.speaker} ${c.text}`));
-    if (chatter.length === 0) {
-      container.append(el("div", "weft-v4-empty", "No matching inner chatter."));
-      return;
-    }
-    for (const ch of chatter) {
-      const card = el("div", "weft-v4-card");
-      card.append(el("div", "weft-v4-card-title", `${ch.speaker} \xB7 T${ch.turn}`), el("div", "", ch.text));
-      container.append(card);
-    }
-  } else if (activeSubTab === "dice") {
-    const dice = [...state.codex.diceLog].reverse().filter((d) => matches(`${d.kind} ${d.source} ${d.raw}`));
-    if (dice.length === 0) {
-      container.append(el("div", "weft-v4-empty", "No matching dice rolls."));
-      return;
-    }
-    for (const d of dice) {
-      const card = el("div", "weft-v4-card");
-      const head = el("div", "weft-v4-card-title");
-      head.append(el("span", "", `${d.kind} (${d.source})`), el("span", "weft-v4-pill", `T${d.turn}`));
-      card.append(head, el("div", "", d.raw));
-      container.append(card);
-    }
+  return `<div class="wc-group-row" style="min-height:30px;padding:7px 14px;background:var(--wc-surface-alt)"><span class="wc-mono wc-mute">Showing ${presetVars.length} of ${total}</span></div>${presetVars.map((v) => renderPresetVarControl(v)).join("")}`;
+}
+function renderMore(state, ui) {
+  const cfg = state.config;
+  const tab = ui.settingsTab ?? "ai";
+  const open = (id) => ui.openSections.has(id) ? " open" : "";
+  const busy = (id) => ui.busyActions.has(id) ? ` disabled aria-busy="true"` : "";
+  const isRealChat = state.chatId !== "__preview__";
+  const hiddenSet = new Set(cfg.homeLayout.hidden);
+  const conflictCount = state.conflicts.conflicts.filter((c) => c.severity === "conflict").length;
+  const navTabs = [
+    { id: "ai", label: "AI" },
+    { id: "preset", label: "Preset", count: conflictCount || undefined },
+    { id: "look", label: "Look" },
+    { id: "system", label: "System" }
+  ];
+  const featuredThemes = ["nocturne", "aurora", "terracotta", "paper"];
+  const legacyThemes = COMPANION_THEMES.filter((id) => !featuredThemes.includes(id));
+  const profileChoices = [
+    ["deterministic", "Off"],
+    ["fast", "Fast"],
+    ["balanced", "Balanced"],
+    ["thorough", "Deep"]
+  ];
+  let content = "";
+  if (tab === "ai") {
+    content = `
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Decision Mode</span>
+        <div class="wc-group">
+          <div class="wc-group-row col" style="gap:7px">
+            <div class="wc-seg-pills" role="group" aria-label="Decision profile">
+              ${profileChoices.map(([id, label]) => `<button class="wc-seg-pill${cfg.decisionProfile === id ? " active" : ""}" data-action="set_decision_profile_btn" data-value="${id}" type="button" aria-pressed="${cfg.decisionProfile === id ? "true" : "false"}">${label}</button>`).join("")}
+            </div>
+            <div class="wc-group-row-sub">${cfg.decisionProfile === "deterministic" ? "Zero AI calls — pure deterministic tracking & recall." : cfg.decisionProfile === "fast" ? "Quick pre/post turns without semantic quality audits." : cfg.decisionProfile === "balanced" ? "Recommended — routing, recall focus, meters & audits." : "Highest timeout budgets for slower reasoning models."}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Model Endpoint</span>
+        <div class="wc-group">
+          ${renderDecisionSetup(state, ui)}
+        </div>
+      </div>
+
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Co-GM Intelligence</span>
+        <div class="wc-group">
+          <div class="wc-group-row col" style="gap:8px">
+            <div class="wc-row-between">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Contextual Memory Recall</span>
+                <span class="wc-group-row-sub">Auto-deduped vs recent chat &amp; World Info</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="memoryRecall"${cfg.features.memoryRecall ? " checked" : ""} aria-label="Toggle Contextual Memory Recall" />
+            </div>
+            ${cfg.features.memoryRecall ? `<div class="wc-seg-pills" role="group" aria-label="Memory recall mode">
+                     <button class="wc-seg-pill${cfg.memoryRecallMode === "full" ? " active" : ""}" data-action="set_recall_mode_btn" data-value="full" type="button">Full (Codex off)</button>
+                     <button class="wc-seg-pill${cfg.memoryRecallMode === "state_only" ? " active" : ""}" data-action="set_recall_mode_btn" data-value="state_only" type="button">State only (Codex on)</button>
+                   </div>` : ""}
+          </div>
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Private NPC Secrets</span>
+              <span class="wc-group-row-sub">Keep unrevealed secrets consistent in recall</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_recall_secrets"${cfg.memoryRecallIncludeSecrets ? " checked" : ""}${cfg.features.memoryRecall ? "" : " disabled"} aria-label="Include unrevealed NPC secrets in recall" />
+          </div>
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Offscreen World Tick</span>
+              <span class="wc-group-row-sub">Subtle ripples for due timers, seeds &amp; away cast</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="worldTick"${cfg.features.worldTick ? " checked" : ""} aria-label="Toggle Living Offscreen and World Tick" />
+          </div>
+        </div>
+      </div>
+
+      <details class="wc-fold" data-section="more_surprise"${open("more_surprise")}>
+        <summary><span>Surprise Beat Sources</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+        <div class="wc-fold-body" style="padding-top:10px">
+          <div class="wc-row">
+            ${SURPRISE_SOURCE_KEYS.map((k) => `<button class="wc-chip${cfg.surpriseSources[k] ? " active" : ""}" data-action="toggle_surprise_source" data-key="${k}" type="button">${k}</button>`).join("")}
+          </div>
+        </div>
+      </details>
+
+      <details class="wc-fold" data-section="more_dec_log"${open("more_dec_log")}>
+        <summary><span>Recent Decision Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.decisionLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body">
+          <div class="wc-ledger">
+            ${state.decisionLog.slice(0, 8).map((d) => `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-mono" style="color:var(--wc-text)">T${esc(d.turn)} · ${esc(d.phase)}</span><span class="wc-mute">${esc(d.summary)}${d.errorCode ? ` (${esc(d.errorCode)})` : ""}</span></div><span class="wc-tag ${d.ok ? "ok" : "danger"}">${esc(d.durationMs)}ms</span></div>`).join("") || `<div class="wc-mute">No Decision calls logged yet.</div>`}
+          </div>
+        </div>
+      </details>
+    `;
+  } else if (tab === "preset") {
+    content = `
+      <div class="wc-group">
+        <div class="wc-group-row">
+          <div class="wc-group-row-main">
+            <span class="wc-group-row-title">${esc(state.preset.presetName ?? "No active preset detected")}</span>
+            <span class="wc-mono wc-mute">${state.preset.presetId ? `${esc(state.preset.source)} · r${esc(state.preset.cacheRevision ?? 0)} · ${state.preset.variables.length} vars` : esc(presetErrorHint(state.preset.error))}</span>
+          </div>
+          <button class="wc-btn sm" data-action="refresh_state" type="button">${ICONS.refresh} Sync</button>
+        </div>
+      </div>
+
+      ${state.conflicts.conflicts.length ? `<div class="wc-group-wrap">
+               <span class="wc-group-label">Checks &amp; Conflicts</span>
+               <div class="wc-group">
+                 ${state.conflicts.conflicts.map((c) => `<div class="wc-group-row col" style="gap:5px">
+                       <div class="wc-row-between">
+                         <strong style="font-size:0.8rem">${esc(c.title)}</strong>
+                         <span class="wc-tag ${c.severity === "conflict" ? "danger" : c.severity === "warning" ? "warn" : ""}">${esc(c.severity)}</span>
+                       </div>
+                       <div class="wc-group-row-sub">${esc(c.detail)}</div>
+                       ${c.fix && state.preset.presetId ? `<button class="wc-btn xs${c.severity === "conflict" ? " primary" : ""}" data-action="apply_preset_fix" data-block="${esc(c.fix.blockId)}" data-name="${esc(c.fix.name)}" data-value="${esc(c.fix.value)}" data-kind="${typeof c.fix.value === "number" ? "number" : "string"}" type="button"${busy("apply_preset_fix")}>Apply: ${esc(c.variableName ?? c.fix.name)} → ${esc(c.recommendedValue ?? c.fix.value)}</button>` : ""}
+                     </div>`).join("")}
+               </div>
+               ${state.conflicts.proposedFixes.length ? `<button class="wc-btn primary sm" data-action="merge_conflicts" type="button"${busy("merge_conflicts")}>Merge &amp; Fix All (${state.conflicts.proposedFixes.length})</button>` : ""}
+             </div>` : ""}
+
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Live Preset Variables</span>
+        <div class="wc-search-wrap">
+          <span class="wc-search-ico">${ICONS.search}</span>
+          <input class="wc-input" data-bind="presetSearch" type="search" placeholder="Filter Weft variables…" value="${esc(ui.presetSearch)}" aria-label="Filter preset variables" />
+        </div>
+        <div class="wc-group" style="max-height:420px;overflow-y:auto" data-list="preset">${renderPresetVarList(state, ui)}</div>
+      </div>
+    `;
+  } else if (tab === "look") {
+    content = `
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Theme</span>
+        <div class="wc-theme-grid">
+          ${featuredThemes.map((id) => {
+      const p = THEME_PALETTES[id];
+      return `<button class="wc-theme-card${cfg.theme === id ? " active" : ""}" data-action="set_theme" data-theme="${id}" type="button" aria-pressed="${cfg.theme === id ? "true" : "false"}">
+                <span class="wc-theme-mock" style="background:${p.bg}">
+                  <span class="wc-theme-mock-row"><span class="wc-theme-mock-dot" style="background:${p.ok}"></span><span class="wc-theme-mock-pill" style="background:${p.accent}"></span></span>
+                  <span class="wc-theme-mock-bar" style="background:${p.text}"></span>
+                </span>
+                <span class="wc-theme-card-foot"><span>${p.label}</span>${cfg.theme === id ? `<span style="color:var(--wc-accent-text);font-size:0.7rem">●</span>` : ""}</span>
+              </button>`;
+    }).join("")}
+        </div>
+        <details class="wc-fold" data-section="more_legacy_themes"${open("more_legacy_themes")}>
+          <summary><span>More Palettes</span><span class="wc-row"><span class="wc-mono wc-mute">${legacyThemes.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+          <div class="wc-fold-body" style="padding-top:10px">
+            <div class="wc-swatch-grid">
+              ${legacyThemes.map((id) => {
+      const p = THEME_PALETTES[id];
+      return `<button class="wc-swatch${cfg.theme === id ? " active" : ""}" data-action="set_theme" data-theme="${id}" type="button" aria-pressed="${cfg.theme === id ? "true" : "false"}">
+                    <span class="wc-swatch-chip" style="background:${p.bg}"><span class="wc-swatch-dot" style="background:${p.accent}"></span></span>
+                    <span>${p.label}</span>
+                  </button>`;
+    }).join("")}
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Director Layout</span>
+        <div class="wc-seg-grid">
+          ${HOME_PRESETS.map((p) => `<button class="wc-btn sm${cfg.homeLayout.preset === p ? " active" : ""}" data-action="set_home_preset" data-preset="${p}" type="button">${p[0].toUpperCase() + p.slice(1)}</button>`).join("")}
+        </div>
+        <div class="wc-group">
+          ${HOME_CARD_IDS.map((id) => `<div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">${HOME_CARD_LABELS[id]}</span>
+                ${id === "actions" ? `<span class="wc-group-row-sub">Off by default — chat already renders choices</span>` : ""}
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_home_card" data-card="${id}"${hiddenSet.has(id) ? "" : " checked"} aria-label="Toggle ${HOME_CARD_LABELS[id]}" />
+            </div>`).join("")}
+        </div>
+      </div>
+
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Composer Action Mode</span>
+        <div class="wc-group">
+          <div class="wc-group-row col">
+            <div class="wc-seg-pills" role="group" aria-label="Composer action mode">
+              ${["insert", "send", "preview"].map((m) => `<button class="wc-seg-pill${cfg.composerSendMode === m ? " active" : ""}" data-action="set_composer_mode_btn" data-value="${m}" type="button">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else {
+    content = `
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Chat Recovery</span>
+        <div class="wc-grid-2">
+          <button class="wc-btn sm primary" data-action="recover_chat" data-mode="quick" type="button"${busy("recover_chat")}>Quick (4)</button>
+          <button class="wc-btn sm" data-action="recover_chat" data-mode="recent" type="button"${busy("recover_chat")}>Recent (12)</button>
+          <button class="wc-btn sm" data-action="recover_chat" data-mode="full" type="button"${busy("recover_chat")}>Full Rebuild</button>
+          <button class="wc-btn sm" data-action="migrate_v3" type="button"${busy("migrate_v3")}>Migrate v3</button>
+        </div>
+      </div>
+
+      <details class="wc-fold" data-section="more_ownership"${open("more_ownership")}>
+        <summary><span>Mechanic Ownership</span><span class="wc-row"><span class="wc-mono wc-mute">3 live</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding:0">
+          ${[
+      ["relations", "Relations (Bond/Spark/Heat)", "Assisted/Managed lets Decision AI nudge unspoken meters."],
+      ["dice", "Choice Dice", "Managed rolls on choice taps instead of Weft dice_mode."],
+      ["surprise", "Surprise Beats", "Managed injects grounded [Surprise Beat] nudges."]
+    ].map(([key, label, hint]) => `<div class="wc-group-row">
+                <div class="wc-group-row-main">
+                  <span class="wc-group-row-title">${label}</span>
+                  <span class="wc-group-row-sub">${hint}</span>
+                </div>
+                <select class="wc-select" style="width:auto;min-width:118px;min-height:34px;padding:4px 8px" data-action="set_ownership" data-key="${key}" aria-label="${label} ownership">
+                  ${["native", "assisted", "managed", "disabled"].map((m) => `<option value="${m}"${cfg.ownership[key] === m ? " selected" : ""}>${m[0].toUpperCase() + m.slice(1)}</option>`).join("")}
+                </select>
+              </div>`).join("")}
+        </div>
+      </details>
+
+      <details class="wc-fold" data-section="more_modules"${open("more_modules")}>
+        <summary><span>Dynamic Modules</span><span class="wc-row"><span class="wc-mono wc-mute">${state.modules.filter((m) => m.enabled).length}/${state.modules.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:10px">
+          ${state.modules.map((m) => `<div class="wc-setting-group">
+                <div class="wc-row-between">
+                  <div>
+                    <strong style="font-size:0.82rem">${esc(m.title)}</strong>
+                    <div class="wc-mono wc-mute">${esc(m.trigger)} · p${esc(m.priority)} · cd ${esc(m.cooldownTurns)}t</div>
+                  </div>
+                  <input class="wc-switch" type="checkbox" data-action="toggle_module" data-id="${esc(m.id)}"${m.enabled ? " checked" : ""} aria-label="Toggle ${esc(m.title)}" />
+                </div>
+                <textarea class="wc-textarea" data-action="edit_module_content" data-id="${esc(m.id)}" aria-label="${esc(m.title)} prompt">${esc(m.content)}</textarea>
+              </div>`).join("")}
+        </div>
+      </details>
+
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Backups</span>
+        <div class="wc-row">
+          <button class="wc-btn sm wc-btn-grow" data-action="export_backup" type="button">Export JSON</button>
+          <button class="wc-btn sm wc-btn-grow" data-action="copy_diagnostics" type="button">${ICONS.copy} Diagnostics</button>
+        </div>
+        ${state.backups.length ? `<div class="wc-group">${state.backups.slice(0, 5).map((b) => `<div class="wc-group-row">
+                    <div class="wc-group-row-main">
+                      <span class="wc-group-row-title">${esc(b.reason)}</span>
+                      <span class="wc-mono wc-mute">${esc(b.kind)} · ${esc(b.createdAt.slice(0, 16).replace("T", " "))}</span>
+                    </div>
+                    ${b.kind === "preset" || b.kind === "chat" && isRealChat ? `<button class="wc-btn ghost xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>` : ""}
+                  </div>`).join("")}</div>` : ""}
+        <details class="wc-fold" data-section="more_import_backup"${open("more_import_backup")}>
+          <summary><span>Import JSON Backup</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+          <div class="wc-fold-body" style="padding-top:10px">
+            <textarea class="wc-textarea" id="wc-import-backup-json" placeholder="Paste weft-companion-backup-v4 JSON…" aria-label="Backup JSON to import"></textarea>
+            <button class="wc-btn sm primary" data-action="import_backup" type="button"${busy("import_backup")}>Validate &amp; Import</button>
+          </div>
+        </details>
+      </div>
+
+      <details class="wc-fold" data-section="more_diag"${open("more_diag")}>
+        <summary><span>Diagnostic Events</span><span class="wc-row"><span class="wc-mono wc-mute">${state.diagnostics.recent.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:10px">
+          <pre class="wc-pre">${esc(state.diagnostics.recent.slice(-12).map((e) => `[${e.area}] ${e.state}: ${e.code}`).join(`
+`) || "No diagnostic events.")}</pre>
+          <div class="wc-mono wc-mute" data-layout-diag></div>
+        </div>
+      </details>
+    `;
   }
+  return `
+    <div class="wc-sticky-tools">
+      <div class="wc-tabs" role="tablist" aria-label="Settings sections">
+        ${navTabs.map((t) => `<button class="wc-tab${tab === t.id ? " active" : ""}" data-action="settings_tab" data-sub="${t.id}" type="button" aria-selected="${tab === t.id ? "true" : "false"}">${t.label}${t.count ? ` <span class="wc-tab-n" style="color:var(--wc-danger)">${t.count}</span>` : ""}</button>`).join("")}
+      </div>
+    </div>
+    ${content}
+  `;
+}
+function renderPresetVarControl(v) {
+  if (v.type === "switch") {
+    const on = Number(v.value) === 1;
+    return `<div class="wc-group-row wc-lazy"><div class="wc-group-row-main"><span class="wc-group-row-title">${esc(v.label || v.name)}</span><span class="wc-group-row-sub">${esc(v.blockName)}</span></div><input class="wc-switch" type="checkbox" data-action="set_preset_var_switch" data-block="${esc(v.blockId)}" data-name="${esc(v.name)}"${on ? " checked" : ""} aria-label="${esc(v.label || v.name)}" /></div>`;
+  }
+  let control = "";
+  if (v.type === "select") {
+    control = `<select class="wc-select" data-action="set_preset_var_select" data-block="${esc(v.blockId)}" data-name="${esc(v.name)}" aria-label="${esc(v.label || v.name)}">${v.options.map((o) => `<option value="${esc(o.id)}"${String(v.value) === o.id ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`;
+  } else if (v.type === "slider") {
+    control = `<div class="wc-nowrap"><input type="range" style="flex:1;accent-color:var(--wc-accent)" min="${esc(v.min ?? 0)}" max="${esc(v.max ?? 100)}" step="${esc(v.step ?? 1)}" value="${esc(v.value)}" data-action="set_preset_var_number" data-block="${esc(v.blockId)}" data-name="${esc(v.name)}" aria-label="${esc(v.label || v.name)}" /><span class="wc-tag">${esc(v.value)}</span></div>`;
+  } else if (v.type === "textarea") {
+    control = `<textarea class="wc-textarea" data-action="set_preset_var_text" data-block="${esc(v.blockId)}" data-name="${esc(v.name)}" aria-label="${esc(v.label || v.name)}">${esc(v.value)}</textarea>`;
+  } else {
+    control = `<input class="wc-input" type="text" value="${esc(v.value)}" data-action="set_preset_var_text" data-block="${esc(v.blockId)}" data-name="${esc(v.name)}" aria-label="${esc(v.label || v.name)}" />`;
+  }
+  return `<div class="wc-group-row col wc-lazy" style="gap:6px"><div class="wc-row-between"><span class="wc-group-row-title">${esc(v.label || v.name)}</span><span class="wc-mono wc-mute">${esc(v.blockName)}</span></div>${control}</div>`;
 }
 
-// src/frontend/views/homeView.ts
-function formatChoiceText(choice, withRoll) {
-  const parts = [];
-  if (choice.action) parts.push(`*${choice.action}*`);
-  if (choice.speech) parts.push(`"${choice.speech}"`);
-  const base = parts.join(" ").trim() || choice.raw;
-  return withRoll ? `${base} [roll:${choice.kind || "check"}]` : base;
-}
-function parseFractionPercent(raw) {
-  const m = raw.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
-  if (!m) return null;
-  const cur = Number.parseFloat(m[1]);
-  const max = Number.parseFloat(m[2]);
-  if (!Number.isFinite(cur) || !Number.isFinite(max) || max <= 0) return null;
-  return Math.max(0, Math.min(100, Math.round(cur / max * 100)));
-}
-function createVitalBar(label, raw, colorVar) {
-  const wrap = el("div", "weft-v4-bar-item");
-  const head = el("div", "weft-v4-bar-head");
-  head.append(el("span", "", label), el("strong", "", raw));
-  const track = el("div", "weft-v4-bar-track");
-  const fill = el("div", "weft-v4-bar-fill");
-  const pct = parseFractionPercent(raw);
-  fill.style.width = `${pct ?? 100}%`;
-  fill.style.background = `var(${colorVar})`;
-  track.append(fill);
-  wrap.append(head, track);
-  return wrap;
-}
-function renderHomeView(container, state, ctx, callbacks) {
-  container.replaceChildren();
-  const sceneCard = el("div", "weft-v4-card weft-v4-card-accent");
-  const sceneHeader = el("div", "weft-v4-card-title");
-  sceneHeader.append(
-    el("span", "", "Current Scene"),
-    el("span", "weft-v4-pill", `Turn ${state.turnCount}`)
-  );
-  sceneCard.append(sceneHeader);
-  const loc = el("div", "", state.scene.location || "Awaiting first scene header...");
-  loc.style.fontWeight = "700";
-  loc.style.fontSize = "15px";
-  sceneCard.append(loc);
-  const metaRow = el("div", "weft-v4-row");
-  if (state.scene.clock.rawDateLabel) {
-    metaRow.append(el("span", "weft-v4-pill", state.scene.clock.rawDateLabel));
-  }
-  if (state.scene.mood) {
-    metaRow.append(el("span", "weft-v4-pill weft-v4-pill-dim", state.scene.mood));
-  }
-  if (state.world.arc) {
-    metaRow.append(el("span", "weft-v4-pill weft-v4-pill-dim", `Arc: ${state.world.arc}`));
-  }
-  if (metaRow.childNodes.length > 0) sceneCard.append(metaRow);
-  container.append(sceneCard);
-  if (state.pendingRoll || state.pendingTimeskip) {
-    const pendingCard = el("div", "weft-v4-card weft-v4-card-accent");
-    pendingCard.append(el("div", "weft-v4-card-title", "Queued for Next Turn"));
-    if (state.pendingRoll) {
-      pendingCard.append(el("div", "", `Dice: ${state.pendingRoll.raw}`));
-    }
-    if (state.pendingTimeskip) {
-      pendingCard.append(el("div", "", `Timeskip: ${state.pendingTimeskip}`));
-    }
-    const clearBtn = el("button", "weft-v4-btn weft-v4-btn-sm", "Clear Queued");
-    clearBtn.onclick = () => callbacks.onClearPending();
-    pendingCard.append(clearBtn);
-    container.append(pendingCard);
-  }
-  if (state.player.name || state.player.hp || Object.keys(state.player.stats).length > 0) {
-    const pcCard = el("div", "weft-v4-card");
-    const title = el("div", "weft-v4-card-title");
-    title.append(
-      el("span", "", state.player.name || "Protagonist"),
-      state.player.level !== null ? el("span", "weft-v4-pill", `Lv ${state.player.level}`) : el("span")
-    );
-    pcCard.append(title);
-    const bars = el("div", "weft-v4-bars");
-    if (state.player.hp) bars.append(createVitalBar("HP", state.player.hp, "--wf-hp"));
-    if (state.player.mp) bars.append(createVitalBar("MP", state.player.mp, "--wf-mp"));
-    if (state.player.sp) bars.append(createVitalBar("SP", state.player.sp, "--wf-sp"));
-    if (state.player.xp) bars.append(createVitalBar("XP", state.player.xp, "--wf-xp"));
-    if (bars.childNodes.length > 0) pcCard.append(bars);
-    const statEntries = Object.entries(state.player.stats);
-    if (statEntries.length > 0 || state.player.cash) {
-      const statRow = el("div", "weft-v4-row");
-      if (state.player.cash) statRow.append(el("span", "weft-v4-pill", state.player.cash));
-      for (const [k, v] of statEntries) {
-        statRow.append(el("span", "weft-v4-pill weft-v4-pill-dim", `${k} ${v}`));
-      }
-      pcCard.append(statRow);
-    }
-    if (state.player.effects.length > 0) {
-      const fxRow = el("div", "weft-v4-row");
-      for (const fx of state.player.effects) {
-        fxRow.append(
-          el(
-            "span",
-            "weft-v4-pill",
-            fx.remainingTurns !== null ? `${fx.name} (${fx.remainingTurns}t)` : fx.name
-          )
-        );
-      }
-      pcCard.append(fxRow);
-    }
-    container.append(pcCard);
-  }
-  const choicesCard = el("div", "weft-v4-card");
-  choicesCard.append(el("div", "weft-v4-card-title", "Choices"));
-  if (state.choices.length === 0) {
-    choicesCard.append(el("div", "weft-v4-empty", "No active choices parsed yet."));
-  } else {
-    const insertToComposer = (text, label) => {
-      if (ctx.composer?.setText) {
-        ctx.composer.setText(text);
-        ctx.composer.focus?.();
-        ctx.ui.toast?.(label, "info");
-      } else if (ctx.composer?.insertText) {
-        ctx.composer.insertText(text, { at: "end" });
-        ctx.composer.focus?.();
-        ctx.ui.toast?.(label, "info");
-      }
-    };
-    for (const ch of state.choices) {
-      const wrap = el("div", "weft-v4-choice-wrap");
-      const btn = el("button", "weft-v4-btn weft-v4-choice");
-      btn.append(el("div", "", formatChoiceText(ch, false)));
-      const metaParts = [ch.kind.toUpperCase()];
-      if (ch.stakes) metaParts.push(`Stakes: ${ch.stakes}`);
-      if (ch.requirement) metaParts.push(`Req: ${ch.requirement}`);
-      btn.append(el("div", "weft-v4-choice-meta", metaParts.join(" \xB7 ")));
-      btn.onclick = () => insertToComposer(formatChoiceText(ch, false), "Inserted choice");
-      const rollBtn = el("button", "weft-v4-btn weft-v4-choice-roll", "\u{1F3B2}");
-      rollBtn.title = `Insert choice with [roll:${ch.kind}]`;
-      rollBtn.onclick = () => insertToComposer(formatChoiceText(ch, true), `Inserted choice + [roll:${ch.kind}]`);
-      wrap.append(btn, rollBtn);
-      choicesCard.append(wrap);
-    }
-  }
-  const actionRow = el("div", "weft-v4-row");
-  for (const kind of ["bold", "subtle", "social", "observe"]) {
-    const b = el("button", "weft-v4-btn weft-v4-btn-sm", `\u{1F3B2} ${kind}`);
-    b.onclick = () => callbacks.onQuickRoll(kind);
-    actionRow.append(b);
-  }
-  const skipBtn = el("button", "weft-v4-btn weft-v4-btn-sm", "\u23E9 Skip 1h");
-  skipBtn.onclick = () => callbacks.onQuickTimeskip("1 hour");
-  actionRow.append(skipBtn);
-  choicesCard.append(actionRow);
-  container.append(choicesCard);
-}
+// src/v4/ui/shell.ts
+var STYLE_ID = "weft-companion-v4-styles";
 
-// src/frontend/views/moreView.ts
-function mountSwitchControl(ctx, mounts, label, checked, onChange) {
-  const row = el("div", "weft-v4-control-row");
-  if (ctx.components?.mountSwitch) {
-    const host = el("div");
-    mounts.track(
-      ctx.components.mountSwitch(host, {
-        label,
-        checked,
-        onChange: (val) => onChange(Boolean(val))
-      })
-    );
-    row.append(host);
-  } else {
-    const lbl = document.createElement("label");
-    lbl.className = "weft-v4-row";
-    lbl.style.justifyContent = "space-between";
-    const inp = document.createElement("input");
-    inp.type = "checkbox";
-    inp.checked = checked;
-    inp.onchange = () => onChange(inp.checked);
-    lbl.append(el("span", "weft-v4-control-label", label), inp);
-    row.append(lbl);
-  }
-  return row;
-}
-function mountSelectControl(ctx, mounts, label, value, options, onChange) {
-  const row = el("div", "weft-v4-control-row");
-  row.append(el("div", "weft-v4-control-label", label));
-  if (ctx.components?.mountSelect) {
-    const host = el("div");
-    mounts.track(
-      ctx.components.mountSelect(host, {
-        value,
-        options,
-        onChange: (val) => onChange(String(val))
-      })
-    );
-    row.append(host);
-  } else {
-    const select = document.createElement("select");
-    select.className = "weft-v4-select";
-    for (const o of options) {
-      const opt = document.createElement("option");
-      opt.value = o.value;
-      opt.textContent = o.label;
-      if (o.value === value) opt.selected = true;
-      select.append(opt);
-    }
-    select.onchange = () => onChange(select.value);
-    row.append(select);
-  }
-  return row;
-}
-async function renderMoreView(container, mounts, state, config, modules, presetSnapshot, ctx, callbacks) {
-  clearContainerSafely(container, mounts);
-  const recCard = el("div", "weft-v4-card weft-v4-card-accent");
-  recCard.append(el("div", "weft-v4-card-title", "State & Recovery"));
-  const rebuildBtn = el("button", "weft-v4-btn weft-v4-btn-primary", "Rebuild State from Chat");
-  rebuildBtn.onclick = async () => {
-    const confirmed = ctx.ui.showConfirm ? await ctx.ui.showConfirm({
-      title: "Rebuild Weft State?",
-      message: "Replays all visible assistant messages in this chat through the v4 deterministic parsers to reconstruct Scene, Cast, World, and Codex cleanly.",
-      confirmLabel: "Rebuild",
-      cancelLabel: "Cancel"
-    }) : true;
-    if (confirmed) {
-      await callbacks.onRebuildChat();
-      ctx.ui.toast?.("Weft state rebuilt from chat history", "success");
-    }
+class WeftJournalShell {
+  host;
+  root;
+  shellEl;
+  headerEl;
+  toastEl;
+  bodyEl;
+  navEl;
+  state = null;
+  toastTimer = null;
+  deleteResetTimer = null;
+  busyTimers = new Map;
+  measureRaf = null;
+  searchRaf = null;
+  scrollByTab = new Map;
+  resizeObserver = null;
+  settleTimers = [];
+  ui = {
+    tab: "home",
+    castFilter: "all",
+    castSearch: "",
+    codexTab: "inventory",
+    codexSearch: "",
+    settingsTab: "ai",
+    presetSearch: "",
+    revealedSpoilers: new Set,
+    openSections: new Set(["more_intelligence"]),
+    decisionTestMessage: null,
+    decisionTestOk: null,
+    timeskipSpan: "",
+    timeskipActivity: "",
+    pendingDeleteId: null,
+    busyActions: new Set
   };
-  recCard.append(rebuildBtn);
-  container.append(recCard);
-  const ownCard = el("div", "weft-v4-card");
-  ownCard.append(el("div", "weft-v4-card-title", "Mechanic Ownership"));
-  const ownershipOptions = [
-    { value: "assisted", label: "Assisted (Default)" },
-    { value: "preset", label: "Preset Only (Read-only)" },
-    { value: "extension", label: "Extension Primary" }
-  ];
-  const mechanics = [
-    ["sceneClock", "Scene & Clock"],
-    ["worldState", "World Ledger (Threads / Seeds / Timers)"],
-    ["relations", "Relations"],
-    ["status", "Status & Quests"],
-    ["choices", "CYOA Choices"],
-    ["dice", "Dice Rolls"],
-    ["timeskip", "Timeskips"]
-  ];
-  for (const [key, label] of mechanics) {
-    ownCard.append(
-      mountSelectControl(ctx, mounts, label, config.ownership[key], ownershipOptions, (v) => {
-        void callbacks.onSaveConfig({
-          ownership: { ...config.ownership, [key]: v }
-        });
-      })
-    );
+  constructor(host, root) {
+    this.host = host;
+    this.root = root;
+    this.ensureStyles();
+    this.shellEl = document.createElement("div");
+    this.shellEl.className = "wc-shell";
+    this.shellEl.setAttribute("style", themeStyleVars("nocturne"));
+    this.headerEl = document.createElement("div");
+    this.headerEl.className = "wc-top";
+    this.toastEl = document.createElement("div");
+    this.toastEl.className = "wc-toast";
+    this.toastEl.hidden = true;
+    this.bodyEl = document.createElement("div");
+    this.bodyEl.className = "wc-body";
+    this.navEl = document.createElement("nav");
+    this.navEl.className = "wc-nav";
+    this.navEl.setAttribute("aria-label", "Weft Companion navigation");
+    this.shellEl.append(this.headerEl, this.toastEl, this.bodyEl, this.navEl);
+    this.root.style.display = "flex";
+    this.root.style.flexDirection = "column";
+    this.root.style.width = "100%";
+    this.root.style.height = "100%";
+    this.root.style.minHeight = "0";
+    this.root.style.padding = "0";
+    this.root.style.margin = "0";
+    this.root.innerHTML = "";
+    this.root.appendChild(this.shellEl);
+    this.shellEl.addEventListener("click", this.handleClick);
+    this.shellEl.addEventListener("change", this.handleChange);
+    this.shellEl.addEventListener("input", this.handleInput);
+    this.shellEl.addEventListener("toggle", this.handleToggle, true);
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", this.scheduleMeasure, { passive: true });
+      window.visualViewport?.addEventListener("resize", this.scheduleMeasure, { passive: true });
+      window.visualViewport?.addEventListener("scroll", this.scheduleMeasure, { passive: true });
+      if (typeof ResizeObserver !== "undefined") {
+        this.resizeObserver = new ResizeObserver(() => this.scheduleMeasure());
+        this.resizeObserver.observe(this.root);
+        if (this.root.parentElement)
+          this.resizeObserver.observe(this.root.parentElement);
+      }
+      for (const delay of [80, 280, 600]) {
+        this.settleTimers.push(setTimeout(() => this.scheduleMeasure(), delay));
+      }
+    }
+    this.render();
+    this.scheduleMeasure();
   }
-  container.append(ownCard);
-  const ddCard = el("div", "weft-v4-card");
-  ddCard.append(el("div", "weft-v4-card-title", "Decision Model Director"));
-  ddCard.append(
-    mountSwitchControl(
-      ctx,
-      mounts,
-      "Enable Adaptive Decision Director",
-      config.decisionDirector.enabled,
-      (checked) => void callbacks.onSaveConfig({
-        decisionDirector: { ...config.decisionDirector, enabled: checked }
-      })
-    ),
-    mountSwitchControl(
-      ctx,
-      mounts,
-      "Pre-Turn Batched Decision Pass",
-      config.decisionDirector.preTurnEnabled,
-      (checked) => void callbacks.onSaveConfig({
-        decisionDirector: { ...config.decisionDirector, preTurnEnabled: checked }
-      })
-    ),
-    mountSwitchControl(
-      ctx,
-      mounts,
-      "Async Post-Turn Salience Pass",
-      config.decisionDirector.postTurnEnabled,
-      (checked) => void callbacks.onSaveConfig({
-        decisionDirector: { ...config.decisionDirector, postTurnEnabled: checked }
-      })
-    )
-  );
-  let connections = [];
-  try {
-    if (ctx.connections?.list) {
-      connections = await ctx.connections.list({ kind: "decision" });
+  ensureStyles() {
+    if (typeof document === "undefined")
+      return;
+    const existing = document.getElementById(STYLE_ID);
+    if (existing) {
+      existing.textContent = buildV4Styles();
+      return;
+    }
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = buildV4Styles();
+    document.head.appendChild(style);
+  }
+  readUiScale() {
+    if (typeof window === "undefined")
+      return 1;
+    const raw = window.getComputedStyle(document.documentElement).getPropertyValue("--lumiverse-ui-scale");
+    const parsed = Number.parseFloat(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  }
+  scheduleMeasure = () => {
+    if (typeof window === "undefined")
+      return;
+    if (this.measureRaf !== null)
+      return;
+    this.measureRaf = window.requestAnimationFrame(() => {
+      this.measureRaf = null;
+      const rect = this.shellEl.getBoundingClientRect();
+      if (rect.top < 0 && rect.height === 0)
+        return;
+      const uiScale = this.readUiScale();
+      const activeTag = document.activeElement?.tagName ?? "";
+      const isEditing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+      const ih = window.innerHeight || 0;
+      const vvh = window.visualViewport?.height ?? ih;
+      const vpTop = isEditing ? window.visualViewport?.offsetTop ?? 0 : 0;
+      const vpHeight = isEditing ? vvh : Math.max(ih, vvh);
+      const vpLayoutH = Math.max(320, Math.floor((vpTop + vpHeight - Math.max(0, rect.top)) / uiScale));
+      let available = vpLayoutH;
+      const parent = this.root.parentElement;
+      let padTop = 0;
+      let padBot = 0;
+      let pOv = "?";
+      if (parent) {
+        const parentStyle = window.getComputedStyle(parent);
+        pOv = parentStyle.overflowY;
+        padTop = Number.parseFloat(parentStyle.paddingTop) || 0;
+        padBot = Number.parseFloat(parentStyle.paddingBottom) || 0;
+        const innerParentH = Math.floor(parent.clientHeight - padTop - padBot);
+        const constrainsHeight = pOv === "auto" || pOv === "scroll" || pOv === "hidden" || pOv === "clip";
+        if (constrainsHeight && innerParentH >= 320) {
+          available = isEditing ? Math.min(innerParentH, vpLayoutH) : innerParentH;
+        }
+      }
+      this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
+      const diagEl = this.bodyEl.querySelector("[data-layout-diag]");
+      if (diagEl) {
+        diagEl.textContent = `Layout: shell=${Math.round(this.shellEl.getBoundingClientRect().height)} lay=${available} top=${Math.round(rect.top)} ih=${ih} vv=${Math.round(vvh)} ph=${parent?.clientHeight ?? 0} pad=${Math.round(padTop)}/${Math.round(padBot)} s=${uiScale.toFixed(2)} pov=${pOv}`;
+      }
+    });
+  };
+  markBusy(actionKey) {
+    if (this.ui.busyActions.has(actionKey))
+      return false;
+    this.ui.busyActions.add(actionKey);
+    const prev = this.busyTimers.get(actionKey);
+    if (prev)
+      clearTimeout(prev);
+    this.busyTimers.set(actionKey, setTimeout(() => {
+      this.busyTimers.delete(actionKey);
+      if (this.ui.busyActions.delete(actionKey)) {
+        this.renderBody();
+      }
+    }, 1e4));
+    this.renderBody();
+    return true;
+  }
+  clearAllBusy() {
+    if (this.busyTimers.size === 0 && this.ui.busyActions.size === 0)
+      return;
+    for (const timer of this.busyTimers.values())
+      clearTimeout(timer);
+    this.busyTimers.clear();
+    this.ui.busyActions.clear();
+  }
+  update(payload) {
+    this.state = payload;
+    this.clearAllBusy();
+    const themeStyle = themeStyleVars(payload.config.theme);
+    const currentH = this.shellEl.style.getPropertyValue("--wc-shell-h");
+    this.shellEl.setAttribute("style", themeStyle);
+    if (currentH)
+      this.shellEl.style.setProperty("--wc-shell-h", currentH);
+    this.render();
+    this.scheduleMeasure();
+  }
+  setDecisionTest(ok, message) {
+    this.ui.busyActions.delete("test_decision");
+    const timer = this.busyTimers.get("test_decision");
+    if (timer) {
+      clearTimeout(timer);
+      this.busyTimers.delete("test_decision");
+    }
+    this.ui.decisionTestOk = ok;
+    this.ui.decisionTestMessage = message;
+    this.renderBody();
+  }
+  showToast(level, text) {
+    if (this.ui.busyActions.size > 0) {
+      this.clearAllBusy();
+      this.renderBody();
+    }
+    this.toastEl.className = `wc-toast ${level === "ok" ? "ok" : level === "error" ? "error" : ""}`;
+    this.toastEl.textContent = text;
+    this.toastEl.hidden = false;
+    if (this.toastTimer)
+      clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.toastEl.hidden = true;
+    }, 3400);
+  }
+  exportBackupJson(json) {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(json).then(() => this.showToast("ok", "Backup JSON copied to clipboard."), () => this.showToast("info", "Backup generated (clipboard blocked)."));
     } else {
-      connections = await ctx.rpc.call(RPC_METHODS.LIST_DECISION_CONNECTIONS);
-    }
-  } catch {
-    connections = [];
-  }
-  ddCard.append(
-    mountSelectControl(
-      ctx,
-      mounts,
-      "Decision Connection",
-      config.decisionDirector.connectionId,
-      [
-        { value: "", label: "Active Host Default" },
-        ...connections.map((c) => ({ value: c.id, label: c.name || c.id }))
-      ],
-      (connId) => void callbacks.onSaveConfig({
-        decisionDirector: { ...config.decisionDirector, connectionId: connId }
-      })
-    )
-  );
-  if (config.decisionDirector.connectionId) {
-    try {
-      const models = await ctx.rpc.call(RPC_METHODS.LIST_DECISION_MODELS, {
-        connectionId: config.decisionDirector.connectionId
-      });
-      if (Array.isArray(models) && models.length > 0) {
-        ddCard.append(
-          mountSelectControl(
-            ctx,
-            mounts,
-            "Discovered Models",
-            config.decisionDirector.model,
-            [
-              { value: "", label: "Connection Default" },
-              ...models.map((m) => ({
-                value: m.id,
-                label: `${m.label || m.id}${m.protocol ? ` [${m.protocol}]` : ""}`
-              }))
-            ],
-            (modelId) => void callbacks.onSaveConfig({
-              decisionDirector: { ...config.decisionDirector, model: modelId }
-            })
-          )
-        );
-      }
-    } catch {
-    }
-  }
-  const modelRow = el("div", "weft-v4-control-row");
-  modelRow.append(el("div", "weft-v4-control-label", "Exact Decision Model ID"));
-  const modelInp = document.createElement("input");
-  modelInp.className = "weft-v4-input";
-  modelInp.placeholder = "e.g. ~typesafe/jev-latest (leave blank for default)";
-  modelInp.value = config.decisionDirector.model;
-  modelInp.onchange = () => void callbacks.onSaveConfig({
-    decisionDirector: { ...config.decisionDirector, model: modelInp.value.trim() }
-  });
-  modelRow.append(modelInp);
-  ddCard.append(modelRow);
-  const testRow = el("div", "weft-v4-row");
-  const testBtn = el("button", "weft-v4-btn weft-v4-btn-sm", "Test Decision Model");
-  const testStatus = el("span", "weft-v4-sub", "");
-  testBtn.onclick = async () => {
-    testStatus.textContent = "Testing...";
-    const res = await ctx.rpc.call(RPC_METHODS.TEST_DECISION_MODEL);
-    testStatus.textContent = res?.message || (res?.ok ? "Connected" : "Failed");
-    ctx.ui.toast?.(testStatus.textContent, res?.ok ? "success" : "warning");
-  };
-  testRow.append(testBtn, testStatus);
-  ddCard.append(testRow);
-  container.append(ddCard);
-  const modCard = el("div", "weft-v4-card");
-  modCard.append(el("div", "weft-v4-card-title", "Dynamic Director Modules"));
-  for (const mod of modules) {
-    const wrap = el("div", "weft-v4-control-row");
-    wrap.append(
-      mountSwitchControl(ctx, mounts, `${mod.name} (${mod.category})`, mod.enabled, (checked) => {
-        const next = modules.map((m) => m.id === mod.id ? { ...m, enabled: checked } : m);
-        void callbacks.onSaveModules(next);
-      })
-    );
-    const metaRow = el("div", "weft-v4-row");
-    metaRow.style.justifyContent = "space-between";
-    metaRow.append(el("span", "weft-v4-sub", `Threshold ${mod.threshold.toFixed(2)}`));
-    const delBtn = el("button", "weft-v4-btn weft-v4-btn-sm weft-v4-btn-danger", "Delete");
-    delBtn.onclick = () => {
-      const next = modules.filter((m) => m.id !== mod.id);
-      void callbacks.onSaveModules(next);
-    };
-    metaRow.append(delBtn);
-    wrap.append(metaRow);
-    modCard.append(wrap);
-  }
-  const addDetails = document.createElement("details");
-  const addSum = document.createElement("summary");
-  addSum.textContent = "+ Add Custom Module";
-  addSum.style.cursor = "pointer";
-  addSum.style.fontWeight = "600";
-  addSum.style.padding = "6px 0";
-  addDetails.append(addSum);
-  const nameInp = document.createElement("input");
-  nameInp.className = "weft-v4-input";
-  nameInp.placeholder = "Module name (e.g. Noir Subtext)";
-  const qInp = document.createElement("input");
-  qInp.className = "weft-v4-input";
-  qInp.placeholder = "Decision question (yes/no)";
-  const dirInp = document.createElement("textarea");
-  dirInp.className = "weft-v4-textarea";
-  dirInp.placeholder = "Directive injected when triggered...";
-  const addBtn = el("button", "weft-v4-btn weft-v4-btn-sm weft-v4-btn-primary", "Save Module");
-  addBtn.onclick = async () => {
-    const name = nameInp.value.trim();
-    const question = qInp.value.trim();
-    const directive = dirInp.value.trim();
-    if (!name || !question || !directive) {
-      ctx.ui.toast?.("Fill in name, question, and directive", "warning");
-      return;
-    }
-    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
-    const next = [
-      ...modules,
-      { id, name, category: "custom", enabled: true, threshold: 0.6, question, directive }
-    ];
-    await callbacks.onSaveModules(next);
-    ctx.ui.toast?.(`Added module "${name}"`, "success");
-  };
-  const formWrap = el("div", "weft-v4-card");
-  formWrap.append(nameInp, qInp, dirInp, addBtn);
-  addDetails.append(formWrap);
-  modCard.append(addDetails);
-  container.append(modCard);
-  const guardCard = el("div", "weft-v4-card");
-  guardCard.append(el("div", "weft-v4-card-title", "Guardrails & Journal"));
-  guardCard.append(
-    mountSwitchControl(
-      ctx,
-      mounts,
-      "Heal Unclosed Weft XML Tags",
-      config.guardrails.healUnclosedTags,
-      (v) => void callbacks.onSaveConfig({ guardrails: { ...config.guardrails, healUnclosedTags: v } })
-    ),
-    mountSwitchControl(
-      ctx,
-      mounts,
-      "Enforce Midnight Clock Continuity",
-      config.guardrails.enforceClockContinuity,
-      (v) => void callbacks.onSaveConfig({ guardrails: { ...config.guardrails, enforceClockContinuity: v } })
-    ),
-    mountSwitchControl(
-      ctx,
-      mounts,
-      "Protect Lore Definitions from Stubs",
-      config.guardrails.preserveLoreDefinitions,
-      (v) => void callbacks.onSaveConfig({ guardrails: { ...config.guardrails, preserveLoreDefinitions: v } })
-    ),
-    mountSwitchControl(
-      ctx,
-      mounts,
-      "Strip [roll:*] Tags from History",
-      config.guardrails.stripRollTagsFromHistory,
-      (v) => void callbacks.onSaveConfig({ guardrails: { ...config.guardrails, stripRollTagsFromHistory: v } })
-    ),
-    mountSwitchControl(
-      ctx,
-      mounts,
-      "Expand Cast Secrets by Default",
-      config.ui.showSecretsByDefault,
-      (v) => void callbacks.onSaveConfig({ ui: { ...config.ui, showSecretsByDefault: v } })
-    )
-  );
-  container.append(guardCard);
-  if (presetSnapshot && presetSnapshot.presetId) {
-    const pCard = el("div", "weft-v4-card");
-    const pHead = el("div", "weft-v4-card-title");
-    pHead.append(
-      el("span", "", `Preset Sync: ${presetSnapshot.presetName}`),
-      el("span", "weft-v4-pill weft-v4-pill-dim", `rev ${presetSnapshot.cacheRevision ?? "?"}`)
-    );
-    pCard.append(pHead);
-    const keySet = new Set(WEFT_KEY_VARIABLES);
-    const keyVars = presetSnapshot.variables.filter((v) => keySet.has(v.name));
-    for (const v of keyVars) {
-      if (v.type === "switch") {
-        pCard.append(
-          mountSwitchControl(ctx, mounts, v.label, Number(v.value) === 1, (checked) => {
-            void callbacks.onUpdatePresetVar(
-              presetSnapshot.presetId,
-              v.blockId,
-              v.name,
-              checked ? 1 : 0
-            );
-          })
-        );
-      } else if (v.type === "select" && v.options) {
-        pCard.append(
-          mountSelectControl(
-            ctx,
-            mounts,
-            v.label,
-            String(v.value ?? ""),
-            v.options.map((o) => ({ value: o.id, label: o.label || o.id })),
-            (val) => {
-              void callbacks.onUpdatePresetVar(presetSnapshot.presetId, v.blockId, v.name, val);
-            }
-          )
-        );
-      } else if (v.type === "slider") {
-        const sRow = el("div", "weft-v4-control-row");
-        const lbl = el("div", "weft-v4-control-label", `${v.label}: ${v.value}`);
-        const rng = document.createElement("input");
-        rng.type = "range";
-        rng.min = String(v.min ?? 0);
-        rng.max = String(v.max ?? 100);
-        rng.step = String(v.step ?? 1);
-        rng.value = String(v.value ?? 0);
-        rng.oninput = () => {
-          lbl.textContent = `${v.label}: ${rng.value}`;
-        };
-        rng.onchange = () => {
-          void callbacks.onUpdatePresetVar(
-            presetSnapshot.presetId,
-            v.blockId,
-            v.name,
-            Number(rng.value)
-          );
-        };
-        sRow.append(lbl, rng);
-        pCard.append(sRow);
-      }
-    }
-    container.append(pCard);
-  }
-  const diagCard = el("div", "weft-v4-card");
-  diagCard.append(el("div", "weft-v4-card-title", "Runtime Diagnostics"));
-  const d = state.diagnostics;
-  const lines = [
-    `Decision Capability: ${d.decisionCapabilityAvailable ? "Available" : "Fallback only"}`,
-    `Last Decision Mode: ${d.lastDecisionMode}${d.lastDecisionLatencyMs !== null ? ` (${d.lastDecisionLatencyMs}ms)` : ""}`,
-    `Injected Modules: ${d.lastInjectedModules.join(", ") || "None"}`,
-    `Healed XML Tags: ${d.healedTagCount}`,
-    `Last Preset ID: ${d.lastPresetId || "None"}`
-  ];
-  if (d.lastDecisionError) lines.push(`Last Decision Note: ${d.lastDecisionError}`);
-  for (const line of lines) {
-    diagCard.append(el("div", "weft-v4-sub", line));
-  }
-  container.append(diagCard);
-}
-
-// src/frontend/views/worldView.ts
-function renderWorldView(container, state) {
-  container.replaceChildren();
-  if (state.world.arc || state.world.phase) {
-    const arcCard = el("div", "weft-v4-card weft-v4-card-accent");
-    arcCard.append(el("div", "weft-v4-card-title", "Story Arc"));
-    if (state.world.arc) arcCard.append(el("div", "", `Arc: ${state.world.arc}`));
-    if (state.world.phase) arcCard.append(el("div", "weft-v4-sub", `Phase: ${state.world.phase}`));
-    container.append(arcCard);
-  }
-  const timersCard = el("div", "weft-v4-card");
-  timersCard.append(el("div", "weft-v4-card-title", "Timers (Count Down)"));
-  if (state.world.timers.length === 0) {
-    timersCard.append(el("div", "weft-v4-empty", "No active timers."));
-  } else {
-    for (const tm of state.world.timers) {
-      const row = el("div", "weft-v4-row");
-      row.style.justifyContent = "space-between";
-      row.append(
-        el("span", "", tm.label),
-        el(
-          "span",
-          "weft-v4-pill",
-          tm.expired ? "Expired" : `${tm.remaining} ${tm.unit}`
-        )
-      );
-      timersCard.append(row);
-    }
-  }
-  container.append(timersCard);
-  const seedsCard = el("div", "weft-v4-card");
-  seedsCard.append(el("div", "weft-v4-card-title", "Seeds (Count Up)"));
-  if (state.world.seeds.length === 0) {
-    seedsCard.append(el("div", "weft-v4-empty", "No seeds planted yet."));
-  } else {
-    for (const s of state.world.seeds) {
-      const row = el("div", "weft-v4-row");
-      row.style.justifyContent = "space-between";
-      row.append(
-        el("span", "", s.label),
-        el("span", "weft-v4-pill", s.max ? `${s.count}/${s.max}` : `${s.count}`)
-      );
-      seedsCard.append(row);
-    }
-  }
-  container.append(seedsCard);
-  const threadsCard = el("div", "weft-v4-card");
-  threadsCard.append(el("div", "weft-v4-card-title", "Active Threads"));
-  if (state.world.threads.length === 0) {
-    threadsCard.append(el("div", "weft-v4-empty", "No active threads tracked."));
-  } else {
-    for (const t of state.world.threads) {
-      threadsCard.append(el("div", "", `\u2022 ${t.text}`));
-    }
-  }
-  container.append(threadsCard);
-  if (state.player.quests.length > 0) {
-    const qCard = el("div", "weft-v4-card");
-    qCard.append(el("div", "weft-v4-card-title", "Quests"));
-    for (const q of state.player.quests) {
-      const qTitle = el("div", "", `${q.title} [${q.status}]`);
-      qTitle.style.fontWeight = "700";
-      qCard.append(qTitle);
-      for (const ob of q.objectives) {
-        qCard.append(el("div", "weft-v4-sub", `${ob.done ? "\u2611" : "\u2610"} ${ob.text}`));
-      }
-      if (q.reward) qCard.append(el("div", "weft-v4-sub", `Reward: ${q.reward}`));
-    }
-    container.append(qCard);
-  }
-  if (state.world.timeskips.length > 0) {
-    const tsCard = el("div", "weft-v4-card");
-    tsCard.append(el("div", "weft-v4-card-title", "Timeskips"));
-    for (const ts of [...state.world.timeskips].reverse()) {
-      tsCard.append(el("div", "", `T${ts.turn} \xB7 ${ts.duration}: ${ts.summary}`));
-    }
-    container.append(tsCard);
-  }
-}
-
-// src/frontend/drawer.ts
-var WeftDrawerApp = class {
-  ctx;
-  tabHandle;
-  moreMounts = new MountManager();
-  unsubs = [];
-  activeTab = "home";
-  activeCodexSubTab = "lore";
-  castSearch = "";
-  codexSearch = "";
-  state = createEmptyChatState("default_chat");
-  config = structuredClone(DEFAULT_CONFIG);
-  modules = structuredClone(DEFAULT_MODULES);
-  presetSnapshot = null;
-  shell;
-  headerSub;
-  panels;
-  navButtons;
-  constructor(ctx, tabHandle) {
-    this.ctx = ctx;
-    this.tabHandle = tabHandle;
-    injectWeftStyles();
-    this.buildPersistentShell();
-    this.bindSubscriptions();
-    void this.refreshAll();
-  }
-  buildPersistentShell() {
-    const root = this.tabHandle.root;
-    root.replaceChildren();
-    this.shell = el("div", "weft-v4-shell");
-    const header = el("div", "weft-v4-header");
-    const titleWrap = el("div", "weft-v4-title-wrap");
-    const title = el("div", "weft-v4-title");
-    title.append(el("span", "weft-v4-dot"), el("span", "", "Weft Companion"));
-    this.headerSub = el("div", "weft-v4-sub", "Crimson Journal \xB7 v4.0.0");
-    titleWrap.append(title, this.headerSub);
-    const refreshBtn = el("button", "weft-v4-btn weft-v4-btn-sm", "Sync");
-    refreshBtn.onclick = () => void this.refreshAll();
-    header.append(titleWrap, refreshBtn);
-    const body = el("div", "weft-v4-body");
-    this.panels = {
-      home: el("div", "weft-v4-panel is-active"),
-      cast: el("div", "weft-v4-panel"),
-      world: el("div", "weft-v4-panel"),
-      codex: el("div", "weft-v4-panel"),
-      more: el("div", "weft-v4-panel")
-    };
-    body.append(
-      this.panels.home,
-      this.panels.cast,
-      this.panels.world,
-      this.panels.codex,
-      this.panels.more
-    );
-    const nav = el("nav", "weft-v4-nav");
-    const tabs = [
-      { id: "home", label: "Home" },
-      { id: "cast", label: "Cast" },
-      { id: "world", label: "World" },
-      { id: "codex", label: "Codex" },
-      { id: "more", label: "More" }
-    ];
-    this.navButtons = {};
-    for (const t of tabs) {
-      const btn = el(
-        "button",
-        `weft-v4-nav-btn${t.id === this.activeTab ? " is-active" : ""}`,
-        t.label
-      );
-      btn.onclick = () => this.switchTab(t.id);
-      this.navButtons[t.id] = btn;
-      nav.append(btn);
-    }
-    this.shell.append(header, body, nav);
-    root.append(this.shell);
-  }
-  bindSubscriptions() {
-    const onState = this.ctx.rpc.on?.(RPC_EVENTS.STATE_UPDATED, (next) => {
-      if (!next) return;
-      this.state = next;
-      this.applyTheme();
-      this.renderActivePanel();
-    });
-    if (onState) this.unsubs.push(onState);
-    const onConfig = this.ctx.rpc.on?.(RPC_EVENTS.CONFIG_UPDATED, (next) => {
-      if (!next) return;
-      this.config = next;
-      this.applyTheme();
-      this.renderActivePanel();
-    });
-    if (onConfig) this.unsubs.push(onConfig);
-    const onPreset = this.ctx.rpc.on?.(RPC_EVENTS.PRESET_UPDATED, () => {
-      void this.refreshPresetSnapshot();
-    });
-    if (onPreset) this.unsubs.push(onPreset);
-    this.unsubs.push(
-      this.tabHandle.onActivate(() => {
-        void this.refreshAll();
-      })
-    );
-  }
-  switchTab(tab) {
-    if (this.activeTab === tab) return;
-    if (this.activeTab === "more") {
-      this.moreMounts.destroyAll();
-    }
-    this.activeTab = tab;
-    for (const key of Object.keys(this.panels)) {
-      this.panels[key].classList.toggle("is-active", key === tab);
-      this.navButtons[key].classList.toggle("is-active", key === tab);
-    }
-    this.renderActivePanel();
-  }
-  applyTheme() {
-    const themeKey = this.state.scene.theme || this.config.ui.theme || "crimson";
-    const palette = WEFT_THEME_ACCENTS[themeKey] ?? WEFT_THEME_ACCENTS.crimson;
-    this.shell.style.setProperty("--wf-accent", palette.accent);
-    this.shell.style.setProperty("--wf-accent-soft", palette.soft);
-    const loc = this.state.scene.location || "Ready";
-    const clk = this.state.scene.clock.time24 ? ` \xB7 ${this.state.scene.clock.time24}` : "";
-    this.headerSub.textContent = `${loc}${clk}`;
-    const activeTimers = this.state.world.timers.filter((t) => !t.expired && t.remaining > 0).length;
-    this.tabHandle.setBadge(activeTimers > 0 ? activeTimers : null);
-  }
-  async refreshAll() {
-    try {
-      const [state, config, modules] = await Promise.all([
-        this.ctx.rpc.call(RPC_METHODS.GET_STATE),
-        this.ctx.rpc.call(RPC_METHODS.GET_CONFIG),
-        this.ctx.rpc.call(RPC_METHODS.GET_MODULES)
-      ]);
-      if (state) this.state = state;
-      if (config) this.config = config;
-      if (modules) this.modules = modules;
-      await this.refreshPresetSnapshot();
-      this.applyTheme();
-      this.renderActivePanel();
-    } catch {
-    }
-  }
-  async refreshPresetSnapshot() {
-    try {
-      this.presetSnapshot = await this.ctx.rpc.call(
-        RPC_METHODS.GET_PRESET_SNAPSHOT
-      );
-      if (this.activeTab === "more") {
-        this.renderActivePanel();
-      }
-    } catch {
-    }
-  }
-  renderActivePanel() {
-    if (this.activeTab === "home") {
-      renderHomeView(this.panels.home, this.state, this.ctx, {
-        onQuickRoll: async (kind) => {
-          const roll = await this.ctx.rpc.call(RPC_METHODS.QUEUE_ROLL, { kind });
-          this.ctx.ui.toast?.(`Rolled ${roll?.raw ?? kind}`, "info");
-          await this.refreshAll();
-        },
-        onQuickTimeskip: async (duration) => {
-          await this.ctx.rpc.call(RPC_METHODS.QUEUE_TIMESKIP, { duration });
-          this.ctx.composer?.insertText?.(`[Skip: ${duration}] `, { at: "start" });
-          this.ctx.ui.toast?.(`Queued timeskip: ${duration}`, "info");
-          await this.refreshAll();
-        },
-        onClearPending: async () => {
-          await this.ctx.rpc.call(RPC_METHODS.CLEAR_PENDING);
-          await this.refreshAll();
-        }
-      });
-    } else if (this.activeTab === "cast") {
-      renderCastView(this.panels.cast, this.state, this.config, this.castSearch, (q) => {
-        this.castSearch = q;
-        this.renderActivePanel();
-      });
-    } else if (this.activeTab === "world") {
-      renderWorldView(this.panels.world, this.state);
-    } else if (this.activeTab === "codex") {
-      renderCodexView(
-        this.panels.codex,
-        this.state,
-        this.ctx,
-        this.activeCodexSubTab,
-        this.codexSearch,
-        (sub) => {
-          this.activeCodexSubTab = sub;
-          this.codexSearch = "";
-          this.renderActivePanel();
-        },
-        (q) => {
-          this.codexSearch = q;
-          this.renderActivePanel();
-        }
-      );
-    } else if (this.activeTab === "more") {
-      void renderMoreView(
-        this.panels.more,
-        this.moreMounts,
-        this.state,
-        this.config,
-        this.modules,
-        this.presetSnapshot,
-        this.ctx,
-        {
-          onSaveConfig: async (patch) => {
-            this.config = await this.ctx.rpc.call(RPC_METHODS.SAVE_CONFIG, patch);
-            this.applyTheme();
-            this.renderActivePanel();
-          },
-          onSaveModules: async (mods) => {
-            this.modules = await this.ctx.rpc.call(RPC_METHODS.SAVE_MODULES, mods);
-            this.renderActivePanel();
-          },
-          onRebuildChat: async () => {
-            this.state = await this.ctx.rpc.call(RPC_METHODS.REBUILD_CHAT);
-            this.applyTheme();
-            this.renderActivePanel();
-          },
-          onUpdatePresetVar: async (presetId, blockId, varName, value) => {
-            const res = await this.ctx.rpc.call(RPC_METHODS.SET_PRESET_VARIABLE, {
-              presetId,
-              blockId,
-              varName,
-              value
-            });
-            if (res?.ok) {
-              this.ctx.ui.toast?.(`Synced ${varName}`, "success");
-              await this.refreshPresetSnapshot();
-            } else {
-              this.ctx.ui.toast?.(res?.error || "Preset sync failed", "error");
-            }
-          }
-        }
-      );
+      this.showToast("info", "Backup ready in console log.");
+      console.log("[Weft Backup]", json);
     }
   }
   destroy() {
-    this.moreMounts.destroyAll();
-    for (const u of this.unsubs) {
-      try {
-        u();
-      } catch {
-      }
+    if (this.toastTimer)
+      clearTimeout(this.toastTimer);
+    if (this.deleteResetTimer)
+      clearTimeout(this.deleteResetTimer);
+    for (const timer of this.busyTimers.values())
+      clearTimeout(timer);
+    this.busyTimers.clear();
+    for (const timer of this.settleTimers)
+      clearTimeout(timer);
+    this.settleTimers = [];
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (this.measureRaf !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(this.measureRaf);
     }
-    this.tabHandle.destroy();
+    if (this.searchRaf !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(this.searchRaf);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this.scheduleMeasure);
+      window.visualViewport?.removeEventListener("resize", this.scheduleMeasure);
+      window.visualViewport?.removeEventListener("scroll", this.scheduleMeasure);
+    }
+    this.shellEl.removeEventListener("click", this.handleClick);
+    this.shellEl.removeEventListener("change", this.handleChange);
+    this.shellEl.removeEventListener("input", this.handleInput);
+    this.shellEl.removeEventListener("toggle", this.handleToggle, true);
+    this.shellEl.remove();
   }
-};
-
-// src/backend/preset/schema.ts
-function coercePresetVariableValue(def, rawValue) {
-  switch (def.type) {
-    case "switch": {
-      if (typeof rawValue === "boolean") return rawValue ? 1 : 0;
-      if (typeof rawValue === "number") return rawValue > 0 ? 1 : 0;
-      if (typeof rawValue === "string") {
-        const lower = rawValue.trim().toLowerCase();
-        return lower === "1" || lower === "true" || lower === "on" ? 1 : 0;
-      }
-      return 0;
-    }
-    case "slider": {
-      let num = typeof rawValue === "number" ? rawValue : Number(rawValue);
-      if (!Number.isFinite(num)) {
-        num = typeof def.default === "number" ? def.default : def.min ?? 0;
-      }
-      if (typeof def.min === "number") num = Math.max(def.min, num);
-      if (typeof def.max === "number") num = Math.min(def.max, num);
-      if (typeof def.step === "number" && def.step > 0) {
-        const base = typeof def.min === "number" ? def.min : 0;
-        num = base + Math.round((num - base) / def.step) * def.step;
-      }
-      return num;
-    }
-    case "select": {
-      const str = String(rawValue ?? "");
-      if (Array.isArray(def.options) && def.options.length > 0) {
-        const exact = def.options.find((o) => o.id === str);
-        if (exact) return exact.id;
-        return def.options[0].id;
-      }
-      return str;
-    }
-    case "text":
-    case "textarea":
-    default:
-      return rawValue === null || rawValue === void 0 ? "" : String(rawValue);
+  render() {
+    this.headerEl.innerHTML = renderHeader(this.state);
+    this.navEl.innerHTML = renderNav(this.ui.tab, this.state);
+    this.renderBody();
   }
-}
-function extractPresetVariables(preset) {
-  const out = [];
-  const pv = preset.metadata?.promptVariables ?? {};
-  const blocks = Array.isArray(preset.prompt_order) ? preset.prompt_order : [];
-  for (const block of blocks) {
-    if (!Array.isArray(block.variables) || block.variables.length === 0) continue;
-    const blockVals = pv[block.id] ?? {};
-    for (const def of block.variables) {
-      const rawVal = def.name in blockVals ? blockVals[def.name] : def.default ?? (def.type === "switch" ? 0 : def.type === "slider" ? def.min ?? 0 : "");
-      out.push({
-        blockId: block.id,
-        blockName: block.name,
-        name: def.name,
-        label: def.label || def.name.replace(/_/g, " "),
-        type: def.type,
-        value: coercePresetVariableValue(def, rawVal),
-        options: def.options,
-        min: def.min,
-        max: def.max,
-        step: def.step
+  renderBody() {
+    const prevScroll = this.bodyEl.scrollTop;
+    const activeEl = document.activeElement;
+    const activeBind = activeEl?.dataset?.bind ?? null;
+    const selStart = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement ? activeEl.selectionStart : null;
+    if (!this.state) {
+      this.bodyEl.innerHTML = `<div class="wc-card wc-empty"><strong>Loading Weft Companion…</strong><div class="wc-subtle">Connecting to Lumiverse backend.</div></div>`;
+      return;
+    }
+    switch (this.ui.tab) {
+      case "home":
+        this.bodyEl.innerHTML = renderHome(this.state);
+        break;
+      case "cast":
+        this.bodyEl.innerHTML = renderCast(this.state, this.ui);
+        break;
+      case "world":
+        this.bodyEl.innerHTML = renderWorld(this.state, this.ui);
+        break;
+      case "codex":
+        this.bodyEl.innerHTML = renderCodex(this.state, this.ui);
+        break;
+      case "more":
+        this.bodyEl.innerHTML = renderMore(this.state, this.ui);
+        break;
+    }
+    this.bodyEl.scrollTop = this.scrollByTab.get(this.ui.tab) ?? prevScroll;
+    if (activeBind) {
+      const restored = this.bodyEl.querySelector(`[data-bind="${activeBind}"]`);
+      if (restored) {
+        restored.focus();
+        if (selStart !== null && restored.setSelectionRange) {
+          try {
+            restored.setSelectionRange(selStart, selStart);
+          } catch {}
+        }
+      }
+    }
+  }
+  updateListOnly(kind) {
+    if (!this.state)
+      return;
+    const container = this.bodyEl.querySelector(`[data-list="${kind}"]`);
+    if (!container)
+      return;
+    if (kind === "cast") {
+      container.innerHTML = renderCastList(this.state, this.ui);
+    } else if (kind === "codex") {
+      container.innerHTML = renderCodexList(this.state, this.ui);
+    } else {
+      container.innerHTML = renderPresetVarList(this.state, this.ui);
+    }
+  }
+  switchTab(tab) {
+    if (this.ui.tab === tab)
+      return;
+    this.scrollByTab.set(this.ui.tab, this.bodyEl.scrollTop);
+    this.ui.tab = tab;
+    this.navEl.innerHTML = renderNav(tab, this.state);
+    this.renderBody();
+    this.scheduleMeasure();
+  }
+  send(payload) {
+    this.host.sendToBackend({
+      ...payload,
+      chatId: this.state?.chatId && this.state.chatId !== "__preview__" ? this.state.chatId : undefined
+    });
+  }
+  composeText(text, autoSendAllowed) {
+    const composer = this.host.composer;
+    if (!composer) {
+      this.showToast("info", "Composer API unavailable — text copied.");
+      navigator.clipboard?.writeText(text).catch(() => {
+        return;
       });
+      return;
+    }
+    const mode = this.state?.config.composerSendMode ?? "insert";
+    const current = composer.getState?.().text ?? "";
+    if (mode === "preview" || current.trim().length > 0 && mode === "send") {
+      composer.insertText?.(current.trim() ? `
+${text}` : text, { at: "end" });
+      this.showToast("info", "Inserted into composer for review (draft protected).");
+      return;
+    }
+    composer.setText?.(text);
+    if (mode === "send" && autoSendAllowed && composer.send) {
+      composer.send().catch(() => {
+        this.showToast("info", "Ready in composer — tap Send.");
+      });
+    } else {
+      composer.focus?.();
+      this.showToast("ok", "Ready in composer.");
     }
   }
-  return out;
-}
-
-// src/frontend/presetEditorTab.ts
-function registerWeftPresetEditorTab(ctx) {
-  if (!ctx.ui.registerPresetEditorTab || !ctx.ui.presetEditor) return null;
-  const editor = ctx.ui.presetEditor;
-  const reg = ctx.ui.registerPresetEditorTab({
-    id: "weft_companion_preset_tab",
-    title: "Weft Companion",
-    icon: "book-open",
-    render: (container) => {
-      const mounts = new MountManager();
-      const draw = (preset) => {
-        clearContainerSafely(container, mounts);
-        container.className = "weft-v4-shell";
-        const body = el("div", "weft-v4-body");
-        if (!preset) {
-          body.append(el("div", "weft-v4-empty", "Open a preset to edit Weft variables."));
-          container.append(body);
+  handleClick = (event) => {
+    const target = event.target?.closest("[data-nav],[data-action]");
+    if (!target)
+      return;
+    const nav = target.dataset.nav;
+    if (nav) {
+      this.switchTab(nav);
+      return;
+    }
+    const action = target.dataset.action;
+    if (!action || !this.state)
+      return;
+    switch (action) {
+      case "go_tab":
+        this.switchTab(target.dataset.tab ?? "home");
+        return;
+      case "go_section": {
+        const tab = target.dataset.tab ?? "more";
+        const sec = target.dataset.section;
+        if (tab === "more" && sec) {
+          if (sec === "more_bridge")
+            this.ui.settingsTab = "preset";
+          else if (sec === "more_appearance")
+            this.ui.settingsTab = "look";
+          else if (sec === "more_maintenance" || sec === "more_ownership" || sec === "more_modules") {
+            this.ui.settingsTab = "system";
+          } else {
+            this.ui.settingsTab = "ai";
+          }
+        }
+        if (sec)
+          this.ui.openSections.add(sec);
+        this.switchTab(tab);
+        if (sec) {
+          this.bodyEl.querySelector(`[data-section="${sec}"]`)?.scrollIntoView({ block: "start" });
+        }
+        return;
+      }
+      case "settings_tab":
+        this.ui.settingsTab = target.dataset.sub ?? "ai";
+        this.bodyEl.scrollTop = 0;
+        this.renderBody();
+        return;
+      case "set_decision_profile_btn":
+        if (!target.dataset.value)
           return;
-        }
-        const vars = extractPresetVariables(preset);
-        if (vars.length === 0) {
-          body.append(el("div", "weft-v4-empty", "No prompt variables defined on this preset."));
-          container.append(body);
+        this.send({ type: "update_config", config: { ...this.state.config, decisionProfile: target.dataset.value } });
+        return;
+      case "set_recall_mode_btn":
+        if (!target.dataset.value)
           return;
-        }
-        const byBlock = /* @__PURE__ */ new Map();
-        for (const v of vars) {
-          const list = byBlock.get(v.blockId) ?? [];
-          list.push(v);
-          byBlock.set(v.blockId, list);
-        }
-        const applyUpdate = (blockId, varName, rawVal) => {
-          editor.updatePreset((current) => {
-            const block = current.prompt_order?.find((b) => b.id === blockId);
-            const def = block?.variables?.find((d) => d.name === varName);
-            const coerced = def ? coercePresetVariableValue(def, rawVal) : rawVal;
-            const prevPv = current.metadata?.promptVariables ?? {};
-            return {
-              ...current,
-              metadata: {
-                ...current.metadata ?? {},
-                promptVariables: {
-                  ...prevPv,
-                  [blockId]: {
-                    ...prevPv[blockId] ?? {},
-                    [varName]: coerced
-                  }
-                }
-              }
-            };
+        this.send({ type: "update_config", config: { ...this.state.config, memoryRecallMode: target.dataset.value } });
+        return;
+      case "set_composer_mode_btn":
+        if (!target.dataset.value)
+          return;
+        this.send({ type: "update_config", config: { ...this.state.config, composerSendMode: target.dataset.value } });
+        return;
+      case "refresh_state":
+        this.showToast("info", "Syncing preset & state…");
+        this.send({ type: "get_state" });
+        return;
+      case "cast_filter":
+        this.ui.castFilter = target.dataset.filter ?? "all";
+        this.renderBody();
+        return;
+      case "codex_tab":
+        this.ui.codexTab = target.dataset.sub ?? "inventory";
+        this.renderBody();
+        return;
+      case "toggle_spoiler": {
+        const id = target.dataset.id;
+        if (!id)
+          return;
+        if (this.ui.revealedSpoilers.has(id))
+          this.ui.revealedSpoilers.delete(id);
+        else
+          this.ui.revealedSpoilers.add(id);
+        this.updateListOnly("cast");
+        return;
+      }
+      case "tap_choice": {
+        const id = target.dataset.id;
+        const choice = this.state.publicView.latestActions.find((a) => a.id === id);
+        if (!choice)
+          return;
+        const isDice = choice.source === "story" && choice.supportsChoiceDice && choice.kind && choice.modifier !== null;
+        if (isDice && choice.kind && choice.modifier !== null) {
+          this.send({
+            type: "register_choice_tap",
+            actionId: choice.id,
+            text: choice.text,
+            kind: choice.kind,
+            modifier: choice.modifier
           });
-        };
-        for (const [blockId, group] of byBlock.entries()) {
-          const card = el("div", "weft-v4-card");
-          card.append(el("div", "weft-v4-card-title", group[0].blockName));
-          for (const v of group) {
-            const row = el("div", "weft-v4-control-row");
-            if (v.type === "switch") {
-              if (ctx.components?.mountSwitch) {
-                const host = el("div");
-                mounts.track(
-                  ctx.components.mountSwitch(host, {
-                    label: v.label,
-                    checked: Number(v.value) === 1,
-                    onChange: (checked) => applyUpdate(blockId, v.name, checked ? 1 : 0)
-                  })
-                );
-                row.append(host);
-              } else {
-                const lbl = document.createElement("label");
-                lbl.className = "weft-v4-row";
-                lbl.style.justifyContent = "space-between";
-                const cb = document.createElement("input");
-                cb.type = "checkbox";
-                cb.checked = Number(v.value) === 1;
-                cb.onchange = () => applyUpdate(blockId, v.name, cb.checked ? 1 : 0);
-                lbl.append(el("span", "weft-v4-control-label", v.label), cb);
-                row.append(lbl);
-              }
-            } else if (v.type === "select" && v.options) {
-              row.append(el("div", "weft-v4-control-label", v.label));
-              if (ctx.components?.mountSelect) {
-                const host = el("div");
-                mounts.track(
-                  ctx.components.mountSelect(host, {
-                    value: String(v.value ?? ""),
-                    options: v.options.map((o) => ({ value: o.id, label: o.label || o.id })),
-                    onChange: (val) => applyUpdate(blockId, v.name, val)
-                  })
-                );
-                row.append(host);
-              } else {
-                const sel = document.createElement("select");
-                sel.className = "weft-v4-select";
-                for (const o of v.options) {
-                  const opt = document.createElement("option");
-                  opt.value = o.id;
-                  opt.textContent = o.label || o.id;
-                  if (o.id === String(v.value ?? "")) opt.selected = true;
-                  sel.append(opt);
-                }
-                sel.onchange = () => applyUpdate(blockId, v.name, sel.value);
-                row.append(sel);
-              }
-            } else if (v.type === "slider") {
-              row.append(el("div", "weft-v4-control-label", `${v.label}: ${v.value}`));
-              const rng = document.createElement("input");
-              rng.type = "range";
-              rng.min = String(v.min ?? 0);
-              rng.max = String(v.max ?? 100);
-              rng.step = String(v.step ?? 1);
-              rng.value = String(v.value ?? 0);
-              rng.onchange = () => applyUpdate(blockId, v.name, Number(rng.value));
-              row.append(rng);
-            } else {
-              row.append(el("div", "weft-v4-control-label", v.label));
-              const inp = document.createElement(v.type === "textarea" ? "textarea" : "input");
-              inp.className = "weft-v4-input";
-              inp.value = String(v.value ?? "");
-              inp.onchange = () => applyUpdate(blockId, v.name, inp.value);
-              row.append(inp);
-            }
-            card.append(row);
-          }
-          body.append(card);
+          this.composeText(`${choice.text} ${formatDiceTag(choice.kind)}`, true);
+        } else {
+          this.composeText(choice.text, true);
         }
-        container.append(body);
-      };
-      draw(editor.getState()?.preset ?? null);
-      const unsub = editor.onChange((st) => draw(st?.preset ?? null));
-      return () => {
-        unsub();
-        mounts.destroyAll();
-      };
-    }
-  });
-  return () => reg.destroy();
-}
-
-// src/frontend/quickActionsModal.ts
-function openWeftQuickActionsModal(ctx) {
-  if (!ctx.ui.showModal) return;
-  ctx.ui.showModal({
-    title: "Weft Quick Actions",
-    size: "sm",
-    render: (container, close) => {
-      container.className = "weft-v4-shell";
-      const wrap = el("div", "weft-v4-body");
-      const diceCard = el("div", "weft-v4-card weft-v4-card-accent");
-      diceCard.append(el("div", "weft-v4-card-title", "Roll Dice for Next Turn"));
-      const diceRow = el("div", "weft-v4-row");
-      for (const kind of ["bold", "subtle", "social", "observe", "combat", "luck"]) {
-        const btn = el("button", "weft-v4-btn weft-v4-btn-sm", kind);
-        btn.onclick = async () => {
-          const roll = await ctx.rpc.call(RPC_METHODS.QUEUE_ROLL, { kind });
-          ctx.ui.toast?.(`Rolled ${roll?.raw ?? kind}`, "info");
-          close();
-        };
-        diceRow.append(btn);
+        return;
       }
-      diceCard.append(diceRow);
-      wrap.append(diceCard);
-      const tsCard = el("div", "weft-v4-card");
-      tsCard.append(el("div", "weft-v4-card-title", "Timeskip"));
-      const tsRow = el("div", "weft-v4-row");
-      for (const dur of ["30 minutes", "2 hours", "Next morning", "Next day"]) {
-        const btn = el("button", "weft-v4-btn weft-v4-btn-sm", dur);
-        btn.onclick = async () => {
-          await ctx.rpc.call(RPC_METHODS.QUEUE_TIMESKIP, { duration: dur });
-          if (ctx.composer?.insertText) {
-            ctx.composer.insertText(`[Skip: ${dur}] `, { at: "start" });
-            ctx.composer.focus?.();
+      case "preset_timeskip": {
+        const span = target.dataset.span ?? "1 hour";
+        this.ui.timeskipSpan = span;
+        const input = this.bodyEl.querySelector('[data-bind="timeskipSpan"]');
+        if (input)
+          input.value = span;
+        return;
+      }
+      case "insert_timeskip": {
+        const span = this.ui.timeskipSpan.trim() || "1 hour";
+        const act = this.ui.timeskipActivity.trim();
+        this.composeText(act ? `[Skip: ${span} | ${act}]` : `[Skip: ${span}]`, false);
+        return;
+      }
+      case "set_world_arc_btn":
+        this.send({ type: "edit_world", patch: { arc: target.dataset.arc, locks: { arc: true } } });
+        return;
+      case "set_world_phase_btn":
+        this.send({ type: "edit_world", patch: { phase: target.dataset.phase, locks: { phase: true } } });
+        return;
+      case "save_world_scene": {
+        const clockEl = this.bodyEl.querySelector("#wc-edit-clock");
+        const placeEl = this.bodyEl.querySelector("#wc-edit-place");
+        const weatherEl = this.bodyEl.querySelector("#wc-edit-weather");
+        const clock = clockEl?.value.trim() ?? "";
+        const place = placeEl?.value.trim() ?? "";
+        const weather = weatherEl?.value.trim() ?? "";
+        const patch = {};
+        const locks = {};
+        if (clock) {
+          patch.clock = clock;
+          locks.clock = true;
+        }
+        if (place) {
+          patch.place = place;
+          locks.place = true;
+        }
+        patch.weather = weather;
+        locks.weather = Boolean(weather);
+        patch.locks = locks;
+        this.send({ type: "edit_world", patch });
+        return;
+      }
+      case "add_character": {
+        const nameEl = this.bodyEl.querySelector("#wc-add-npc-name");
+        const roleEl = this.bodyEl.querySelector("#wc-add-npc-role");
+        const name = nameEl?.value.trim() ?? "";
+        if (!name)
+          return;
+        this.send({ type: "add_character", name, patch: roleEl?.value.trim() ? { roles: [roleEl.value.trim()] } : {} });
+        if (nameEl)
+          nameEl.value = "";
+        if (roleEl)
+          roleEl.value = "";
+        return;
+      }
+      case "toggle_char_presence": {
+        const current = target.dataset.presence;
+        const next = current === "present" ? "offscreen" : "present";
+        this.send({ type: "edit_character", id: target.dataset.id, patch: { presence: next, locks: { presence: true } } });
+        return;
+      }
+      case "toggle_pin":
+        this.send({ type: "edit_character", id: target.dataset.id, patch: { pinned: target.dataset.pinned !== "1" } });
+        return;
+      case "toggle_char_lock": {
+        const field = target.dataset.field;
+        if (!field)
+          return;
+        this.send({ type: "edit_character", id: target.dataset.id, patch: { locks: { [field]: target.dataset.locked !== "1" } } });
+        return;
+      }
+      case "delete_character": {
+        const id = target.dataset.id;
+        if (!id)
+          return;
+        if (this.ui.pendingDeleteId !== id) {
+          this.ui.pendingDeleteId = id;
+          if (this.deleteResetTimer)
+            clearTimeout(this.deleteResetTimer);
+          this.deleteResetTimer = setTimeout(() => {
+            if (this.ui.pendingDeleteId === id) {
+              this.ui.pendingDeleteId = null;
+              this.updateListOnly("cast");
+            }
+          }, 4000);
+          this.updateListOnly("cast");
+          return;
+        }
+        this.ui.pendingDeleteId = null;
+        if (this.deleteResetTimer) {
+          clearTimeout(this.deleteResetTimer);
+          this.deleteResetTimer = null;
+        }
+        this.send({ type: "delete_character", id });
+        return;
+      }
+      case "nudge_meter": {
+        const id = target.dataset.id;
+        const meter = target.dataset.meter;
+        const delta = Number(target.dataset.delta ?? "0");
+        const npc = this.state.rawCast.characters.find((c) => c.id === id);
+        if (!npc || !meter)
+          return;
+        const next = Math.max(0, Math.min(100, (npc.meters[meter]?.value ?? 0) + delta));
+        this.send({ type: "edit_character", id, patch: { meters: { [meter]: next } } });
+        return;
+      }
+      case "add_thread": {
+        const input = this.bodyEl.querySelector("#wc-add-thread-text");
+        const text = input?.value.trim() ?? "";
+        if (!text)
+          return;
+        this.send({ type: "add_thread", text });
+        if (input)
+          input.value = "";
+        return;
+      }
+      case "set_thread_status":
+        this.send({ type: "set_thread_status", id: target.dataset.id, status: target.dataset.status });
+        return;
+      case "add_timer": {
+        const labelEl = this.bodyEl.querySelector("#wc-add-timer-label");
+        const turnsEl = this.bodyEl.querySelector("#wc-add-timer-turns");
+        const label = labelEl?.value.trim() ?? "";
+        const rawTurns = turnsEl?.value.trim() ?? "";
+        if (!label)
+          return;
+        const remainingTurns = rawTurns !== "" && Number.isFinite(Number(rawTurns)) ? Number(rawTurns) : null;
+        this.send({ type: "add_timer", label, remainingTurns });
+        if (labelEl)
+          labelEl.value = "";
+        if (turnsEl)
+          turnsEl.value = "";
+        return;
+      }
+      case "set_timer_status":
+        this.send({ type: "set_timer_status", id: target.dataset.id, status: target.dataset.status });
+        return;
+      case "dismiss_flag":
+        this.send({ type: "dismiss_flag", id: target.dataset.id });
+        return;
+      case "queue_audit_fix":
+        if (!target.dataset.id)
+          return;
+        this.send({ type: "queue_audit_fix", flagId: target.dataset.id });
+        return;
+      case "queue_director_note": {
+        const input = this.bodyEl.querySelector("#wc-director-note-input");
+        const text = input?.value.trim() ?? "";
+        if (!text) {
+          this.showToast("error", "Enter a nudge for the next turn.");
+          return;
+        }
+        this.send({ type: "queue_director_note", text, kind: "custom" });
+        if (input)
+          input.value = "";
+        return;
+      }
+      case "quick_director_note": {
+        const text = target.dataset.text?.trim() ?? "";
+        const kind = target.dataset.kind ?? "custom";
+        if (!text)
+          return;
+        this.send({ type: "queue_director_note", text, kind });
+        return;
+      }
+      case "remove_director_note":
+        if (!target.dataset.id)
+          return;
+        this.send({ type: "remove_director_note", id: target.dataset.id });
+        return;
+      case "clear_director_queue":
+        this.send({ type: "clear_director_queue" });
+        return;
+      case "copy_recap": {
+        const recapText = this.state.previouslyOn?.plainText ?? "";
+        if (!recapText) {
+          this.showToast("info", "No story recap available yet.");
+          return;
+        }
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(recapText).then(() => this.showToast("ok", "Recap copied to clipboard."), () => this.showToast("info", "Clipboard blocked — recap logged to console."));
+        } else {
+          console.log(`[Weft Recap]
+` + recapText);
+          this.showToast("info", "Recap printed to console.");
+        }
+        return;
+      }
+      case "set_theme": {
+        const theme = target.dataset.theme;
+        this.send({ type: "update_config", config: { ...this.state.config, theme } });
+        return;
+      }
+      case "set_home_preset": {
+        const preset = target.dataset.preset ?? "adaptive";
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, homeLayout: { ...HOME_LAYOUT_PRESETS[preset] } }
+        });
+        return;
+      }
+      case "toggle_home_card": {
+        const cardId = target.dataset.card;
+        if (!cardId)
+          return;
+        const cur = new Set(this.state.config.homeLayout.hidden);
+        if (cur.has(cardId))
+          cur.delete(cardId);
+        else
+          cur.add(cardId);
+        this.send({
+          type: "update_config",
+          config: {
+            ...this.state.config,
+            homeLayout: { ...this.state.config.homeLayout, hidden: [...cur] }
           }
-          ctx.ui.toast?.(`Queued timeskip: ${dur}`, "info");
-          close();
-        };
-        tsRow.append(btn);
+        });
+        return;
       }
-      tsCard.append(tsRow);
-      wrap.append(tsCard);
-      const rbBtn = el("button", "weft-v4-btn", "Rebuild State from Chat");
-      rbBtn.onclick = async () => {
-        await ctx.rpc.call(RPC_METHODS.REBUILD_CHAT);
-        ctx.ui.toast?.("Weft state rebuilt from chat history", "success");
-        close();
-      };
-      wrap.append(rbBtn);
-      container.append(wrap);
+      case "toggle_surprise_source": {
+        const key = target.dataset.key;
+        if (!key)
+          return;
+        this.send({
+          type: "update_config",
+          config: {
+            ...this.state.config,
+            surpriseSources: {
+              ...this.state.config.surpriseSources,
+              [key]: !this.state.config.surpriseSources[key]
+            }
+          }
+        });
+        return;
+      }
+      case "apply_preset_fix": {
+        const blockId = target.dataset.block;
+        const name = target.dataset.name;
+        const rawVal = target.dataset.value ?? "";
+        const value = target.dataset.kind === "number" ? Number(rawVal) : rawVal;
+        if (!blockId || !name)
+          return;
+        if (!this.markBusy("apply_preset_fix"))
+          return;
+        this.send({ type: "apply_preset_fix", change: { blockId, name, value } });
+        return;
+      }
+      case "merge_conflicts":
+        if (!this.markBusy("merge_conflicts"))
+          return;
+        this.send({ type: "merge_conflicts" });
+        return;
+      case "restore_backup":
+        this.send({ type: "restore_backup", backupId: target.dataset.id });
+        return;
+      case "test_decision":
+        if (!this.markBusy("test_decision"))
+          return;
+        this.ui.decisionTestMessage = "Testing connection…";
+        this.ui.decisionTestOk = null;
+        this.renderBody();
+        this.send({ type: "test_decision" });
+        return;
+      case "refresh_decision_connections":
+        if (!this.markBusy("refresh_decision_connections"))
+          return;
+        this.send({ type: "refresh_decision_connections" });
+        return;
+      case "refresh_decision_models":
+        if (!this.markBusy("refresh_decision_models"))
+          return;
+        this.send({
+          type: "refresh_decision_models",
+          connectionId: this.state.config.decisionConnectionId || undefined
+        });
+        return;
+      case "save_decision_conn_id": {
+        const input = this.bodyEl.querySelector("#wc-decision-conn-input");
+        const nextId = input?.value.trim() ?? "";
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, decisionConnectionId: nextId, decisionModel: "" }
+        });
+        this.showToast("ok", nextId ? "Decision connection ID saved." : "Using Lumiverse default connection.");
+        return;
+      }
+      case "save_decision_model_id": {
+        const input = this.bodyEl.querySelector("#wc-decision-model-input");
+        const nextModel = input?.value.trim() ?? "";
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, decisionModel: nextModel }
+        });
+        this.showToast("ok", nextModel ? `Decision model set to ${nextModel}.` : "Using connection default model.");
+        return;
+      }
+      case "clear_decision_model_id":
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, decisionModel: "" }
+        });
+        this.showToast("ok", "Reset to connection default model.");
+        return;
+      case "recover_chat":
+        if (!this.markBusy("recover_chat"))
+          return;
+        this.send({ type: "recover_chat", mode: target.dataset.mode ?? "full" });
+        return;
+      case "migrate_v3":
+        if (!this.markBusy("migrate_v3"))
+          return;
+        this.send({ type: "migrate_v3" });
+        return;
+      case "export_backup":
+        this.send({ type: "export_backup" });
+        return;
+      case "import_backup": {
+        const box = this.bodyEl.querySelector("#wc-import-backup-json");
+        const json = box?.value.trim() ?? "";
+        if (!json) {
+          this.showToast("error", "Paste backup JSON first.");
+          return;
+        }
+        if (!this.markBusy("import_backup"))
+          return;
+        this.send({ type: "import_backup", json });
+        return;
+      }
+      case "copy_diagnostics": {
+        const sr = this.shellEl.getBoundingClientRect();
+        const pr = this.root.parentElement;
+        const pStyle = pr && typeof window !== "undefined" ? window.getComputedStyle(pr) : null;
+        const padTop = pStyle ? Math.round(Number.parseFloat(pStyle.paddingTop) || 0) : 0;
+        const padBot = pStyle ? Math.round(Number.parseFloat(pStyle.paddingBottom) || 0) : 0;
+        const uiScale = this.readUiScale();
+        const layoutLine = typeof window !== "undefined" ? `Layout: shell=${Math.round(sr.height)} top=${Math.round(sr.top)} ih=${window.innerHeight} vv=${Math.round(window.visualViewport?.height ?? 0)} ph=${pr?.clientHeight ?? 0} pad=${padTop}/${padBot} s=${uiScale.toFixed(2)} pov=${pStyle?.overflowY ?? "?"}` : "Layout: n/a";
+        const report = [
+          `Weft Companion v${this.state.version}`,
+          `Turn: ${this.state.publicView.turn}`,
+          `Chat bound: ${this.state.chatId !== "__preview__" ? "yes" : "no"}`,
+          `Preset: ${this.state.preset.isWeft ? this.state.preset.hasNpcLives ? "Weft v1.4.1" : "Weft" : this.state.preset.presetId ? "non-weft" : `none (${this.state.preset.error ?? "unlinked"})`}`,
+          `Decisions API: ${this.state.capabilities.decisions ? "present" : "missing"}`,
+          `Decision connections: ${this.state.decisionCatalog?.connections.length ?? 0} (supported=${this.state.decisionCatalog?.supported ? "yes" : "no"})`,
+          `Decision selection: conn=${this.state.config.decisionConnectionId ? "custom" : "default"}, model=${this.state.config.decisionModel || "default"}`,
+          `Profile: ${this.state.config.decisionProfile}`,
+          layoutLine,
+          `Events: ${this.state.diagnostics.recent.slice(-12).map((e) => `${e.area}:${e.state}:${e.code}`).join(", ")}`
+        ].join(`
+`);
+        navigator.clipboard?.writeText(report).then(() => this.showToast("ok", "Privacy-safe diagnostic report copied."), () => this.showToast("info", "Diagnostics printed to console."));
+        return;
+      }
     }
-  });
+  };
+  handleChange = (event) => {
+    const el = event.target;
+    if (!el || !this.state)
+      return;
+    const action = el.dataset.action;
+    if (!action)
+      return;
+    if (action === "set_composer_mode" && el instanceof HTMLSelectElement) {
+      this.send({ type: "update_config", config: { ...this.state.config, composerSendMode: el.value } });
+    } else if (action === "set_decision_profile" && el instanceof HTMLSelectElement) {
+      this.send({ type: "update_config", config: { ...this.state.config, decisionProfile: el.value } });
+    } else if (action === "set_decision_connection" && el instanceof HTMLSelectElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, decisionConnectionId: el.value.trim(), decisionModel: "" }
+      });
+    } else if (action === "set_decision_model" && el instanceof HTMLSelectElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, decisionModel: el.value.trim() }
+      });
+    } else if (action === "set_recall_mode" && el instanceof HTMLSelectElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, memoryRecallMode: el.value }
+      });
+    } else if (action === "toggle_recall_secrets" && el instanceof HTMLInputElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, memoryRecallIncludeSecrets: el.checked }
+      });
+    } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {
+      const key = el.dataset.key;
+      if (!key)
+        return;
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          features: { ...this.state.config.features, [key]: el.checked }
+        }
+      });
+    } else if (action === "set_ownership" && el instanceof HTMLSelectElement) {
+      const key = el.dataset.key;
+      if (!key)
+        return;
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, ownership: { ...this.state.config.ownership, [key]: el.value } }
+      });
+    } else if (action === "toggle_module" && el instanceof HTMLInputElement) {
+      const id = el.dataset.id;
+      const modules = this.state.modules.map((m) => m.id === id ? { ...m, enabled: el.checked } : m);
+      this.send({ type: "save_modules", modules });
+    } else if (action === "edit_module_content" && el instanceof HTMLTextAreaElement) {
+      const id = el.dataset.id;
+      const modules = this.state.modules.map((m) => m.id === id ? { ...m, content: el.value } : m);
+      this.send({ type: "save_modules", modules });
+    } else if (action === "set_preset_var_switch" && el instanceof HTMLInputElement) {
+      this.send({
+        type: "set_preset_vars",
+        changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.checked ? 1 : 0 }]
+      });
+    } else if (action === "set_preset_var_select" && el instanceof HTMLSelectElement) {
+      this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.value }] });
+    } else if (action === "set_preset_var_number" && el instanceof HTMLInputElement) {
+      const num = Number(el.value);
+      if (Number.isFinite(num)) {
+        this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: num }] });
+      }
+    } else if (action === "set_preset_var_text" && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+      this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.value }] });
+    }
+  };
+  handleInput = (event) => {
+    const el = event.target;
+    if (!el)
+      return;
+    if (el.type === "range" && el.dataset.action === "set_preset_var_number") {
+      const pill = el.nextElementSibling;
+      if (pill)
+        pill.textContent = el.value;
+      return;
+    }
+    const bind = el.dataset?.bind;
+    if (!bind)
+      return;
+    if (bind === "timeskipSpan") {
+      this.ui.timeskipSpan = el.value;
+      return;
+    }
+    if (bind === "timeskipActivity") {
+      this.ui.timeskipActivity = el.value;
+      return;
+    }
+    let listKind = null;
+    if (bind === "castSearch") {
+      this.ui.castSearch = el.value;
+      listKind = "cast";
+    } else if (bind === "codexSearch") {
+      this.ui.codexSearch = el.value;
+      listKind = "codex";
+    } else if (bind === "presetSearch") {
+      this.ui.presetSearch = el.value;
+      listKind = "preset";
+    }
+    if (listKind) {
+      if (this.searchRaf !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(this.searchRaf);
+      }
+      const target = listKind;
+      if (typeof window !== "undefined") {
+        this.searchRaf = window.requestAnimationFrame(() => {
+          this.searchRaf = null;
+          this.updateListOnly(target);
+        });
+      } else {
+        this.updateListOnly(target);
+      }
+    }
+  };
+  handleToggle = (event) => {
+    const details = event.target;
+    const key = details?.dataset?.section;
+    if (!details || !key)
+      return;
+    if (details.open)
+      this.ui.openSections.add(key);
+    else
+      this.ui.openSections.delete(key);
+  };
 }
 
 // src/frontend.ts
-function activateFrontend(ctx) {
-  const tabHandle = ctx.ui.registerDrawerTab({
-    id: "weft_companion_drawer",
+var cleanupFns = [];
+function setup(ctx) {
+  ctx.deferReady?.();
+  cleanupFns = [];
+  let activeChatId = ctx.composer?.getState?.().chatId ?? null;
+  let shell = null;
+  let presetTabRoot = null;
+  const drawerTab = ctx.ui?.registerDrawerTab?.({
+    id: "weft_companion",
     title: "Weft Companion",
     shortName: "Weft",
-    icon: "book-open"
+    description: "Crimson Journal: live cast, world clock, codex, actions, preset bridge and Decision Director.",
+    keywords: ["weft", "slowburn", "journal", "codex", "relations", "timeskip", "cyoa"],
+    iconSvg: ICONS.inputAction
   });
-  const drawer = new WeftDrawerApp(ctx, tabHandle);
-  const inputAction = ctx.ui.registerInputBarAction?.({
-    id: "weft_quick_actions",
-    label: "Weft Quick Actions",
-    icon: "sparkles",
-    onClick: () => openWeftQuickActionsModal(ctx)
-  });
-  const destroyPresetTab = registerWeftPresetEditorTab(ctx);
-  return {
-    destroy() {
-      drawer.destroy();
-      inputAction?.destroy();
-      destroyPresetTab?.();
+  const mountRoot = drawerTab?.root ?? drawerTab?.element ?? null;
+  if (mountRoot) {
+    shell = new WeftJournalShell(ctx, mountRoot);
+    if (drawerTab?.onActivate) {
+      let activateTimers = [];
+      const unsubActivate = drawerTab.onActivate(() => {
+        for (const t of activateTimers)
+          clearTimeout(t);
+        activateTimers = [];
+        shell?.scheduleMeasure();
+        activateTimers.push(setTimeout(() => shell?.scheduleMeasure(), 120));
+        activateTimers.push(setTimeout(() => shell?.scheduleMeasure(), 350));
+        const liveChatId = ctx.composer?.getState ? ctx.composer.getState().chatId ?? null : activeChatId;
+        activeChatId = liveChatId;
+        ctx.sendToBackend({ type: "get_state", chatId: liveChatId });
+      });
+      cleanupFns.push(() => {
+        for (const t of activateTimers)
+          clearTimeout(t);
+        activateTimers = [];
+      });
+      if (unsubActivate)
+        cleanupFns.push(unsubActivate);
     }
+    cleanupFns.push(() => shell?.destroy());
+    if (drawerTab?.destroy)
+      cleanupFns.push(() => drawerTab.destroy?.());
+  }
+  const inputAction = ctx.ui?.registerInputBarAction?.({
+    id: "weft_open",
+    label: "Weft Journal",
+    iconSvg: ICONS.inputAction,
+    enabled: true
+  });
+  if (inputAction) {
+    const unsubClick = inputAction.onClick?.(() => {
+      drawerTab?.activate?.();
+    });
+    if (unsubClick)
+      cleanupFns.push(unsubClick);
+    if (inputAction.destroy)
+      cleanupFns.push(() => inputAction.destroy?.());
+  }
+  const presetTab = ctx.ui?.registerPresetEditorTab?.({
+    id: "weft_bridge",
+    title: "Weft Bridge",
+    guide: "Live compatibility summary and conflict status for Weft Companion."
+  });
+  if (presetTab?.root) {
+    presetTabRoot = presetTab.root;
+    presetTabRoot.textContent = "Weft Companion Bridge ready — open the Weft drawer to inspect or merge conflicts.";
+    if (presetTab.destroy)
+      cleanupFns.push(() => presetTab.destroy?.());
+  }
+  const updatePresetTabSummary = (payload) => {
+    if (!presetTabRoot)
+      return;
+    const conflicts = payload.conflicts.conflicts.filter((c) => c.severity === "conflict").length;
+    const version = payload.preset.hasNpcLives ? "v1.4.1" : payload.preset.versionHint ?? (payload.preset.isWeft ? "Weft" : "non-Weft");
+    presetTabRoot.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding:14px;display:flex;flex-direction:column;gap:8px;font-size:14px;";
+    const title = document.createElement("strong");
+    title.textContent = `Weft Companion Bridge · ${version}`;
+    const info = document.createElement("div");
+    info.textContent = !payload.preset.presetId ? `No active preset linked (${payload.preset.error ?? "unlinked"}).` : payload.preset.isWeft ? `${payload.preset.variables.length} schema variables synced · ${conflicts} conflict(s).` : "Active preset is not Weft Slow Burn (read-only mode).";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Open Weft Companion";
+    btn.style.cssText = "min-height:44px;padding:0 14px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;font-weight:600;cursor:pointer;align-self:flex-start;";
+    btn.addEventListener("click", () => drawerTab?.activate?.());
+    wrap.append(title, info, btn);
+    presetTabRoot.appendChild(wrap);
   };
+  const unsubBackend = ctx.onBackendMessage((raw) => {
+    if (!raw || typeof raw !== "object")
+      return;
+    const payload = raw;
+    const type = payload.type;
+    if ((type === "init_state" || type === "state_updated") && payload.publicView) {
+      const statePayload = payload;
+      const isChatSwitch = statePayload.reason === "chat_switch";
+      if (isChatSwitch) {
+        activeChatId = statePayload.chatId && statePayload.chatId !== "__preview__" ? statePayload.chatId : null;
+      } else if (statePayload.chatId && activeChatId && statePayload.chatId !== "__preview__" && statePayload.chatId !== activeChatId) {
+        return;
+      } else if (!activeChatId && statePayload.chatId && statePayload.chatId !== "__preview__") {
+        activeChatId = statePayload.chatId;
+      }
+      shell?.update(statePayload);
+      updatePresetTabSummary(statePayload);
+      const flagCount = statePayload.auditFlags.filter((f) => !f.dismissed).length;
+      drawerTab?.setBadge?.(flagCount > 0 ? String(flagCount) : null);
+    } else if (type === "toast") {
+      const level = payload.level === "ok" || payload.level === "error" ? payload.level : "info";
+      shell?.showToast(level, String(payload.text ?? ""));
+    } else if (type === "decision_test") {
+      shell?.setDecisionTest(Boolean(payload.ok), String(payload.message ?? ""));
+    } else if (type === "backup_export" && typeof payload.json === "string") {
+      shell?.exportBackupJson(payload.json);
+    }
+  });
+  cleanupFns.push(unsubBackend);
+  if (ctx.composer?.onChange && Number(ctx.host?.capabilities?.["composer-v1"] ?? 1) >= 1) {
+    const unsubComposer = ctx.composer.onChange((st) => {
+      const nextId = st.chatId ?? null;
+      if (nextId !== activeChatId) {
+        activeChatId = nextId;
+        ctx.sendToBackend({ type: "get_state", chatId: activeChatId });
+      }
+    });
+    cleanupFns.push(unsubComposer);
+  }
+  ctx.ready?.();
+  ctx.sendToBackend({ type: "get_state", chatId: activeChatId });
+  if (!activeChatId && ctx.composer?.getState) {
+    let tries = 0;
+    const timer = setInterval(() => {
+      const id = ctx.composer?.getState?.().chatId ?? null;
+      if (id) {
+        activeChatId = id;
+        ctx.sendToBackend({ type: "get_state", chatId: id });
+      }
+      if (id || ++tries >= 40)
+        clearInterval(timer);
+    }, 1500);
+    cleanupFns.push(() => clearInterval(timer));
+  }
+  return () => teardown(ctx);
+}
+function teardown(ctx) {
+  for (const fn of cleanupFns) {
+    try {
+      fn();
+    } catch {}
+  }
+  cleanupFns = [];
+  ctx?.dom?.cleanup?.();
 }
 export {
-  activateFrontend as default
+  setup,
+  teardown
 };

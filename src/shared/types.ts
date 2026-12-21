@@ -1,377 +1,223 @@
-import type { PromptVariableType, PromptVariableOptionDTO } from './spindle';
+export type FallSpeed = 'realistic' | 'slow' | 'moderate' | 'fast';
+export type SexPace = 'quick' | 'normal' | 'linger' | 'drawn';
+export type IntimacyGate = 'earned' | 'open' | 'override';
+export type DiceMode = 'off' | 'choices' | 'player' | 'everyone';
+export type ReplyLength = 'short' | 'medium' | 'long' | 'brief';
+export type EndingType = 'question_or_offer' | 'action_beat' | 'dialogue' | 'atmosphere';
+export type StoryArc = 'setup' | 'escalation' | 'complication' | 'crisis' | 'resolution';
+export type StoryPhase = 'Early Simmer' | 'Building' | 'Midpoint Tension' | 'Climax' | 'Breather';
+export type SurpriseSource = 'anatomy' | 'powers' | 'personality' | 'initiative' | 'setting' | 'mishap';
 
-export type OwnershipMode = 'preset' | 'assisted' | 'extension';
-
-export interface OwnershipConfig {
-  sceneClock: OwnershipMode;
-  worldState: OwnershipMode;
-  relations: OwnershipMode;
-  status: OwnershipMode;
-  choices: OwnershipMode;
-  dice: OwnershipMode;
-  timeskip: OwnershipMode;
+export interface WeftVars {
+  content_mode: 'explicit' | 'fade' | 'clean';
+  card_theme: string;
+  bubble_style: 'off' | 'card' | 'rail' | 'novel' | 'letter';
+  pace: 'slow' | 'steady' | 'brisk';
+  reply_length: ReplyLength;
+  paragraph_cap: number;
+  fall_speed: FallSpeed;
+  intimacy_gate: IntimacyGate;
+  sex_pace: SexPace;
+  surprise_chance: number;
+  dice_mode: DiceMode;
+  interrupt_rate: 'never' | 'rare' | 'normal' | 'often';
+  backbone: 'standard' | 'strong' | 'unyielding';
+  address_culture: 'auto' | 'indian' | 'western';
+  language: string;
+  system_mode: 'off' | 'on';
+  anti_slop: 'off' | 'standard' | 'strict';
 }
 
-export interface DecisionDirectorConfig {
+export interface ExtensionConfig {
   enabled: boolean;
-  preTurnEnabled: boolean;
-  postTurnEnabled: boolean;
-  connectionId: string;
-  model: string;
-  timeoutMs: number;
-  confidenceThreshold: number;
-  maxInjectedModules: number;
+  decisionConnectionId: string;
+  decisionModel: string;
+  /** True once the user has pressed "Save Default"; Reset is disabled until then so it can never overwrite the preset with built-in guesses. */
+  defaultsSaved: boolean;
+  features: {
+    preTurnDirector: boolean;
+    dynamicModuleRouter: boolean;
+    slowBurnGatekeeper: boolean;
+    surpriseRoller: boolean;
+    diceArbiter: boolean;
+    postTurnStateEngine: boolean;
+    semanticAuditor: boolean;
+    clockValidator: boolean;
+    xmlAutoHealer: boolean;
+    slopTelemetry: boolean;
+  };
+  surpriseSources: Record<SurpriseSource, boolean>;
+  thresholds: {
+    ooc: number;
+    moduleRoute: number;
+    intimacyGate: number;
+    diceTrigger: number;
+    timerTrigger: number;
+    interruptTrigger: number;
+    milestone: number;
+    auditFlag: number;
+  };
+  intimacyThresholds: {
+    minBond: number;
+    minSpark: number;
+  };
+  defaultWeftVars: WeftVars;
 }
 
-export interface GuardrailsConfig {
-  healUnclosedTags: boolean;
-  enforceClockContinuity: boolean;
-  preserveLoreDefinitions: boolean;
-  stripRollTagsFromHistory: boolean;
-  cacheSafeInjection: boolean;
-}
-
-export interface UiConfig {
-  theme: string;
-  compactCards: boolean;
-  showDiagnostics: boolean;
-  showSecretsByDefault: boolean;
-}
-
-export interface WeftConfig {
-  schemaVersion: 4;
-  ownership: OwnershipConfig;
-  decisionDirector: DecisionDirectorConfig;
-  guardrails: GuardrailsConfig;
-  ui: UiConfig;
-}
-
-export interface DynamicModule {
-  id: string;
+export interface NpcRecord {
   name: string;
-  category: string;
-  enabled: boolean;
-  threshold: number;
-  question: string;
-  directive: string;
-}
-
-export interface ClockState {
-  weekday: string;
-  day: number | null;
-  month: string;
-  time24: string;
-  minutesOfDay: number | null;
-  rawDateLabel: string;
-  dayIndex: number;
-}
-
-export interface SceneState {
-  location: string;
+  role: string;
+  address: string;
   mood: string;
-  style: 'cine' | 'slim' | 'plain';
-  theme: string;
-  raw: string;
-  clock: ClockState;
-  updatedAtTurn: number;
-}
-
-export interface QuestObjective {
-  text: string;
-  done: boolean;
-}
-
-export interface QuestEntry {
-  id: string;
-  title: string;
-  objectives: QuestObjective[];
-  reward: string;
-  penalty: string;
-  status: 'active' | 'completed' | 'failed';
-  updatedAtTurn: number;
-}
-
-export interface PlayerStatusState {
-  name: string;
-  level: number | null;
-  hp: string;
-  mp: string;
-  sp: string;
-  xp: string;
-  stats: Record<string, string>;
-  points: number | null;
-  cash: string;
-  weapons: string[];
-  bag: string[];
-  effects: Array<{ name: string; remainingTurns: number | null; raw: string }>;
-  quests: QuestEntry[];
-  location: string;
-  appearance: string;
-  extraFields: Record<string, string>;
-}
-
-export interface RelationLink {
-  target: string;
-  label: string;
-  attitude: string;
-  raw: string;
-}
-
-export interface CastMemberState {
-  id: string;
-  name: string;
-  isPc: boolean;
-  location: string;
-  mood: string;
-  bond: number | null;
-  spark: number | null;
-  heat: number | null;
-  thinking: string;
   want: string;
-  secret: string;
-  offscreen: string;
-  relations: RelationLink[];
-  attributes: string[];
-  extraFields: Record<string, string>;
-  lastSeenTurn: number;
+  secret?: string;
+  bond: number;
+  spark: number;
+  heat: number;
+  color: string;
+  present: boolean;
+  lastUpdatedTurn: number;
 }
 
-export interface WorldThread {
+export interface StoryTimer {
   id: string;
+  label: string;
+  kind: 'thread' | 'seed' | 'timer';
+  dueHint?: string;
+  resolved: boolean;
+  createdAtTurn: number;
+  lastFiredTurn?: number;
+}
+
+export interface CodexItem {
+  id: string;
+  kind: 'got' | 'found' | 'clue' | 'lost';
   text: string;
-  status: 'active' | 'resolved';
-  updatedAtTurn: number;
-}
-
-export interface WorldSeed {
-  id: string;
-  label: string;
-  count: number;
-  max: number | null;
-  raw: string;
-  updatedAtTurn: number;
-}
-
-export interface WorldTimer {
-  id: string;
-  label: string;
-  remaining: number;
-  unit: string;
-  expired: boolean;
-  raw: string;
-  updatedAtTurn: number;
-}
-
-export interface TimeskipRecord {
   turn: number;
-  duration: string;
-  summary: string;
-  raw: string;
-}
-
-export interface WorldLedgerState {
-  arc: string;
-  phase: string;
-  threads: WorldThread[];
-  seeds: WorldSeed[];
-  timers: WorldTimer[];
-  timeskips: TimeskipRecord[];
 }
 
 export interface LoreEntry {
   term: string;
   definition: string;
-  firstSeenTurn: number;
-  lastSeenTurn: number;
+  turn: number;
 }
 
-export interface ItemCardEntry {
+export interface PropEntry {
   id: string;
+  tag: string;
   title: string;
-  kind: string;
-  theme: string;
-  description: string;
-  detail: string;
+  content: string;
   turn: number;
 }
 
-export interface NoticeEntry {
+export interface TimeskipRecord {
   id: string;
-  kind: string;
-  text: string;
+  from: string;
+  length: string;
+  to: string;
+  summary: string;
   turn: number;
 }
 
-export interface DocumentArtifact {
-  id: string;
-  kind: 'note' | 'sign' | 'screen' | 'record';
-  title: string;
-  from?: string;
-  theme?: string;
-  body: string;
-  turn: number;
-}
-
-export interface CommsMessage {
-  sender: string;
-  text: string;
-  timestamp?: string;
-  isSelf?: boolean;
-}
-
-export interface CommsThread {
-  id: string;
-  platform: 'phone' | 'discord' | 'twitter';
-  title: string;
-  participants: string[];
-  messages: CommsMessage[];
-  replies: string[];
-  turn: number;
-}
-
-export interface DiceRollEntry {
-  id: string;
-  source: 'player' | 'model';
-  kind: string;
-  expression: string;
-  roll: number | null;
-  total: number | null;
-  outcome: string;
-  raw: string;
-  turn: number;
-}
-
-export interface InnerChatterEntry {
-  id: string;
-  speaker: string;
-  text: string;
-  turn: number;
-}
-
-export interface ChoiceOption {
+export interface CyoaChoice {
   index: number;
   kind: string;
-  action: string;
-  speech: string;
+  heat: number;
+  text: string;
   stakes: string;
   requirement: string;
+  modifier: number;
+}
+
+export interface StatusWindowData {
+  hp?: string;
+  mp?: string;
+  sp?: string;
+  xp?: string;
+  points: number;
+  stats: Record<string, number>;
+  gear: string[];
+  skills: string[];
+  effects: string[];
+  quests: string[];
+  cash?: string;
+  updatedTurn: number;
+}
+
+export interface SceneClock {
+  weekday: string;
+  day: number;
+  month: string;
+  hour: number;
+  minute: number;
   raw: string;
 }
 
-export interface CodexState {
-  lore: Record<string, LoreEntry>;
-  items: ItemCardEntry[];
-  notices: NoticeEntry[];
-  artifacts: DocumentArtifact[];
-  comms: CommsThread[];
-  diceLog: DiceRollEntry[];
-  chatter: InnerChatterEntry[];
+export interface AuditFlag {
+  code: 'godmode' | 'omniscience' | 'address_slip' | 'backbone_fold' | 'clock_drift' | 'length_overshoot';
+  label: string;
+  confidence: number;
+  detail: string;
+  dismissed?: boolean;
 }
 
-export interface ProcessedMessageStamp {
-  messageId: string;
-  swipeId: string;
-  contentHash: string;
-  turnNumber: number;
-  processedAt: number;
+export interface TurnTelemetry {
+  turn: number;
+  messageId?: string;
+  words: number;
+  paragraphs: number;
+  wordCap: number;
+  paragraphCap: number;
+  slopHits: string[];
+  clockWarning?: string;
+  auditFlags: AuditFlag[];
 }
 
-export interface DiagnosticsSnapshot {
-  lastPreTurnAt: number | null;
-  lastPostTurnAt: number | null;
-  lastGenerationType: string;
-  decisionCapabilityAvailable: boolean;
-  lastDecisionLatencyMs: number | null;
-  lastDecisionMode: 'model' | 'fallback' | 'skipped';
-  lastDecisionError: string | null;
-  lastInjectedModules: string[];
-  lastPresetId: string | null;
-  lastPresetSyncError: string | null;
-  healedTagCount: number;
-  clockRolloverWarnings: string[];
+export interface DecisionLogEntry {
+  phase: 'pre' | 'post';
+  turn: number;
+  model?: string;
+  summary: string;
+  injectedModules?: string[];
+  diceRoll?: string;
+  meterDeltas?: { bond: number; spark: number; heat: number; milestone: boolean; focus?: string };
+  timestamp: string;
+}
+
+
+export interface PresetSyncInfo {
+  connected: boolean;
+  presetId: string | null;
+  presetName: string;
+  isWeftPreset: boolean;
+  presetVars: Record<string, unknown>;
+  /** Read-only notes about how the companion cooperates with the preset's own features. */
+  notes: string[];
 }
 
 export interface ChatState {
-  schemaVersion: 4;
   chatId: string;
   turnCount: number;
-  scene: SceneState;
-  player: PlayerStatusState;
-  cast: Record<string, CastMemberState>;
-  world: WorldLedgerState;
-  codex: CodexState;
-  choices: ChoiceOption[];
-  processedMessages: Record<string, ProcessedMessageStamp>;
-  pendingRoll: DiceRollEntry | null;
-  pendingTimeskip: string | null;
-  diagnostics: DiagnosticsSnapshot;
-  updatedAt: number;
-}
-
-export interface ParsedTurn {
-  healed: boolean;
-  healedTags: string[];
-  scene: Omit<SceneState, 'updatedAtTurn'> | null;
-  pcFields: Record<string, string>;
-  npcs: Array<{
-    name: string;
-    fields: Record<string, string>;
-  }>;
-  offscreen: Array<{
-    name: string;
-    activity: string;
-    bond: number | null;
-    spark: number | null;
-  }>;
-  relations: Array<{
-    name: string;
-    links: RelationLink[];
-    attributes: string[];
-  }>;
-  status: Partial<PlayerStatusState> | null;
-  threads: string[];
-  seeds: Array<{ label: string; count: number; max: number | null; raw: string }>;
-  timers: Array<{ label: string; remaining: number; unit: string; raw: string }>;
-  arc: string | null;
-  phase: string | null;
-  timeskips: Array<{ duration: string; summary: string; raw: string }>;
-  choices: ChoiceOption[];
-  lore: Array<{ term: string; definition: string }>;
-  items: Array<Omit<ItemCardEntry, 'id' | 'turn'>>;
-  notices: Array<{ kind: string; text: string }>;
-  artifacts: Array<Omit<DocumentArtifact, 'id' | 'turn'>>;
-  comms: Array<Omit<CommsThread, 'id' | 'turn'>>;
-  dice: Array<Omit<DiceRollEntry, 'id' | 'turn'>>;
-  chatter: Array<{ speaker: string; text: string }>;
-}
-
-export interface PresetVariableInfo {
-  blockId: string;
-  blockName: string;
-  name: string;
-  label: string;
-  type: PromptVariableType;
-  value: unknown;
-  options?: PromptVariableOptionDTO[];
-  min?: number;
-  max?: number;
-  step?: number;
-}
-
-export interface PresetBridgeSnapshot {
-  presetId: string | null;
-  presetName: string;
-  source: string;
-  cacheRevision: number | null;
-  variables: PresetVariableInfo[];
-  error?: string;
-}
-
-export interface DecisionPreTurnResult {
-  mode: 'model' | 'fallback' | 'skipped';
-  latencyMs: number;
-  activatedModules: DynamicModule[];
-  pacingCue: string;
-  tensionScore: number | null;
-  error?: string;
+  intimacyTurnCount: number;
+  consecutiveLengthOvershoots: number;
+  clock: SceneClock | null;
+  place: string;
+  weather: string;
+  arc: StoryArc;
+  phase: StoryPhase;
+  recentEndings: EndingType[];
+  npcs: Record<string, NpcRecord>;
+  timers: StoryTimer[];
+  timeskips: TimeskipRecord[];
+  items: CodexItem[];
+  lore: LoreEntry[];
+  props: PropEntry[];
+  lastChoices: CyoaChoice[];
+  statusWindow: StatusWindowData | null;
+  decisionLog: DecisionLogEntry[];
+  weftVars: WeftVars;
+  lastTelemetry: TurnTelemetry | null;
+  presetSync?: PresetSyncInfo;
+  /** State as it was before the last reply was processed, so a swipe/regenerate of the same message can be undone first. */
+  turnSnapshot?: { messageId: string; data: string };
 }

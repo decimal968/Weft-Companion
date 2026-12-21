@@ -1,35 +1,58 @@
 {
-  "schemaVersion": 4,
-  "ownership": {
-    "sceneClock": "assisted",
-    "worldState": "assisted",
-    "relations": "assisted",
-    "status": "assisted",
-    "choices": "assisted",
-    "dice": "assisted",
-    "timeskip": "assisted"
+  "enabled": true,
+  "decisionConnectionId": "",
+  "decisionModel": "",
+  "features": {
+    "preTurnDirector": true,
+    "dynamicModuleRouter": true,
+    "slowBurnGatekeeper": true,
+    "surpriseRoller": true,
+    "diceArbiter": true,
+    "postTurnStateEngine": true,
+    "semanticAuditor": true,
+    "clockValidator": true,
+    "xmlAutoHealer": true,
+    "slopTelemetry": true
   },
-  "decisionDirector": {
-    "enabled": true,
-    "preTurnEnabled": true,
-    "postTurnEnabled": false,
-    "connectionId": "",
-    "model": "",
-    "timeoutMs": 12000,
-    "confidenceThreshold": 0.55,
-    "maxInjectedModules": 2
+  "surpriseSources": {
+    "anatomy": true,
+    "powers": true,
+    "personality": true,
+    "initiative": true,
+    "setting": true,
+    "mishap": true
   },
-  "guardrails": {
-    "healUnclosedTags": true,
-    "enforceClockContinuity": true,
-    "preserveLoreDefinitions": true,
-    "stripRollTagsFromHistory": true,
-    "cacheSafeInjection": true
+  "thresholds": {
+    "ooc": 0.75,
+    "moduleRoute": 0.65,
+    "intimacyGate": 0.70,
+    "diceTrigger": 0.70,
+    "timerTrigger": 0.72,
+    "interruptTrigger": 0.72,
+    "milestone": 0.78,
+    "auditFlag": 0.80
   },
-  "ui": {
-    "theme": "crimson",
-    "compactCards": true,
-    "showDiagnostics": false,
-    "showSecretsByDefault": false
+  "intimacyThresholds": {
+    "minBond": 45,
+    "minSpark": 40
+  },
+  "defaultWeftVars": {
+    "content_mode": "explicit",
+    "card_theme": "crimson",
+    "bubble_style": "card",
+    "pace": "slow",
+    "reply_length": "short",
+    "paragraph_cap": 3,
+    "fall_speed": "slow",
+    "intimacy_gate": "earned",
+    "sex_pace": "linger",
+    "surprise_chance": 0.35,
+    "dice_mode": "off",
+    "interrupt_rate": "normal",
+    "backbone": "strong",
+    "address_culture": "auto",
+    "language": "english",
+    "system_mode": "off",
+    "anti_slop": "strict"
   }
 }

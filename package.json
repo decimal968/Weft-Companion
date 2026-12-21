@@ -1,19 +1,16 @@
 {
   "name": "weft-companion",
-  "version": "4.0.0",
+  "version": "4.3.0",
   "private": true,
   "type": "module",
-  "description": "Lumiverse Spindle extension for Weft Slow Burn v1.3.0: deterministic parser & reconciler, two-way schema preset bridge, adaptive Decision Model director, and Crimson Journal mobile-first UI.",
+  "description": "Lumiverse Spindle extension v4 for Weft Slow Burn v1.4.1: deterministic story engine, Decision Director, two-way preset bridge, and Crimson Journal UI.",
   "scripts": {
-    "build": "esbuild src/backend.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=dist/backend.js && esbuild src/frontend.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/frontend.js",
-    "build:test": "esbuild tests/test-exports.ts --bundle --format=esm --platform=node --target=es2022 --outfile=dist/test-exports.mjs",
-    "build:bun": "bun build src/backend.ts --outdir dist --target bun && bun build src/frontend.ts --outdir dist --target browser",
+    "build": "bun build src/backend.ts --outdir dist --target bun && bun build src/frontend.ts --outdir dist --target browser",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build:test && node tests/run_tests.mjs",
-    "check": "npm run typecheck && npm run build && npm test"
+    "test": "bun tests/run_tests.mjs",
+    "check": "tsc --noEmit && bun tests/run_tests.mjs"
   },
   "devDependencies": {
-    "esbuild": "^0.24.0",
     "typescript": "^5.7.0"
   }
 }
