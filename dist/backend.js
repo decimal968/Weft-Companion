@@ -3729,7 +3729,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.0.0";
+var COMPANION_VERSION = "4.0.1";
 var COMPANION_THEMES = [
   "crimson",
   "obsidian",
@@ -5295,22 +5295,68 @@ async function readActivePresetSnapshot(host, chatId, explicitPresetId) {
     let presetId = explicitPresetId ?? null;
     let source = explicitPresetId ? "event" : "none";
     if (!presetId) {
-      const active = await host.presets.getActive(chatId);
+      let active = null;
+      const scopedId = chatId && chatId !== "default" && chatId !== "__preview__" ? chatId : undefined;
+      try {
+        active = await host.presets.getActive(scopedId);
+      } catch {
+        if (scopedId) {
+          active = await host.presets.getActive();
+        }
+      }
+      if (!active && scopedId) {
+        try {
+          active = await host.presets.getActive();
+        } catch {}
+      }
       const ref = resolveActivePresetReference(active);
       presetId = ref.presetId;
       source = ref.source;
+      if (!presetId && active && typeof active === "object") {
+        const rec = active;
+        const nested = rec.preset && typeof rec.preset === "object" ? rec.preset : null;
+        const alt = typeof nested?.id === "string" && nested.id.trim() || typeof rec.presetId === "string" && rec.presetId.trim() || typeof rec.id === "string" && rec.id.trim() || "";
+        if (alt) {
+          presetId = alt;
+          source = ref.source !== "none" ? ref.source : "fallback";
+        }
+        if (!presetId && nested && (Array.isArray(nested.prompt_order) || Array.isArray(nested.blocks))) {
+          const normalized = normalizePresetShape(nested);
+          return snapshotFromPresetDTO(normalized, source);
+        }
+      }
     }
     if (!presetId) {
-      return emptyPresetSnapshot(null);
+      return emptyPresetSnapshot("NO_ACTIVE_PRESET");
     }
     const preset2 = await host.presets.get(presetId);
     if (!preset2) {
       return emptyPresetSnapshot("PRESET_NOT_FOUND");
     }
-    return snapshotFromPresetDTO(preset2, source);
+    return snapshotFromPresetDTO(normalizePresetShape(preset2), source);
   } catch (err) {
     return emptyPresetSnapshot(err instanceof Error ? err.message : "PRESET_READ_FAILED");
   }
+}
+function normalizePresetShape(preset2) {
+  const raw = preset2;
+  const hasOrder = Array.isArray(preset2.prompt_order);
+  const blocks = !hasOrder && Array.isArray(raw.blocks) ? raw.blocks : undefined;
+  const rawRev = typeof preset2.cache_revision === "number" ? preset2.cache_revision : typeof raw.cacheRevision === "number" ? raw.cacheRevision : 0;
+  if (!hasOrder && blocks) {
+    return {
+      ...preset2,
+      cache_revision: rawRev,
+      prompt_order: blocks
+    };
+  }
+  if (typeof preset2.cache_revision !== "number") {
+    return {
+      ...preset2,
+      cache_revision: rawRev
+    };
+  }
+  return preset2;
 }
 async function applyPresetVariableChanges(host, store2, presetId, changes, reason = "Manual variable update") {
   if (!host.presets) {

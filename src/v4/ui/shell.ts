@@ -1,14 +1,16 @@
 /**
- * Weft Companion v4
- * Incremental Crimson Journal shell controller.
+ * Weft Companion v4.1 — Optimized Incremental Crimson Journal Shell
  *
- * Keeps stable header/body/nav slots, preserves per-tab scroll position,
- * search inputs, open accordions, spoiler toggles and drafts across live
- * backend updates, and cleans up every listener on destroy().
+ * Key mobile fixes:
+ * - Dynamically measures drawer top offset against visualViewport / innerHeight
+ *   so the panel fills flush to the bottom of the screen on every phone/desktop.
+ * - Surgical partial DOM updates for search inputs (Cast / Codex / Preset vars)
+ *   so mobile keyboards never close and cursor/scroll position never jumps.
+ * - Zero heavy reflows, zero listener leaks, full cleanup on destroy().
  */
 
 import type { BackendStatePayload } from "../backendApp";
-import type { CompanionTheme, HomePreset } from "../runtime/config";
+import type { CompanionTheme, HomeCardId, HomePreset } from "../runtime/config";
 import { HOME_LAYOUT_PRESETS } from "../runtime/config";
 import type { SpindleFrontendHost } from "../runtime/hostTypes";
 import { formatDiceTag } from "../director/dice";
@@ -16,11 +18,14 @@ import { buildV4Styles } from "./styles";
 import { themeStyleVars } from "./themes";
 import {
   renderCast,
+  renderCastList,
   renderCodex,
+  renderCodexList,
   renderHeader,
   renderHome,
   renderMore,
   renderNav,
+  renderPresetVarList,
   renderWorld,
   type CastFilter,
   type CodexSubTab,
@@ -40,6 +45,8 @@ export class WeftJournalShell {
   private readonly navEl: HTMLElement;
   private state: BackendStatePayload | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private measureRaf: number | null = null;
+  private searchRaf: number | null = null;
   private readonly scrollByTab = new Map<NavTab, number>();
   private readonly ui: UiLocalState = {
     tab: "home",
@@ -88,22 +95,55 @@ export class WeftJournalShell {
     this.shellEl.addEventListener("input", this.handleInput);
     this.shellEl.addEventListener("toggle", this.handleToggle, true);
 
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", this.scheduleMeasure, { passive: true });
+      window.visualViewport?.addEventListener("resize", this.scheduleMeasure, { passive: true });
+      window.visualViewport?.addEventListener("scroll", this.scheduleMeasure, { passive: true });
+    }
+
     this.render();
+    this.scheduleMeasure();
   }
 
   private ensureStyles(): void {
     if (typeof document === "undefined") return;
-    if (document.getElementById(STYLE_ID)) return;
+    const existing = document.getElementById(STYLE_ID);
+    if (existing) {
+      existing.textContent = buildV4Styles();
+      return;
+    }
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = buildV4Styles();
     document.head.appendChild(style);
   }
 
+  /**
+   * Measures exact distance from top of our shell to bottom of the live viewport
+   * so Lumiverse's content-sized drawer panel fills flush to the bottom edge.
+   */
+  public readonly scheduleMeasure = (): void => {
+    if (typeof window === "undefined") return;
+    if (this.measureRaf !== null) return;
+    this.measureRaf = window.requestAnimationFrame(() => {
+      this.measureRaf = null;
+      const rect = this.shellEl.getBoundingClientRect();
+      if (rect.top < 0 && rect.height === 0) return;
+      const vpHeight = window.visualViewport?.height ?? window.innerHeight;
+      const vpTop = window.visualViewport?.offsetTop ?? 0;
+      const available = Math.max(320, Math.floor(vpTop + vpHeight - Math.max(0, rect.top)));
+      this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
+    });
+  };
+
   update(payload: BackendStatePayload): void {
     this.state = payload;
-    this.shellEl.setAttribute("style", themeStyleVars(payload.config.theme));
+    const themeStyle = themeStyleVars(payload.config.theme);
+    const currentH = this.shellEl.style.getPropertyValue("--wc-shell-h");
+    this.shellEl.setAttribute("style", themeStyle);
+    if (currentH) this.shellEl.style.setProperty("--wc-shell-h", currentH);
     this.render();
+    this.scheduleMeasure();
   }
 
   setDecisionTest(ok: boolean, message: string): void {
@@ -119,7 +159,7 @@ export class WeftJournalShell {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => {
       this.toastEl.hidden = true;
-    }, 3600);
+    }, 3400);
   }
 
   exportBackupJson(json: string): void {
@@ -136,6 +176,17 @@ export class WeftJournalShell {
 
   destroy(): void {
     if (this.toastTimer) clearTimeout(this.toastTimer);
+    if (this.measureRaf !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(this.measureRaf);
+    }
+    if (this.searchRaf !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(this.searchRaf);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this.scheduleMeasure);
+      window.visualViewport?.removeEventListener("resize", this.scheduleMeasure);
+      window.visualViewport?.removeEventListener("scroll", this.scheduleMeasure);
+    }
     this.shellEl.removeEventListener("click", this.handleClick);
     this.shellEl.removeEventListener("change", this.handleChange);
     this.shellEl.removeEventListener("input", this.handleInput);
@@ -153,7 +204,10 @@ export class WeftJournalShell {
     const prevScroll = this.bodyEl.scrollTop;
     const activeEl = document.activeElement as HTMLElement | null;
     const activeBind = activeEl?.dataset?.bind ?? null;
-    const selStart = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement ? activeEl.selectionStart : null;
+    const selStart =
+      activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement
+        ? activeEl.selectionStart
+        : null;
 
     if (!this.state) {
       this.bodyEl.innerHTML = `<div class="wc-card wc-empty"><strong>Loading Weft Companion…</strong><div class="wc-subtle">Connecting to Lumiverse backend.</div></div>`;
@@ -162,7 +216,7 @@ export class WeftJournalShell {
 
     switch (this.ui.tab) {
       case "home":
-        this.bodyEl.innerHTML = renderHome(this.state, this.ui);
+        this.bodyEl.innerHTML = renderHome(this.state);
         break;
       case "cast":
         this.bodyEl.innerHTML = renderCast(this.state, this.ui);
@@ -194,12 +248,26 @@ export class WeftJournalShell {
     }
   }
 
+  private updateListOnly(kind: "cast" | "codex" | "preset"): void {
+    if (!this.state) return;
+    const container = this.bodyEl.querySelector<HTMLElement>(`[data-list="${kind}"]`);
+    if (!container) return;
+    if (kind === "cast") {
+      container.innerHTML = renderCastList(this.state, this.ui);
+    } else if (kind === "codex") {
+      container.innerHTML = renderCodexList(this.state, this.ui);
+    } else {
+      container.innerHTML = renderPresetVarList(this.state, this.ui);
+    }
+  }
+
   private switchTab(tab: NavTab): void {
     if (this.ui.tab === tab) return;
     this.scrollByTab.set(this.ui.tab, this.bodyEl.scrollTop);
     this.ui.tab = tab;
     this.navEl.innerHTML = renderNav(tab, this.state);
     this.renderBody();
+    this.scheduleMeasure();
   }
 
   private send(payload: Record<string, unknown>): void {
@@ -252,6 +320,22 @@ export class WeftJournalShell {
         this.switchTab((target.dataset.tab as NavTab) ?? "home");
         return;
 
+      case "go_section": {
+        const tab = (target.dataset.tab as NavTab) ?? "more";
+        const sec = target.dataset.section;
+        if (sec) this.ui.openSections.add(sec);
+        this.switchTab(tab);
+        if (sec) {
+          this.bodyEl.querySelector<HTMLElement>(`[data-section="${sec}"]`)?.scrollIntoView({ block: "start" });
+        }
+        return;
+      }
+
+      case "refresh_state":
+        this.showToast("info", "Syncing preset & state…");
+        this.send({ type: "get_state" });
+        return;
+
       case "cast_filter":
         this.ui.castFilter = (target.dataset.filter as CastFilter) ?? "all";
         this.renderBody();
@@ -267,7 +351,7 @@ export class WeftJournalShell {
         if (!id) return;
         if (this.ui.revealedSpoilers.has(id)) this.ui.revealedSpoilers.delete(id);
         else this.ui.revealedSpoilers.add(id);
-        this.renderBody();
+        this.updateListOnly("cast");
         return;
       }
 
@@ -291,6 +375,14 @@ export class WeftJournalShell {
         return;
       }
 
+      case "preset_timeskip": {
+        const span = target.dataset.span ?? "1 hour";
+        this.ui.timeskipSpan = span;
+        const input = this.bodyEl.querySelector<HTMLInputElement>('[data-bind="timeskipSpan"]');
+        if (input) input.value = span;
+        return;
+      }
+
       case "insert_timeskip": {
         const span = this.ui.timeskipSpan.trim() || "1 hour";
         const act = this.ui.timeskipActivity.trim();
@@ -298,12 +390,29 @@ export class WeftJournalShell {
         return;
       }
 
+      case "set_world_arc_btn":
+        this.send({ type: "edit_world", patch: { arc: target.dataset.arc, locks: { arc: true } } });
+        return;
+
+      case "set_world_phase_btn":
+        this.send({ type: "edit_world", patch: { phase: target.dataset.phase, locks: { phase: true } } });
+        return;
+
       case "add_character": {
         const nameEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-add-npc-name");
         const roleEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-add-npc-role");
         const name = nameEl?.value.trim() ?? "";
         if (!name) return;
         this.send({ type: "add_character", name, patch: roleEl?.value.trim() ? { roles: [roleEl.value.trim()] } : {} });
+        if (nameEl) nameEl.value = "";
+        if (roleEl) roleEl.value = "";
+        return;
+      }
+
+      case "toggle_char_presence": {
+        const current = target.dataset.presence;
+        const next = current === "present" ? "offscreen" : "present";
+        this.send({ type: "edit_character", id: target.dataset.id, patch: { presence: next, locks: { presence: true } } });
         return;
       }
 
@@ -334,6 +443,7 @@ export class WeftJournalShell {
         const text = input?.value.trim() ?? "";
         if (!text) return;
         this.send({ type: "add_thread", text });
+        if (input) input.value = "";
         return;
       }
 
@@ -342,11 +452,15 @@ export class WeftJournalShell {
         return;
 
       case "add_timer": {
-        const label = this.bodyEl.querySelector<HTMLInputElement>("#wc-add-timer-label")?.value.trim() ?? "";
-        const rawTurns = this.bodyEl.querySelector<HTMLInputElement>("#wc-add-timer-turns")?.value.trim() ?? "";
+        const labelEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-add-timer-label");
+        const turnsEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-add-timer-turns");
+        const label = labelEl?.value.trim() ?? "";
+        const rawTurns = turnsEl?.value.trim() ?? "";
         if (!label) return;
         const remainingTurns = rawTurns !== "" && Number.isFinite(Number(rawTurns)) ? Number(rawTurns) : null;
         this.send({ type: "add_timer", label, remainingTurns });
+        if (labelEl) labelEl.value = "";
+        if (turnsEl) turnsEl.value = "";
         return;
       }
 
@@ -373,6 +487,22 @@ export class WeftJournalShell {
         return;
       }
 
+      case "toggle_home_card": {
+        const cardId = target.dataset.card as HomeCardId | undefined;
+        if (!cardId) return;
+        const cur = new Set(this.state.config.homeLayout.hidden);
+        if (cur.has(cardId)) cur.delete(cardId);
+        else cur.add(cardId);
+        this.send({
+          type: "update_config",
+          config: {
+            ...this.state.config,
+            homeLayout: { ...this.state.config.homeLayout, hidden: [...cur] },
+          },
+        });
+        return;
+      }
+
       case "toggle_surprise_source": {
         const key = target.dataset.key as keyof typeof this.state.config.surpriseSources;
         if (!key) return;
@@ -389,20 +519,6 @@ export class WeftJournalShell {
         return;
       }
 
-      case "toggle_module": {
-        const id = target.dataset.id;
-        const modules = this.state.modules.map(m => (m.id === id ? { ...m, enabled: !m.enabled } : m));
-        this.send({ type: "save_modules", modules });
-        return;
-      }
-
-      case "set_preset_var":
-        this.send({
-          type: "set_preset_vars",
-          changes: [{ blockId: target.dataset.block, name: target.dataset.name, value: Number(target.dataset.value) }],
-        });
-        return;
-
       case "merge_conflicts":
         this.send({ type: "merge_conflicts" });
         return;
@@ -412,7 +528,7 @@ export class WeftJournalShell {
         return;
 
       case "test_decision":
-        this.ui.decisionTestMessage = "Testing…";
+        this.ui.decisionTestMessage = "Testing connection…";
         this.ui.decisionTestOk = null;
         this.renderBody();
         this.send({ type: "test_decision" });
@@ -434,7 +550,8 @@ export class WeftJournalShell {
         const report = [
           `Weft Companion v${this.state.version}`,
           `Turn: ${this.state.publicView.turn}`,
-          `Preset: ${this.state.preset.isWeft ? (this.state.preset.hasNpcLives ? "Weft v1.4.1" : "Weft") : this.state.preset.presetId ? "non-weft" : "none"}`,
+          `Chat bound: ${this.state.chatId !== "__preview__" ? "yes" : "no"}`,
+          `Preset: ${this.state.preset.isWeft ? (this.state.preset.hasNpcLives ? "Weft v1.4.1" : "Weft") : this.state.preset.presetId ? "non-weft" : `none (${this.state.preset.error ?? "unlinked"})`}`,
           `Decisions API: ${this.state.capabilities.decisions ? "present" : "missing"}`,
           `Profile: ${this.state.config.decisionProfile}`,
           `Events: ${this.state.diagnostics.recent.slice(-12).map(e => `${e.area}:${e.state}:${e.code}`).join(", ")}`,
@@ -454,11 +571,7 @@ export class WeftJournalShell {
     const action = el.dataset.action;
     if (!action) return;
 
-    if (action === "set_world_arc" && el instanceof HTMLSelectElement) {
-      this.send({ type: "edit_world", patch: { arc: el.value, locks: { arc: true } } });
-    } else if (action === "set_world_phase" && el instanceof HTMLSelectElement) {
-      this.send({ type: "edit_world", patch: { phase: el.value, locks: { phase: true } } });
-    } else if (action === "set_composer_mode" && el instanceof HTMLSelectElement) {
+    if (action === "set_composer_mode" && el instanceof HTMLSelectElement) {
       this.send({ type: "update_config", config: { ...this.state.config, composerSendMode: el.value } });
     } else if (action === "set_decision_profile" && el instanceof HTMLSelectElement) {
       this.send({ type: "update_config", config: { ...this.state.config, decisionProfile: el.value } });
@@ -468,6 +581,19 @@ export class WeftJournalShell {
       this.send({
         type: "update_config",
         config: { ...this.state.config, ownership: { ...this.state.config.ownership, [key]: el.value } },
+      });
+    } else if (action === "toggle_module" && el instanceof HTMLInputElement) {
+      const id = el.dataset.id;
+      const modules = this.state.modules.map(m => (m.id === id ? { ...m, enabled: el.checked } : m));
+      this.send({ type: "save_modules", modules });
+    } else if (action === "edit_module_content" && el instanceof HTMLTextAreaElement) {
+      const id = el.dataset.id;
+      const modules = this.state.modules.map(m => (m.id === id ? { ...m, content: el.value } : m));
+      this.send({ type: "save_modules", modules });
+    } else if (action === "set_preset_var_switch" && el instanceof HTMLInputElement) {
+      this.send({
+        type: "set_preset_vars",
+        changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.checked ? 1 : 0 }],
       });
     } else if (action === "set_preset_var_select" && el instanceof HTMLSelectElement) {
       this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.value }] });
@@ -483,21 +609,50 @@ export class WeftJournalShell {
 
   private readonly handleInput = (event: Event): void => {
     const el = event.target as HTMLInputElement | null;
-    const bind = el?.dataset?.bind;
-    if (!bind || !el) return;
+    if (!el) return;
+    // Live range pill update without backend round-trip until change
+    if (el.type === "range" && el.dataset.action === "set_preset_var_number") {
+      const pill = el.nextElementSibling;
+      if (pill) pill.textContent = el.value;
+      return;
+    }
+
+    const bind = el.dataset?.bind;
+    if (!bind) return;
+    if (bind === "timeskipSpan") {
+      this.ui.timeskipSpan = el.value;
+      return;
+    }
+    if (bind === "timeskipActivity") {
+      this.ui.timeskipActivity = el.value;
+      return;
+    }
+
+    let listKind: "cast" | "codex" | "preset" | null = null;
     if (bind === "castSearch") {
       this.ui.castSearch = el.value;
-      this.renderBody();
+      listKind = "cast";
     } else if (bind === "codexSearch") {
       this.ui.codexSearch = el.value;
-      this.renderBody();
+      listKind = "codex";
     } else if (bind === "presetSearch") {
       this.ui.presetSearch = el.value;
-      this.renderBody();
-    } else if (bind === "timeskipSpan") {
-      this.ui.timeskipSpan = el.value;
-    } else if (bind === "timeskipActivity") {
-      this.ui.timeskipActivity = el.value;
+      listKind = "preset";
+    }
+
+    if (listKind) {
+      if (this.searchRaf !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(this.searchRaf);
+      }
+      const target = listKind;
+      if (typeof window !== "undefined") {
+        this.searchRaf = window.requestAnimationFrame(() => {
+          this.searchRaf = null;
+          this.updateListOnly(target);
+        });
+      } else {
+        this.updateListOnly(target);
+      }
     }
   };
 

@@ -25,6 +25,13 @@ export function setup(ctx: SpindleFrontendHost): () => void {
   const mountRoot = drawerTab?.root ?? drawerTab?.element ?? null;
   if (mountRoot) {
     shell = new WeftJournalShell(ctx, mountRoot);
+    if (drawerTab?.onActivate) {
+      const unsubActivate = drawerTab.onActivate(() => {
+        shell?.scheduleMeasure();
+        ctx.sendToBackend({ type: "get_state", chatId: activeChatId ?? undefined });
+      });
+      if (unsubActivate) cleanupFns.push(unsubActivate);
+    }
     cleanupFns.push(() => shell?.destroy());
     if (drawerTab?.destroy) cleanupFns.push(() => drawerTab.destroy?.());
   }

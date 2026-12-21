@@ -103,14 +103,49 @@ export async function readActivePresetSnapshot(
     let source = explicitPresetId ? "event" : "none";
 
     if (!presetId) {
-      const active = await host.presets.getActive(chatId);
+      let active: unknown = null;
+      const scopedId = chatId && chatId !== "default" && chatId !== "__preview__" ? chatId : undefined;
+      try {
+        active = await host.presets.getActive(scopedId);
+      } catch {
+        if (scopedId) {
+          active = await host.presets.getActive();
+        }
+      }
+      if (!active && scopedId) {
+        try {
+          active = await host.presets.getActive();
+        } catch {
+          // keep null
+        }
+      }
+
       const ref = resolveActivePresetReference(active);
       presetId = ref.presetId;
       source = ref.source;
+
+      // Defensive fallback if host returns nested preset or camelCase ID
+      if (!presetId && active && typeof active === "object") {
+        const rec = active as Record<string, unknown>;
+        const nested = rec.preset && typeof rec.preset === "object" ? (rec.preset as Record<string, unknown>) : null;
+        const alt =
+          (typeof nested?.id === "string" && nested.id.trim()) ||
+          (typeof rec.presetId === "string" && rec.presetId.trim()) ||
+          (typeof rec.id === "string" && rec.id.trim()) ||
+          "";
+        if (alt) {
+          presetId = alt;
+          source = ref.source !== "none" ? ref.source : "fallback";
+        }
+        if (!presetId && nested && (Array.isArray(nested.prompt_order) || Array.isArray(nested.blocks))) {
+          const normalized = normalizePresetShape(nested as unknown as SpindlePresetDTO);
+          return snapshotFromPresetDTO(normalized, source);
+        }
+      }
     }
 
     if (!presetId) {
-      return emptyPresetSnapshot(null);
+      return emptyPresetSnapshot("NO_ACTIVE_PRESET");
     }
 
     const preset = await host.presets.get(presetId);
@@ -118,10 +153,36 @@ export async function readActivePresetSnapshot(
       return emptyPresetSnapshot("PRESET_NOT_FOUND");
     }
 
-    return snapshotFromPresetDTO(preset, source);
+    return snapshotFromPresetDTO(normalizePresetShape(preset), source);
   } catch (err) {
     return emptyPresetSnapshot(err instanceof Error ? err.message : "PRESET_READ_FAILED");
   }
+}
+
+function normalizePresetShape(preset: SpindlePresetDTO): SpindlePresetDTO {
+  const raw = preset as unknown as Record<string, unknown>;
+  const hasOrder = Array.isArray(preset.prompt_order);
+  const blocks = !hasOrder && Array.isArray(raw.blocks) ? (raw.blocks as unknown[]) : undefined;
+  const rawRev =
+    typeof preset.cache_revision === "number"
+      ? preset.cache_revision
+      : typeof raw.cacheRevision === "number"
+        ? (raw.cacheRevision as number)
+        : 0;
+  if (!hasOrder && blocks) {
+    return {
+      ...preset,
+      cache_revision: rawRev,
+      prompt_order: blocks,
+    };
+  }
+  if (typeof preset.cache_revision !== "number") {
+    return {
+      ...preset,
+      cache_revision: rawRev,
+    };
+  }
+  return preset;
 }
 
 export interface PresetWriteResult {
