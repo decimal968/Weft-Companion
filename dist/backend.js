@@ -1,1527 +1,4222 @@
 // @bun
-// src/shared/constants.ts
-var FALL_SPEED_MAX_DELTA = {
+// src/v4/foundation/common.ts
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function owns(object, key) {
+  return isRecord(object) && Object.prototype.hasOwnProperty.call(object, key);
+}
+function nonEmptyString(value) {
+  if (typeof value !== "string")
+    return null;
+  const text = value.trim();
+  return text.length > 0 ? text : null;
+}
+function finiteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+function probability(value) {
+  const number = finiteNumber(value);
+  if (number === null)
+    return null;
+  return number >= 0 && number <= 1 ? number : null;
+}
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+function safeIdentifier(value) {
+  const id = nonEmptyString(value);
+  if (!id)
+    return null;
+  if (id === "__proto__" || id === "constructor" || id === "prototype") {
+    return null;
+  }
+  return id;
+}
+function hasCapability(capabilities, name, minimum = 1) {
+  if (!isRecord(capabilities))
+    return false;
+  const value = finiteNumber(capabilities[name]);
+  return value !== null && value >= minimum;
+}
+function throwIfAborted(signal) {
+  if (!signal?.aborted)
+    return;
+  const error = new Error("Operation cancelled");
+  error.name = "AbortError";
+  throw error;
+}
+// src/v4/foundation/preset.ts
+var VARIABLE_KINDS = new Set([
+  "select",
+  "slider",
+  "switch",
+  "text",
+  "textarea"
+]);
+function resolveActivePresetReference(active) {
+  if (!isRecord(active)) {
+    return {
+      presetId: null,
+      source: "none",
+      sourceId: null
+    };
+  }
+  return {
+    presetId: nonEmptyString(active.preset_id),
+    source: nonEmptyString(active.source) ?? "none",
+    sourceId: nonEmptyString(active.source_id)
+  };
+}
+function readOptions(value) {
+  if (!Array.isArray(value))
+    return [];
+  const options = [];
+  const seen = new Set;
+  for (const raw of value) {
+    if (!isRecord(raw))
+      continue;
+    const id = nonEmptyString(raw.id);
+    if (!id || seen.has(id))
+      continue;
+    seen.add(id);
+    options.push({
+      id,
+      label: nonEmptyString(raw.label) ?? id
+    });
+  }
+  return options;
+}
+function normalizeVariableValue(definition, input) {
+  switch (definition.type) {
+    case "select": {
+      if (typeof input !== "string") {
+        throw new Error(`Expected an option ID for ${definition.name}`);
+      }
+      const valid = definition.options.some((option) => option.id === input);
+      if (!valid) {
+        throw new Error(`Unsupported option ID for ${definition.name}`);
+      }
+      return input;
+    }
+    case "switch": {
+      if (input === true || input === 1)
+        return 1;
+      if (input === false || input === 0)
+        return 0;
+      throw new Error(`Expected a switch value for ${definition.name}`);
+    }
+    case "slider": {
+      const value = finiteNumber(input);
+      if (value === null) {
+        throw new Error(`Expected a finite number for ${definition.name}`);
+      }
+      const min = definition.min;
+      const max = definition.max;
+      const step = definition.step;
+      if (min === undefined || max === undefined || step === undefined || step <= 0) {
+        throw new Error(`Invalid slider definition: ${definition.name}`);
+      }
+      if (value < min || value > max) {
+        throw new Error(`${definition.name} must be between ${min} and ${max}`);
+      }
+      const units = (value - min) / step;
+      if (!Number.isFinite(units) || Math.abs(units - Math.round(units)) > 0.0000001) {
+        throw new Error(`${definition.name} must follow step ${step}`);
+      }
+      return value;
+    }
+    case "text":
+    case "textarea": {
+      if (typeof input !== "string") {
+        throw new Error(`Expected text for ${definition.name}`);
+      }
+      return input;
+    }
+  }
+}
+function parseDefinition(blockId, blockName, raw) {
+  if (!isRecord(raw))
+    return null;
+  const id = nonEmptyString(raw.id);
+  const name = safeIdentifier(raw.name);
+  const type = nonEmptyString(raw.type);
+  if (!id || !name || !type || !VARIABLE_KINDS.has(type)) {
+    return null;
+  }
+  const definition = {
+    id,
+    blockId,
+    blockName,
+    name,
+    type,
+    label: nonEmptyString(raw.label) ?? name,
+    description: typeof raw.description === "string" ? raw.description : "",
+    defaultValue: "",
+    options: []
+  };
+  if (type === "select") {
+    definition.options = readOptions(raw.options);
+    if (!definition.options.length)
+      return null;
+  }
+  if (type === "slider") {
+    const min = finiteNumber(raw.min);
+    const max = finiteNumber(raw.max);
+    const step = finiteNumber(raw.step);
+    if (min === null || max === null || step === null || max < min || step <= 0) {
+      return null;
+    }
+    definition.min = min;
+    definition.max = max;
+    definition.step = step;
+  }
+  try {
+    definition.defaultValue = normalizeVariableValue(definition, raw.defaultValue);
+  } catch {
+    return null;
+  }
+  return definition;
+}
+function discoverPresetSchema(preset) {
+  if (!isRecord(preset)) {
+    throw new Error("Preset object is unavailable");
+  }
+  const id = nonEmptyString(preset.id);
+  const revision = finiteNumber(preset.cache_revision);
+  if (!id) {
+    throw new Error("Preset is missing an ID");
+  }
+  if (revision === null || !Number.isSafeInteger(revision) || revision < 0) {
+    throw new Error("Preset revision is unavailable");
+  }
+  if (!Array.isArray(preset.prompt_order)) {
+    throw new Error("Preset prompt_order is unavailable");
+  }
+  const variables = [];
+  const warnings = [];
+  const seen = new Set;
+  const duplicates = new Set;
+  for (const block of preset.prompt_order) {
+    if (!isRecord(block))
+      continue;
+    const blockId = safeIdentifier(block.id);
+    if (!blockId) {
+      warnings.push("Ignored block without a valid ID");
+      continue;
+    }
+    const blockName = nonEmptyString(block.name) ?? blockId;
+    if (!Array.isArray(block.variables))
+      continue;
+    for (const raw of block.variables) {
+      const definition = parseDefinition(blockId, blockName, raw);
+      if (!definition) {
+        warnings.push(`Unsupported or invalid variable in ${blockName}`);
+        continue;
+      }
+      const key = JSON.stringify([
+        blockId,
+        definition.name
+      ]);
+      if (seen.has(key)) {
+        duplicates.add(key);
+        warnings.push(`Ambiguous variable: ${definition.name}`);
+        continue;
+      }
+      seen.add(key);
+      variables.push(definition);
+    }
+  }
+  return {
+    id,
+    name: nonEmptyString(preset.name) ?? id,
+    revision,
+    variables: variables.filter((definition) => !duplicates.has(JSON.stringify([
+      definition.blockId,
+      definition.name
+    ]))),
+    warnings
+  };
+}
+function findVariable(schema, name, blockId) {
+  const matches = schema.variables.filter((definition) => definition.name === name && (blockId === undefined || definition.blockId === blockId));
+  return matches.length === 1 ? matches[0] ?? null : null;
+}
+function appearsToBeWeft(schema) {
+  const markers = [
+    "content_mode",
+    "card_theme",
+    "fall_speed",
+    "tracker_mode",
+    "intimacy_gate",
+    "bubble_style",
+    "cyoa",
+    "system_mode"
+  ];
+  const count = markers.filter((name) => findVariable(schema, name) !== null).length;
+  return count >= 4 || /\bweft\b/i.test(schema.name) && count >= 2;
+}
+function readVariable(preset, definition) {
+  const fallback = {
+    definition,
+    value: definition.defaultValue,
+    source: "default"
+  };
+  if (!isRecord(preset))
+    return fallback;
+  const metadata = preset.metadata;
+  if (!isRecord(metadata))
+    return fallback;
+  const variables = metadata.promptVariables;
+  if (!isRecord(variables))
+    return fallback;
+  const block = variables[definition.blockId];
+  if (!isRecord(block) || !owns(block, definition.name)) {
+    return fallback;
+  }
+  const rawValue = block[definition.name];
+  try {
+    if (definition.type === "switch" && rawValue !== 0 && rawValue !== 1) {
+      throw new Error("Non-numeric switch storage");
+    }
+    return {
+      definition,
+      value: normalizeVariableValue(definition, rawValue),
+      source: "saved",
+      rawValue
+    };
+  } catch {
+    return {
+      ...fallback,
+      source: "invalid",
+      rawValue
+    };
+  }
+}
+function readPresetVariables(preset) {
+  const schema = discoverPresetSchema(preset);
+  return schema.variables.map((definition) => readVariable(preset, definition));
+}
+function preparePresetUpdate(preset, expectedPresetId, expectedRevision, changes) {
+  if (!isRecord(preset)) {
+    throw new Error("Missing preset");
+  }
+  const schema = discoverPresetSchema(preset);
+  if (schema.id !== expectedPresetId) {
+    throw new Error("Active preset changed");
+  }
+  if (schema.revision !== expectedRevision) {
+    throw new Error("Preset revision conflict");
+  }
+  if (!changes.length) {
+    throw new Error("No variable changes supplied");
+  }
+  if (preset.metadata !== undefined && !isRecord(preset.metadata)) {
+    throw new Error("Invalid preset metadata");
+  }
+  const metadata = isRecord(preset.metadata) ? { ...preset.metadata } : {};
+  if (metadata.promptVariables !== undefined && !isRecord(metadata.promptVariables)) {
+    throw new Error("Invalid prompt variable storage");
+  }
+  const variables = isRecord(metadata.promptVariables) ? { ...metadata.promptVariables } : {};
+  const changed = new Set;
+  for (const change of changes) {
+    const definition = findVariable(schema, change.name, change.blockId);
+    if (!definition) {
+      throw new Error(`Unknown or ambiguous variable: ${change.name}`);
+    }
+    const key = JSON.stringify([
+      definition.blockId,
+      definition.name
+    ]);
+    if (changed.has(key)) {
+      throw new Error(`Duplicate variable change: ${definition.name}`);
+    }
+    changed.add(key);
+    const existing = variables[definition.blockId];
+    if (existing !== undefined && !isRecord(existing)) {
+      throw new Error(`Invalid storage for ${definition.blockName}`);
+    }
+    const block = isRecord(existing) ? { ...existing } : {};
+    block[definition.name] = normalizeVariableValue(definition, change.value);
+    variables[definition.blockId] = block;
+  }
+  metadata.promptVariables = variables;
+  return {
+    expected_cache_revision: schema.revision,
+    metadata
+  };
+}
+// src/v4/foundation/decisions.ts
+function readNoulAnswer(answer) {
+  if (!isRecord(answer))
+    return null;
+  const value = probability(answer.noul);
+  const confidence = probability(answer.confidence);
+  if (value === null || confidence === null) {
+    return null;
+  }
+  return {
+    probability: value,
+    confidence
+  };
+}
+function readChoiceAnswer(answer, validChoices) {
+  if (!isRecord(answer))
+    return null;
+  const choice = nonEmptyString(answer.choice);
+  const confidence = probability(answer.confidence);
+  if (!choice || confidence === null) {
+    return null;
+  }
+  if (validChoices && !validChoices.includes(choice)) {
+    return null;
+  }
+  return {
+    choice,
+    confidence
+  };
+}
+function readScoreAnswer(answer) {
+  if (!isRecord(answer))
+    return null;
+  const score = finiteNumber(answer.score);
+  const confidence = probability(answer.confidence);
+  if (score === null || confidence === null) {
+    return null;
+  }
+  return {
+    score,
+    confidence
+  };
+}
+async function evaluateWithBudget(evaluate, request, options) {
+  throwIfAborted(options.signal);
+  if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
+    throw new Error("Invalid Decision time budget");
+  }
+  const controller = new AbortController;
+  let removeAbortListener = () => {};
+  let timedOut = false;
+  const cancelled = new Promise((_, reject) => {
+    const onAbort = () => {
+      const error = new Error(timedOut ? "Decision time budget exceeded" : "Decision evaluation cancelled");
+      error.name = timedOut ? "TimeoutError" : "AbortError";
+      reject(error);
+    };
+    controller.signal.addEventListener("abort", onAbort, { once: true });
+    removeAbortListener = () => {
+      controller.signal.removeEventListener("abort", onAbort);
+    };
+  });
+  const onParentAbort = () => {
+    controller.abort();
+  };
+  options.signal?.addEventListener("abort", onParentAbort, { once: true });
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, options.timeoutMs);
+  try {
+    throwIfAborted(options.signal);
+    const evaluation = evaluate(request, { signal: controller.signal });
+    const result = await Promise.race([
+      evaluation,
+      cancelled
+    ]);
+    throwIfAborted(controller.signal);
+    return result;
+  } finally {
+    clearTimeout(timeout);
+    removeAbortListener();
+    options.signal?.removeEventListener("abort", onParentAbort);
+  }
+}
+// src/v4/foundation/messages.ts
+function isStoryGeneration(kind) {
+  return kind === "normal" || kind === "continue" || kind === "regenerate" || kind === "swipe";
+}
+function extractMessageText(content) {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content))
+    return "";
+  const fragments = [];
+  for (const part of content) {
+    if (!isRecord(part))
+      continue;
+    if (part.type === "text" && typeof part.text === "string") {
+      fragments.push(part.text);
+    }
+  }
+  return fragments.join(`
+`);
+}
+function isStoredHistory(message) {
+  return message.__isChatHistory === true && message.__isWorldInfoEntry !== true;
+}
+function findLastHistoryIndex(messages) {
+  for (let index = messages.length - 1;index >= 0; index--) {
+    const message = messages[index];
+    if (message && isStoredHistory(message)) {
+      return index;
+    }
+  }
+  return -1;
+}
+function findLatestUserInput(messages) {
+  for (let index = messages.length - 1;index >= 0; index--) {
+    const message = messages[index];
+    if (message && message.role === "user" && isStoredHistory(message)) {
+      return message;
+    }
+  }
+  return null;
+}
+function collectStoryHistory(messages, maximumEntries = 6, maximumCharacters = 5000) {
+  if (!Number.isFinite(maximumEntries) || !Number.isFinite(maximumCharacters)) {
+    return [];
+  }
+  const limit = Math.max(0, Math.floor(maximumEntries));
+  let remaining = Math.max(0, Math.floor(maximumCharacters));
+  const result = [];
+  for (let index = messages.length - 1;index >= 0 && result.length < limit && remaining > 0; index--) {
+    const message = messages[index];
+    if (!message || !isStoredHistory(message) || message.role === "system") {
+      continue;
+    }
+    const text = extractMessageText(message.content).trim();
+    if (!text)
+      continue;
+    const fragment = text.length > remaining ? text.slice(-remaining) : text;
+    remaining -= fragment.length;
+    result.push({
+      role: message.role,
+      text: fragment,
+      messageId: nonEmptyString(message.sourceMessageId) ?? undefined,
+      index: message.sourceIndexInChat
+    });
+  }
+  return result.reverse();
+}
+function insertDirectorBlock(messages, directorText) {
+  const text = directorText.trim();
+  const boundary = findLastHistoryIndex(messages);
+  if (!text || boundary < 0) {
+    return {
+      messages: [...messages],
+      inserted: false,
+      messageIndex: null,
+      breakdown: []
+    };
+  }
+  const index = boundary + 1;
+  const director = {
+    role: "system",
+    content: text
+  };
+  return {
+    messages: [
+      ...messages.slice(0, index),
+      director,
+      ...messages.slice(index)
+    ],
+    inserted: true,
+    messageIndex: index,
+    breakdown: [
+      {
+        messageIndex: index,
+        name: "Weft Companion Director"
+      }
+    ]
+  };
+}
+// src/v4/foundation/runtime.ts
+var FOUNDATION_VERSION = "4.0.0-alpha.1";
+var STORAGE_SCHEMA_VERSION = 1;
+class OperationTracker {
+  latest = new Map;
+  counter = 0;
+  begin(key) {
+    const id = ++this.counter;
+    this.latest.set(key, id);
+    return id;
+  }
+  isLatest(key, id) {
+    return this.latest.get(key) === id;
+  }
+  finish(key, id) {
+    if (this.isLatest(key, id)) {
+      this.latest.delete(key);
+    }
+  }
+  invalidate(key) {
+    this.latest.delete(key);
+  }
+  clear() {
+    this.latest.clear();
+  }
+}
+
+class Diagnostics {
+  health = new Map;
+  entries = [];
+  capacity;
+  constructor(capacity = 60) {
+    this.capacity = Number.isFinite(capacity) ? Math.max(1, Math.min(200, Math.floor(capacity))) : 60;
+  }
+  record(area, state, code) {
+    const safeCode = /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "UNCLASSIFIED";
+    const entry = {
+      area,
+      state,
+      code: safeCode,
+      at: Date.now()
+    };
+    this.health.set(area, entry);
+    this.entries.push(entry);
+    if (this.entries.length > this.capacity) {
+      this.entries.splice(0, this.entries.length - this.capacity);
+    }
+  }
+  get(area) {
+    const entry = this.health.get(area);
+    return entry ? { ...entry } : null;
+  }
+  snapshot() {
+    return {
+      version: FOUNDATION_VERSION,
+      updatedAt: Date.now(),
+      current: [...this.health.values()].map((entry) => ({ ...entry })),
+      recent: this.entries.map((entry) => ({ ...entry }))
+    };
+  }
+  clear() {
+    this.health.clear();
+    this.entries.length = 0;
+  }
+}
+function detectCapabilities(capabilities) {
+  return {
+    decisions: hasCapability(capabilities, "decisions-v1"),
+    composer: hasCapability(capabilities, "composer-v1")
+  };
+}
+function createEnvelope(chatId, data, revision = 0) {
+  const id = nonEmptyString(chatId);
+  if (!id) {
+    throw new Error("A real chat ID is required");
+  }
+  if (!Number.isSafeInteger(revision) || revision < 0) {
+    throw new Error("Invalid storage revision");
+  }
+  return {
+    schema: STORAGE_SCHEMA_VERSION,
+    chatId: id,
+    revision,
+    updatedAt: Date.now(),
+    data
+  };
+}
+function isStorageEnvelope(value, expectedChatId) {
+  if (!isRecord(value))
+    return false;
+  return value.schema === STORAGE_SCHEMA_VERSION && value.chatId === expectedChatId && typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision >= 0 && typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt) && Object.prototype.hasOwnProperty.call(value, "data");
+}
+function chatStoragePath(chatId) {
+  const id = nonEmptyString(chatId);
+  if (!id) {
+    throw new Error("Missing chat ID");
+  }
+  return `v4/chats/chat-${encodeURIComponent(id)}.json`;
+}
+// src/v4/engine/identity.ts
+function characterKey(value) {
+  return value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+function characterName(value) {
+  const name = value.trim().replace(/\s+/g, " ");
+  if (!name) {
+    throw new Error("Character name cannot be empty");
+  }
+  return name;
+}
+function resolveCharacterIdentity(characters, input) {
+  const key = characterKey(input);
+  if (!key) {
+    return {
+      kind: "unknown",
+      id: null
+    };
+  }
+  const matches = characters.filter((character) => characterKey(character.name) === key || character.aliases.some((alias) => characterKey(alias) === key));
+  if (matches.length === 1) {
+    return {
+      kind: "matched",
+      id: matches[0].id
+    };
+  }
+  return {
+    kind: matches.length > 1 ? "ambiguous" : "unknown",
+    id: null
+  };
+}
+function mergeDistinctText(previous, incoming) {
+  const seen = new Set;
+  const result = [];
+  for (const value of [...previous, ...incoming]) {
+    const text = value.trim();
+    const key = characterKey(text);
+    if (!key || seen.has(key))
+      continue;
+    seen.add(key);
+    result.push(text);
+  }
+  return result;
+}
+function createCharacterId(name, existing) {
+  const base = `npc:${characterKey(name)}`;
+  const used = new Set(existing.map((character) => character.id));
+  if (!used.has(base))
+    return base;
+  let suffix = 2;
+  while (used.has(`${base}:${suffix}`)) {
+    suffix++;
+  }
+  return `${base}:${suffix}`;
+}
+// src/v4/engine/meters.ts
+var RELATIONSHIP_METERS = [
+  "bond",
+  "spark",
+  "heat"
+];
+var POSITIVE_PROGRESSION_CAPS = {
   realistic: 2,
   slow: 3,
   moderate: 6,
   fast: 10
 };
-var SEX_PACE_MIN_TURNS = {
-  quick: 1,
-  normal: 4,
-  linger: 6,
-  drawn: 10
-};
-var DICE_MODIFIERS = {
-  careful: 2,
-  investigate: 1,
-  social: 0,
-  action: -1,
-  direct: -2,
-  wild: -3
-};
-var DICE_DC = 12;
-var STATE_CAPS = { items: 200, lore: 200, props: 60, timers: 60, timeskips: 20, decisionLog: 16 };
-var REPLY_LENGTH_WORD_CAPS = {
-  brief: 150,
-  short: 250,
-  medium: 420,
-  long: 650
-};
-var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var MONTH_DAYS = {
-  Jan: 31,
-  Feb: 28,
-  Mar: 31,
-  Apr: 30,
-  May: 31,
-  Jun: 30,
-  Jul: 31,
-  Aug: 31,
-  Sep: 30,
-  Oct: 31,
-  Nov: 30,
-  Dec: 31
-};
-var NPC_COLOR_POOL = [
-  "#e06c75",
-  "#61afef",
-  "#e5c07b",
-  "#98c379",
-  "#c678dd",
-  "#56b6c2",
-  "#d19a66",
-  "#f08a9d",
-  "#7ec8e3",
-  "#b8a9f5"
+var BOND_STAGES = [
+  [85, "Bonded"],
+  [65, "Close"],
+  [45, "Trusted"],
+  [25, "Familiar"],
+  [10, "Acquainted"],
+  [0, "Stranger"]
 ];
-var ANTI_SLOP_PATTERNS = [
-  { label: "contrastive-negation", strictOnly: true, regex: /\bnot\s+[a-z]+(?:\s+[a-z]+){0,3},\s*(?:but|just|only)\s+[a-z]+/i },
-  { label: "ozone-cliche", regex: /\b(?:smell|scent)\s+of\s+ozone\b/i },
-  { label: "breath-didnt-know", regex: /\bbreath\s+(?:he|she|they|you)\s+didn['\u2019]t\s+(?:know|realize)\b/i },
-  { label: "shiver-spine", regex: /\bsends?\s+a\s+shiver\s+down\b/i },
-  { label: "testament-to", regex: /\ba\s+testament\s+to\b/i },
-  { label: "unspoken-understanding", regex: /\bunspoken\s+(?:understanding|agreement|promise)\b/i },
-  { label: "electricity-air", regex: /\belectricity\s+(?:crackl|hum|arc)/i },
-  { label: "ministry-of-cliche", regex: /\b(?:moth\s+to\s+a\s+flame|cat\s+that\s+got\s+the\s+cream|predatory\s+grin)\b/i }
+var SPARK_STAGES = [
+  [85, "Consumed"],
+  [65, "Charged"],
+  [45, "Attracted"],
+  [25, "Interested"],
+  [10, "Noticed"],
+  [0, "None"]
 ];
-var DEFAULT_WEFT_VARS = {
-  content_mode: "explicit",
-  card_theme: "crimson",
-  bubble_style: "card",
-  pace: "slow",
-  reply_length: "short",
-  paragraph_cap: 3,
-  fall_speed: "slow",
-  intimacy_gate: "earned",
-  sex_pace: "linger",
-  surprise_chance: 0.35,
-  dice_mode: "off",
-  interrupt_rate: "normal",
-  backbone: "strong",
-  address_culture: "auto",
-  language: "english",
-  system_mode: "off",
-  anti_slop: "strict"
-};
-var DEFAULT_CONFIG = {
-  enabled: true,
-  decisionConnectionId: "",
-  decisionModel: "",
-  defaultsSaved: false,
-  features: {
-    preTurnDirector: true,
-    dynamicModuleRouter: true,
-    slowBurnGatekeeper: true,
-    surpriseRoller: true,
-    diceArbiter: true,
-    postTurnStateEngine: true,
-    semanticAuditor: true,
-    clockValidator: true,
-    xmlAutoHealer: true,
-    slopTelemetry: true
-  },
-  surpriseSources: {
-    anatomy: true,
-    powers: true,
-    personality: true,
-    initiative: true,
-    setting: true,
-    mishap: true
-  },
-  thresholds: {
-    ooc: 0.75,
-    moduleRoute: 0.65,
-    intimacyGate: 0.7,
-    diceTrigger: 0.7,
-    timerTrigger: 0.72,
-    interruptTrigger: 0.72,
-    milestone: 0.78,
-    auditFlag: 0.8
-  },
-  intimacyThresholds: {
-    minBond: 45,
-    minSpark: 40
-  },
-  defaultWeftVars: { ...DEFAULT_WEFT_VARS }
-};
-
-// src/backend/deterministic.ts
-var uidSeq = 0;
-function uid(prefix) {
-  return `${prefix}_${Date.now().toString(36)}${(uidSeq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-}
-function pickNpcColor(name) {
-  let hash = 0;
-  for (let i = 0;i < name.length; i++) {
-    hash = hash * 31 + name.charCodeAt(i) >>> 0;
-  }
-  return NPC_COLOR_POOL[hash % NPC_COLOR_POOL.length];
-}
-function mkClock(weekday, day, month, hour, minute) {
+var HEAT_STAGES = [
+  [75, "Past thinking"],
+  [50, "Hot"],
+  [25, "Warm"],
+  [0, "Calm"]
+];
+function emptyMeterMemory() {
   return {
-    weekday,
-    day,
-    month,
-    hour,
-    minute,
-    raw: `${weekday}, ${day} ${month}, ${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+    bond: null,
+    spark: null,
+    heat: null
   };
 }
-function parseSceneClock(text) {
-  const block = text.match(/<scene\b[^>]*>([\s\S]*?)<\/scene>/i)?.[1] ?? text.match(/<World_State\b[^>]*>([\s\S]*?)<\/World_State>/i)?.[1];
-  if (!block)
-    return null;
-  const m = block.match(/\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+(\d{1,2})(?:st|nd|rd|th)?\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?,?\s+(\d{1,2}):(\d{2})\b/i);
-  if (!m)
-    return null;
-  const weekday = WEEKDAYS.find((w) => w.toLowerCase() === m[1].toLowerCase()) ?? m[1];
-  const day = Number(m[2]);
-  const month = MONTHS.find((mo) => mo.toLowerCase() === m[3].slice(0, 3).toLowerCase()) ?? m[3];
-  const hour = Number(m[4]);
-  const minute = Number(m[5]);
-  if (hour > 23 || minute > 59 || day < 1 || day > 31)
-    return null;
-  return mkClock(weekday, day, month, hour, minute);
+function isValidMeterValue(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 100;
 }
-function advanceClock(clock, deltaMinutes) {
-  const totalMins = clock.hour * 60 + clock.minute + Math.round(deltaMinutes);
-  const dayShift = Math.floor(totalMins / 1440);
-  const remMins = (totalMins % 1440 + 1440) % 1440;
-  const hour = Math.floor(remMins / 60);
-  const minute = remMins % 60;
-  let day = clock.day + dayShift;
-  let monthIdx = MONTHS.indexOf(clock.month);
-  if (monthIdx < 0)
-    monthIdx = 0;
-  while (day > (MONTH_DAYS[MONTHS[monthIdx]] ?? 30)) {
-    day -= MONTH_DAYS[MONTHS[monthIdx]] ?? 30;
-    monthIdx = (monthIdx + 1) % 12;
+function relationshipStage(meter, value) {
+  if (!isValidMeterValue(value)) {
+    throw new RangeError("Invalid relationship meter");
   }
-  while (day < 1) {
-    monthIdx = (monthIdx + 11) % 12;
-    day += MONTH_DAYS[MONTHS[monthIdx]] ?? 30;
+  const stages = meter === "bond" ? BOND_STAGES : meter === "spark" ? SPARK_STAGES : HEAT_STAGES;
+  for (const [minimum, label] of stages) {
+    if (value >= minimum)
+      return label;
   }
-  const wdIdx = WEEKDAYS.indexOf(clock.weekday);
-  const nextWeekday = WEEKDAYS[(((wdIdx >= 0 ? wdIdx : 0) + dayShift) % 7 + 7) % 7];
-  return mkClock(nextWeekday, day, MONTHS[monthIdx], hour, minute);
+  throw new Error("Unable to resolve relationship stage");
 }
-function dayOrdinal(c) {
-  let ord = c.day;
-  for (const mo of MONTHS) {
-    if (mo === c.month)
-      break;
-    ord += MONTH_DAYS[mo];
+function createRememberedMeter(meter, value, source, turn, reportedStage = null) {
+  if (!Number.isSafeInteger(turn) || turn < 0) {
+    throw new RangeError("Invalid meter turn");
   }
-  return ord;
-}
-function dayDiff(prev, next) {
-  let d = dayOrdinal(next) - dayOrdinal(prev);
-  if (d < -183)
-    d += 365;
-  return d;
-}
-function validateClockProgression(prev, next) {
-  if (!next)
-    return { resolved: prev };
-  if (!prev)
-    return { resolved: next };
-  const d = dayDiff(prev, next);
-  if (d === 0 && prev.hour >= 21 && next.hour <= 5) {
-    const fixed = advanceClock({ ...prev, hour: 0, minute: 0 }, 1440 + next.hour * 60 + next.minute);
-    return {
-      resolved: fixed,
-      autoCorrected: true,
-      warning: `Midnight rollover fix: ${next.raw} -> ${fixed.raw}`
-    };
-  }
-  const prevWd = WEEKDAYS.indexOf(prev.weekday);
-  if (prevWd >= 0 && d >= 0 && d <= 14) {
-    const expected = WEEKDAYS[(prevWd + d) % 7];
-    if (expected !== next.weekday) {
-      const fixed = mkClock(expected, next.day, next.month, next.hour, next.minute);
-      return {
-        resolved: fixed,
-        autoCorrected: true,
-        warning: `Weekday mismatch fix: ${next.weekday} -> ${expected}`
-      };
-    }
-  }
-  return { resolved: next };
-}
-var WORD_NUM = {
-  a: 1,
-  an: 1,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  twelve: 12,
-  half: 0.5,
-  "half a": 0.5,
-  "half an": 0.5
-};
-var DURATION_RE = /\b(\d+(?:\.\d+)?|half\s+an?|half|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*-?\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b/gi;
-var TIME_OF_DAY = [
-  [/morning/i, 8],
-  [/noon|midday/i, 12],
-  [/afternoon/i, 15],
-  [/evening/i, 19],
-  [/night/i, 22]
-];
-function minutesUntilNext(clock, hour) {
-  const now = clock.hour * 60 + clock.minute;
-  const target = hour * 60;
-  return target > now ? target - now : target + 1440 - now;
-}
-function parseSpanMinutes(span, clock) {
-  let total = 0;
-  let hit = false;
-  for (const m of span.matchAll(DURATION_RE)) {
-    const key = m[1].toLowerCase().replace(/\s+/g, " ");
-    const qty = WORD_NUM[key] ?? Number(key);
-    if (!Number.isFinite(qty))
-      continue;
-    const u = m[2].toLowerCase();
-    const per = u.startsWith("m") ? 1 : u.startsWith("h") ? 60 : u.startsWith("d") ? 1440 : 10080;
-    total += qty * per;
-    hit = true;
-  }
-  if (hit)
-    return total;
-  const todHour = TIME_OF_DAY.find(([rx]) => rx.test(span))?.[1];
-  const wd = span.match(new RegExp(`\\b(${WEEKDAYS.join("|")})\\b`, "i"))?.[1];
-  if (wd) {
-    const target = WEEKDAYS.findIndex((w) => w.toLowerCase() === wd.toLowerCase());
-    const cur = Math.max(0, WEEKDAYS.indexOf(clock.weekday));
-    let days = (target - cur + 7) % 7;
-    if (days === 0)
-      days = 7;
-    return days * 1440 + (todHour ?? 8) * 60 - (clock.hour * 60 + clock.minute);
-  }
-  if (/overnight/i.test(span))
-    return minutesUntilNext(clock, 7);
-  if (/tonight|this\s+evening/i.test(span))
-    return minutesUntilNext(clock, todHour ?? 21);
-  if (todHour !== undefined)
-    return minutesUntilNext(clock, todHour);
-  return null;
-}
-function parseTimeskipCommand(userMessage, currentClock) {
-  const m = userMessage.match(/\[Skip:\s*([^|\]]+?)(?:\s*\|\s*([^\]]+))?\]/i);
-  if (!m)
-    return null;
-  const span = m[1].trim();
-  const activity = (m[2] ?? "").trim();
-  if (!currentClock)
-    return { span, activity, expectedClock: null };
-  const mins = parseSpanMinutes(span, currentClock);
-  return { span, activity, expectedClock: mins === null ? null : advanceClock(currentClock, mins) };
-}
-function healWeftXml(content) {
-  let out = content;
-  const healedTags = [];
-  const pairedTags = ["scene", "choices", "prop", "World_State", "Relations", "Timeskip", "Status", "NPC_Inner_Chatter"];
-  for (const tag of pairedTags) {
-    const openRegex = new RegExp(`<${tag}\\b[^>]*>`, "gi");
-    const closeRegex = new RegExp(`</${tag}>`, "gi");
-    const opens = (out.match(openRegex) ?? []).filter((t) => !t.endsWith("/>")).length;
-    const closes = (out.match(closeRegex) ?? []).length;
-    for (let i = 0;i < opens - closes; i++) {
-      out += `
-</${tag}>`;
-      healedTags.push(tag);
-    }
-  }
-  return { text: out, healedTags };
-}
-function extractRollTag(text) {
-  const m = /\[roll\s*:\s*([a-z_]+)\s*\]/i.exec(text);
-  return m ? m[1].toLowerCase() : null;
-}
-function stripRollTags(text) {
-  if (!/\[roll\s*:/i.test(text))
-    return text;
-  return text.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, "").trim();
-}
-function normChoiceText(s) {
-  return s.toLowerCase().replace(/<[^>]+>/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-}
-function matchTappedChoice(text, choices) {
-  const n = normChoiceText(text);
-  if (!n)
-    return null;
-  return choices.find((c) => normChoiceText(c.text) === n) ?? null;
-}
-function resolveRoll(kind, rng = Math.random) {
-  const modifier = DICE_MODIFIERS[kind] ?? 0;
-  const roll = Math.floor(rng() * 20) + 1;
-  const total = roll + modifier;
-  const outcome = roll === 20 ? "CRITICAL SUCCESS" : roll === 1 ? "CRITICAL FAILURE" : total >= DICE_DC ? "SUCCESS" : "FAILURE";
-  const sign = modifier >= 0 ? "+" : "";
   return {
-    kind,
-    modifier,
-    roll,
-    total,
-    outcome,
-    summary: `${kind} (${sign}${modifier}): 1d20=${roll} \u2192 ${total} vs DC ${DICE_DC} (${outcome})`
-  };
-}
-function parseCyoaChoices(content) {
-  const block = content.match(/<choices\b[^>]*>([\s\S]*?)<\/choices>/i)?.[1];
-  if (!block)
-    return [];
-  const choices = [];
-  const cRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/gi;
-  let m;
-  let idx = 1;
-  while ((m = cRegex.exec(block)) !== null) {
-    const attrs = m[1] ?? "";
-    const kind = (attrs.match(/\bk="([^"]+)"/i)?.[1] ?? "social").toLowerCase();
-    const heat = Number(attrs.match(/\bh="(\d+)"/i)?.[1] ?? 1);
-    const parts = m[2].split("||").map((s) => s.trim());
-    choices.push({
-      index: idx++,
-      kind,
-      heat: Math.max(1, Math.min(3, heat || 1)),
-      text: parts[0] ?? "",
-      stakes: parts[1] ?? "",
-      requirement: parts[2] ?? "",
-      modifier: DICE_MODIFIERS[kind] ?? 0
-    });
-  }
-  return choices;
-}
-function parseStatusWindow(content, turn) {
-  const block = content.match(/<Status\b[^>]*>([\s\S]*?)<\/Status>/i)?.[1];
-  if (!block)
-    return null;
-  const grab = (tag) => block.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"))?.[1]?.trim();
-  const grabAll = (tag) => {
-    const out = [];
-    const rx = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "gi");
-    let m;
-    while ((m = rx.exec(block)) !== null) {
-      const val = m[1].replace(/<[^>]+>/g, "").trim();
-      if (val)
-        out.push(val);
-    }
-    return out;
-  };
-  const stats = {};
-  const statRx = /\b(STR|DEX|CON|INT|WIS|CHA|AGI|VIT|PER|LCK|END)\s*[:=]\s*(\d+)/gi;
-  let sm;
-  while ((sm = statRx.exec(block)) !== null) {
-    stats[sm[1].toUpperCase()] = Number(sm[2]);
-  }
-  const ptsRaw = grab("pts") ?? block.match(/\b(?:unspent|points|pts)\s*[:=]\s*(\d+)/i)?.[1] ?? "0";
-  const points = Number(ptsRaw.match(/\d+/)?.[0] ?? 0);
-  return {
-    hp: block.match(/\bHP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
-    mp: block.match(/\bMP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
-    sp: block.match(/\bSP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
-    xp: block.match(/\bXP\s*[:=]\s*([^\n|<]+)/i)?.[1]?.trim(),
-    points,
-    stats,
-    gear: [...grabAll("wpn"), ...grabAll("arm"), ...grabAll("acc")],
-    skills: grabAll("skl"),
-    effects: grabAll("fx"),
-    quests: grabAll("quests"),
-    cash: grab("cash"),
+    value,
+    stage: relationshipStage(meter, value),
+    reportedStage,
+    source,
     updatedTurn: turn
   };
 }
-function scrapeWeftTags(content, state) {
-  const turn = state.turnCount;
-  const itemRegex = /<item\s+k="(got|found|clue|lost)"[^>]*>([\s\S]*?)<\/item>/gi;
-  let m;
-  while ((m = itemRegex.exec(content)) !== null) {
-    const kind = m[1].toLowerCase();
-    const text = m[2].replace(/<[^>]+>/g, "").trim();
-    if (text && !state.items.some((it) => it.kind === kind && it.text === text)) {
-      state.items.unshift({ id: uid("item"), kind, text, turn });
-    }
+function positiveProgressionLimit(speed, milestone) {
+  const limit = POSITIVE_PROGRESSION_CAPS[speed];
+  if (!Number.isFinite(limit)) {
+    throw new Error("Unknown progression speed");
   }
-  const loreRegex = /<lore\s+term="([^"]+)"[^>]*>([\s\S]*?)<\/lore>/gi;
-  while ((m = loreRegex.exec(content)) !== null) {
-    const term = m[1].trim();
-    const definition = m[2].replace(/<[^>]+>/g, "").trim();
-    if (term) {
-      const existing = state.lore.find((l) => l.term.toLowerCase() === term.toLowerCase());
-      if (existing) {
-        if (definition)
-          existing.definition = definition;
-        existing.turn = turn;
-      } else {
-        state.lore.unshift({ term, definition, turn });
-      }
-    }
-  }
-  const docRegex = /\[(DOCUMENT|RECORD|TRANSCRIPT|LETTER|LOG|ARCHIVE|CLIPPING|ANNOTATION)\]([\s\S]*?)(?:\[\/\1\]|(?=\n\n<|\n\n\[|$))/gi;
-  while ((m = docRegex.exec(content)) !== null) {
-    const tag = m[1].toUpperCase();
-    const body = m[2].trim();
-    if (body.length >= 12 && !state.props.some((p) => p.content === body)) {
-      const firstLine = body.split(`
-`)[0].slice(0, 60).trim();
-      const entry = { id: uid("prop"), tag, title: firstLine || tag, content: body, turn };
-      state.props.unshift(entry);
-    }
-  }
-  const relRegex = /<rp\s+n="([^"]+)"[^>]*>([\s\S]*?)<\/rp>/gi;
-  while ((m = relRegex.exec(content)) !== null) {
-    const name = m[1].trim();
-    const inner = m[2];
-    const role = inner.match(/<rr>([\s\S]*?)<\/rr>/i)?.[1]?.trim();
-    const address = inner.match(/<ra>([\s\S]*?)<\/ra>/i)?.[1]?.trim();
-    if (!state.npcs[name]) {
-      state.npcs[name] = {
-        name,
-        role: role ?? "Cast",
-        address: address ?? name,
-        mood: "Neutral",
-        want: "",
-        bond: 20,
-        spark: 10,
-        heat: 0,
-        color: pickNpcColor(name),
-        present: true,
-        lastUpdatedTurn: turn
-      };
-    } else {
-      if (role)
-        state.npcs[name].role = role;
-      if (address)
-        state.npcs[name].address = address;
-      state.npcs[name].lastUpdatedTurn = turn;
-    }
-  }
-  const npcTagRx = /<(npc|off)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
-  while ((m = npcTagRx.exec(content)) !== null) {
-    const isPresent = m[1].toLowerCase() === "npc";
-    const attrs = m[2] ?? "";
-    const inner = m[3] ?? "";
-    const name = (attrs.match(/\b(?:n|name)="([^"]+)"/i)?.[1] ?? inner.match(/^([^|\n:]{2,32})/)?.[1] ?? "").trim();
-    if (!name)
-      continue;
-    const bond = inner.match(/\bbond\s*[:=]\s*(\d+)/i)?.[1];
-    const spark = inner.match(/\bspark\s*[:=]\s*(\d+)/i)?.[1];
-    const heat = inner.match(/\bheat\s*[:=]\s*(\d+)/i)?.[1];
-    const mood = inner.match(/\bmood\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
-    const want = inner.match(/\bwant\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
-    const secret = inner.match(/\bsecret\s*[:=]\s*([^|\n<]+)/i)?.[1]?.trim();
-    if (!state.npcs[name]) {
-      state.npcs[name] = {
-        name,
-        role: "Cast",
-        address: name,
-        mood: mood ?? "Neutral",
-        want: want ?? "",
-        secret,
-        bond: bond ? clampMeter(Number(bond)) : 20,
-        spark: spark ? clampMeter(Number(spark)) : 10,
-        heat: heat ? clampMeter(Number(heat)) : 0,
-        color: pickNpcColor(name),
-        present: isPresent,
-        lastUpdatedTurn: turn
-      };
-    } else {
-      state.npcs[name].present = isPresent;
-      if (bond)
-        state.npcs[name].bond = clampMeter(Number(bond));
-      if (spark)
-        state.npcs[name].spark = clampMeter(Number(spark));
-      if (heat)
-        state.npcs[name].heat = clampMeter(Number(heat));
-      if (mood)
-        state.npcs[name].mood = mood;
-      if (want)
-        state.npcs[name].want = want;
-      if (secret)
-        state.npcs[name].secret = secret;
-      state.npcs[name].lastUpdatedTurn = turn;
-    }
-  }
-  const tsBlock = content.match(/<Timeskip\b[^>]*>([\s\S]*?)<\/Timeskip>/i)?.[1];
-  if (tsBlock) {
-    const fr = tsBlock.match(/<fr>([\s\S]*?)<\/fr>/i)?.[1]?.trim() ?? "";
-    const len = tsBlock.match(/<len>([\s\S]*?)<\/len>/i)?.[1]?.trim() ?? "";
-    const to = tsBlock.match(/<to>([\s\S]*?)<\/to>/i)?.[1]?.trim() ?? "";
-    const ev = tsBlock.match(/<ev>([\s\S]*?)<\/ev>/i)?.[1]?.trim() ?? "";
-    const chg = tsBlock.match(/<chg>([\s\S]*?)<\/chg>/i)?.[1]?.trim() ?? "";
-    const summary = [ev, chg].filter(Boolean).join(" \xB7 ");
-    if (len || to || summary) {
-      state.timeskips.unshift({ id: uid("ts"), from: fr, length: len, to, summary, turn });
-    }
-  }
-  const place = content.match(/<place>([\s\S]*?)<\/place>/i)?.[1]?.trim();
-  if (place)
-    state.place = place;
-  const weather = content.match(/<weather>([\s\S]*?)<\/weather>/i)?.[1]?.trim();
-  if (weather)
-    state.weather = weather;
-  for (const kind of ["timer", "seed", "thread"]) {
-    const tagRegex = new RegExp(`<${kind}\\b[^>]*>([\\s\\S]*?)</${kind}>`, "gi");
-    while ((m = tagRegex.exec(content)) !== null) {
-      const label = m[1].replace(/<[^>]+>/g, "").trim();
-      if (label && !state.timers.some((t) => t.label.toLowerCase() === label.toLowerCase())) {
-        state.timers.unshift({ id: uid(kind), label, kind, resolved: false, createdAtTurn: turn });
-      }
-    }
-  }
-  const parsedChoices = parseCyoaChoices(content);
-  if (parsedChoices.length > 0)
-    state.lastChoices = parsedChoices;
-  const parsedStatus = parseStatusWindow(content, turn);
-  if (parsedStatus)
-    state.statusWindow = parsedStatus;
+  return milestone ? limit * 3 : limit;
 }
-var PROSE_STRIP_BLOCKS = "World_State|Relations|choices|Status|NPC_Inner_Chatter|Timeskip|scene|prop|item|lore|think|thinking|details";
-function extractProse(content) {
-  return content.replace(new RegExp(`<(${PROSE_STRIP_BLOCKS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, "gi"), "").replace(/<(place|weather|timer|seed|thread)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/<[^>]+>/g, "").trim();
-}
-function detectEnding(prose) {
-  const last = prose.split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean).pop();
-  if (!last)
-    return null;
-  if (/\?[*_~`"'\u201D\u2019)\]\s]*$/.test(last))
-    return "question_or_offer";
-  if (/["\u201D]$/.test(last))
-    return "dialogue";
-  return "action_beat";
-}
-function computeTelemetry(content, state, messageId, clockWarning) {
-  const proseOnly = extractProse(healWeftXml(content).text);
-  const words = proseOnly ? proseOnly.split(/\s+/).filter(Boolean).length : 0;
-  const paragraphs = proseOnly ? proseOnly.split(/\n\s*\n/).filter((p) => p.trim().length > 0).length : 0;
-  const wordCap = REPLY_LENGTH_WORD_CAPS[state.weftVars.reply_length] ?? 250;
-  const paragraphCap = state.weftVars.paragraph_cap ?? 3;
-  const slopHits = [];
-  const level = state.weftVars.anti_slop;
-  if (level !== "off") {
-    for (const { label, regex, strictOnly } of ANTI_SLOP_PATTERNS) {
-      if (strictOnly && level !== "strict")
-        continue;
-      if (regex.test(proseOnly))
-        slopHits.push(label);
-    }
+function evaluateMeterProposal(proposal) {
+  const previous = proposal.previous;
+  const skip = (reason) => ({
+    next: previous,
+    reason,
+    appliedDelta: 0
+  });
+  if (!Number.isSafeInteger(proposal.turn) || proposal.turn < 1) {
+    throw new RangeError("Invalid proposal turn");
   }
-  const auditFlags = [];
-  if (clockWarning) {
-    auditFlags.push({
-      code: "clock_drift",
-      label: "Clock Rollover Fixed",
-      confidence: 1,
-      detail: clockWarning
-    });
+  if (proposal.locked) {
+    return skip("locked");
   }
-  if (words > Math.round(wordCap * 1.25)) {
-    state.consecutiveLengthOvershoots += 1;
-    auditFlags.push({
-      code: "length_overshoot",
-      label: `Over Length (${words}w / ${wordCap}w)`,
-      confidence: 1,
-      detail: `Reply had ${words} words across ${paragraphs} paragraphs.`
-    });
-  } else {
-    state.consecutiveLengthOvershoots = 0;
+  if (proposal.ownership === "disabled") {
+    return skip("disabled");
+  }
+  if (proposal.ownership === "native") {
+    return skip("native_ownership");
+  }
+  if (proposal.explicitReadingThisTurn) {
+    return skip("explicit_reading");
+  }
+  if (!previous) {
+    return skip("missing_baseline");
+  }
+  if (previous.updatedTurn >= proposal.turn) {
+    return skip("already_updated");
+  }
+  if (!Number.isSafeInteger(proposal.delta) || Math.abs(proposal.delta) > 100) {
+    return skip("invalid_delta");
+  }
+  if (proposal.delta === 0) {
+    return skip("no_change");
+  }
+  const limit = positiveProgressionLimit(proposal.speed, proposal.milestone);
+  const allowedDelta = proposal.delta > 0 ? Math.min(proposal.delta, limit) : proposal.delta;
+  const nextValue = Math.min(100, Math.max(0, previous.value + allowedDelta));
+  const appliedDelta = nextValue - previous.value;
+  if (appliedDelta === 0) {
+    return skip("no_change");
   }
   return {
-    turn: state.turnCount,
-    messageId,
-    words,
-    paragraphs,
-    wordCap,
-    paragraphCap,
-    slopHits,
-    clockWarning,
-    auditFlags
+    next: createRememberedMeter(proposal.meter, nextValue, "decision", proposal.turn),
+    appliedDelta,
+    reason: appliedDelta === proposal.delta ? "applied" : "capped"
   };
 }
-function computeClampedMeterDelta(rawScore, fallSpeed, isMilestone) {
-  const maxStep = FALL_SPEED_MAX_DELTA[fallSpeed] ?? 3;
-  const centered = rawScore - 1;
-  if (Math.abs(centered) < 0.35)
-    return 0;
-  let scaled;
-  if (centered < 0) {
-    scaled = -Math.max(1, Math.round(Math.abs(centered) * (maxStep * 0.6)));
-  } else {
-    const normalized = Math.min(1, centered / 3);
-    scaled = Math.max(1, Math.round(normalized * maxStep));
-  }
-  if (isMilestone && scaled > 0) {
-    scaled = Math.min(maxStep * 3, scaled * 3);
-  } else if (scaled > maxStep) {
-    scaled = maxStep;
-  }
-  return scaled;
+// src/v4/engine/castMemory.ts
+var CHARACTER_LOCKS = [
+  "name",
+  "roles",
+  "addresses",
+  "presence",
+  "bond",
+  "spark",
+  "heat",
+  "mood",
+  "outfit",
+  "position",
+  "want",
+  "thought",
+  "secret",
+  "activity"
+];
+function createCastMemory() {
+  return {
+    turn: 0,
+    playerName: null,
+    playerAddresses: [],
+    characters: []
+  };
 }
-function clampMeter(val) {
-  return Math.max(0, Math.min(100, Math.round(val)));
+function createCharacterMemory(name, turn, existing = []) {
+  const normalized = characterName(name);
+  return {
+    id: createCharacterId(normalized, existing),
+    name: normalized,
+    aliases: [],
+    roles: [],
+    addresses: [],
+    rawAddresses: [],
+    presence: "unknown",
+    mood: null,
+    outfit: null,
+    position: null,
+    want: null,
+    thought: null,
+    secret: null,
+    activity: null,
+    meters: emptyMeterMemory(),
+    locks: {},
+    pinned: false,
+    manual: false,
+    firstSeenTurn: turn,
+    lastUpdatedTurn: turn,
+    lastPresentTurn: null,
+    lastOffscreenTurn: null
+  };
+}
+function cloneCharacter(character) {
+  return {
+    ...character,
+    aliases: [...character.aliases],
+    roles: [...character.roles],
+    addresses: character.addresses.map((address) => ({ ...address })),
+    rawAddresses: [...character.rawAddresses],
+    locks: { ...character.locks },
+    meters: {
+      bond: character.meters.bond ? { ...character.meters.bond } : null,
+      spark: character.meters.spark ? { ...character.meters.spark } : null,
+      heat: character.meters.heat ? { ...character.meters.heat } : null
+    }
+  };
+}
+function cloneCast(previous) {
+  return {
+    ...previous,
+    playerAddresses: previous.playerAddresses.map((address) => ({ ...address })),
+    characters: previous.characters.map(cloneCharacter)
+  };
+}
+function mergeAddresses(previous, incoming) {
+  const result = previous.map((address) => ({ ...address }));
+  for (const address of incoming) {
+    if (!address.speaker.trim() || !address.term.trim()) {
+      continue;
+    }
+    const index = result.findIndex((entry) => characterKey(entry.speaker) === characterKey(address.speaker));
+    const updated = {
+      speaker: address.speaker.trim(),
+      term: address.term.trim()
+    };
+    if (index === -1) {
+      result.push(updated);
+    } else {
+      result[index] = updated;
+    }
+  }
+  return result;
+}
+function updateText(character, field, value) {
+  if (character.locks[field])
+    return;
+  const text = value?.trim();
+  if (text) {
+    character[field] = text;
+  }
+}
+function reconcileCast(previous, story, turn, options = {}) {
+  if (!Number.isSafeInteger(turn) || turn <= previous.turn) {
+    throw new RangeError("Cast reconciliation requires a newer turn");
+  }
+  const state = cloneCast(previous);
+  state.turn = turn;
+  const warnings = new Set;
+  const added = [];
+  const observedMeters = [];
+  const world = story.world;
+  const reportedPlayer = story.playerName ?? options.playerName ?? null;
+  if (state.playerName && reportedPlayer && characterKey(state.playerName) !== characterKey(reportedPlayer)) {
+    warnings.add("PLAYER_NAME_CHANGED");
+  }
+  state.playerName = reportedPlayer ?? state.playerName;
+  const playerKey = state.playerName ? characterKey(state.playerName) : null;
+  const isPlayer = (name) => {
+    const key = characterKey(name);
+    return Boolean(key === "you" || key === "{{user}}" || playerKey && key === playerKey);
+  };
+  state.characters = state.characters.filter((character) => {
+    if (!isPlayer(character.name))
+      return true;
+    if (character.manual) {
+      warnings.add("MANUAL_CHARACTER_PLAYER_CONFLICT");
+      return true;
+    }
+    state.playerAddresses = mergeAddresses(state.playerAddresses, character.addresses);
+    warnings.add("PLAYER_PROFILE_RECLASSIFIED");
+    return false;
+  });
+  const obtain = (name) => {
+    if (!name.trim() || isPlayer(name))
+      return null;
+    const resolution = resolveCharacterIdentity(state.characters, name);
+    if (resolution.kind === "ambiguous") {
+      warnings.add("AMBIGUOUS_CHARACTER_IDENTITY");
+      return null;
+    }
+    if (resolution.id) {
+      return state.characters.find((character2) => character2.id === resolution.id) ?? null;
+    }
+    const character = createCharacterMemory(name, turn, state.characters);
+    state.characters.push(character);
+    added.push(character.id);
+    return character;
+  };
+  for (const profile of story.relations?.profiles ?? []) {
+    if (isPlayer(profile.name)) {
+      state.playerAddresses = mergeAddresses(state.playerAddresses, profile.addresses);
+      continue;
+    }
+    const character = obtain(profile.name);
+    if (!character)
+      continue;
+    character.lastUpdatedTurn = turn;
+    if (!character.locks.roles) {
+      character.roles = mergeDistinctText(character.roles, profile.roles);
+    }
+    if (!character.locks.addresses) {
+      character.addresses = mergeAddresses(character.addresses, profile.addresses);
+      character.rawAddresses = mergeDistinctText(character.rawAddresses, profile.rawAddresses);
+    }
+  }
+  const reportedPresence = new Set;
+  const presentIds = new Set;
+  const applyMeters = (character, incoming) => {
+    for (const meter of RELATIONSHIP_METERS) {
+      const reading = incoming[meter];
+      if (!reading)
+        continue;
+      if (!isValidMeterValue(reading.value)) {
+        warnings.add("INVALID_REPORTED_METER");
+        continue;
+      }
+      observedMeters.push({
+        characterId: character.id,
+        meter
+      });
+      if (character.locks[meter])
+        continue;
+      const remembered = createRememberedMeter(meter, reading.value, "weft", turn, reading.stage);
+      if (reading.stage && characterKey(reading.stage) !== characterKey(remembered.stage)) {
+        warnings.add("REPORTED_METER_STAGE_MISMATCH");
+      }
+      character.meters[meter] = remembered;
+    }
+  };
+  for (const npc of world?.present ?? []) {
+    const character = obtain(npc.name);
+    if (!character)
+      continue;
+    reportedPresence.add(character.id);
+    presentIds.add(character.id);
+    character.lastUpdatedTurn = turn;
+    if (!character.locks.presence) {
+      character.presence = "present";
+      character.lastPresentTurn = turn;
+    }
+    updateText(character, "mood", npc.mood);
+    updateText(character, "outfit", npc.outfit);
+    updateText(character, "position", npc.position);
+    updateText(character, "want", npc.want);
+    updateText(character, "thought", npc.thought);
+    updateText(character, "secret", npc.secret);
+    applyMeters(character, npc.meters);
+  }
+  for (const npc of world?.offscreen ?? []) {
+    const character = obtain(npc.name);
+    if (!character)
+      continue;
+    if (presentIds.has(character.id)) {
+      warnings.add("CONFLICTING_PHYSICAL_PRESENCE");
+      continue;
+    }
+    reportedPresence.add(character.id);
+    character.lastUpdatedTurn = turn;
+    if (!character.locks.presence) {
+      character.presence = "offscreen";
+      character.lastOffscreenTurn = turn;
+    }
+    updateText(character, "activity", npc.activity);
+    applyMeters(character, npc.meters);
+  }
+  if (world && options.completePresenceSnapshot) {
+    for (const character of state.characters) {
+      if (character.locks.presence || reportedPresence.has(character.id)) {
+        continue;
+      }
+      character.presence = "unknown";
+    }
+  }
+  for (const entry of story.chatter ?? []) {
+    if (isPlayer(entry.name))
+      continue;
+    const identity = resolveCharacterIdentity(state.characters, entry.name);
+    if (identity.kind !== "matched")
+      continue;
+    const character = state.characters.find((item) => item.id === identity.id);
+    if (!character)
+      continue;
+    updateText(character, "thought", entry.thought);
+    character.lastUpdatedTurn = turn;
+  }
+  const previousPresence = new Map(previous.characters.map((character) => [character.id, character.presence]));
+  const becamePresent = state.characters.filter((character) => character.presence === "present" && previousPresence.get(character.id) !== "present").map((character) => character.id);
+  const becameOffscreen = state.characters.filter((character) => character.presence === "offscreen" && previousPresence.get(character.id) !== "offscreen").map((character) => character.id);
+  return {
+    state,
+    added,
+    becamePresent,
+    becameOffscreen,
+    observedMeters,
+    warnings: [...warnings]
+  };
+}
+function addManualCharacter(previous, name) {
+  const normalized = characterName(name);
+  const key = characterKey(normalized);
+  if (key === "you" || key === "{{user}}" || previous.playerName && characterKey(previous.playerName) === key) {
+    throw new Error("Cannot add player as NPC");
+  }
+  const resolution = resolveCharacterIdentity(previous.characters, normalized);
+  if (resolution.kind !== "unknown") {
+    throw new Error("Character identity already exists");
+  }
+  const state = cloneCast(previous);
+  const character = createCharacterMemory(normalized, state.turn, state.characters);
+  character.manual = true;
+  state.characters.push(character);
+  return state;
+}
+function editManualCharacter(previous, id, patch) {
+  const state = cloneCast(previous);
+  const character = state.characters.find((item) => item.id === id);
+  if (!character) {
+    throw new Error("Unknown character");
+  }
+  const otherCharacters = state.characters.filter((item) => item.id !== id);
+  const nextName = patch.name !== undefined ? characterName(patch.name) : character.name;
+  const oldName = character.name;
+  let aliases = patch.aliases !== undefined ? mergeDistinctText([], patch.aliases) : [...character.aliases];
+  if (characterKey(nextName) !== characterKey(oldName)) {
+    aliases = mergeDistinctText(aliases, [oldName]);
+  }
+  aliases = aliases.filter((alias) => characterKey(alias) !== characterKey(nextName));
+  for (const value of [nextName, ...aliases]) {
+    const key = characterKey(value);
+    if (key === "you" || key === "{{user}}" || state.playerName && key === characterKey(state.playerName)) {
+      throw new Error("Character identity conflicts with player");
+    }
+    const resolution = resolveCharacterIdentity(otherCharacters, value);
+    if (resolution.kind !== "unknown") {
+      throw new Error("Character identity conflict");
+    }
+  }
+  character.name = nextName;
+  character.aliases = aliases;
+  if (patch.roles !== undefined) {
+    character.roles = mergeDistinctText([], patch.roles);
+  }
+  if (patch.addresses !== undefined) {
+    character.addresses = mergeAddresses([], patch.addresses);
+    character.rawAddresses = [];
+  }
+  if (patch.presence !== undefined) {
+    if (patch.presence !== "present" && patch.presence !== "offscreen" && patch.presence !== "unknown") {
+      throw new Error("Invalid character presence");
+    }
+    character.presence = patch.presence;
+    if (patch.presence === "present") {
+      character.lastPresentTurn = state.turn;
+    }
+    if (patch.presence === "offscreen") {
+      character.lastOffscreenTurn = state.turn;
+    }
+  }
+  const fields = [
+    "mood",
+    "outfit",
+    "position",
+    "want",
+    "thought",
+    "secret",
+    "activity"
+  ];
+  for (const field of fields) {
+    const value = patch[field];
+    if (value !== undefined) {
+      character[field] = value?.trim() || null;
+    }
+  }
+  if (patch.pinned !== undefined) {
+    character.pinned = patch.pinned;
+  }
+  if (patch.locks !== undefined) {
+    for (const lock of CHARACTER_LOCKS) {
+      const value = patch.locks[lock];
+      if (typeof value === "boolean") {
+        character.locks[lock] = value;
+      }
+    }
+  }
+  if (patch.meters) {
+    for (const meter of RELATIONSHIP_METERS) {
+      const value = patch.meters[meter];
+      if (value === undefined)
+        continue;
+      character.meters[meter] = value === null ? null : createRememberedMeter(meter, value, "manual", state.turn);
+    }
+  }
+  character.manual = true;
+  character.lastUpdatedTurn = state.turn;
+  return state;
+}
+function summarizeCast(state) {
+  const present = state.characters.filter((character) => character.presence === "present");
+  const offscreen = state.characters.filter((character) => character.presence === "offscreen");
+  const unknown = state.characters.filter((character) => character.presence === "unknown");
+  return {
+    total: state.characters.length,
+    present: present.length,
+    offscreen: offscreen.length,
+    unknown: unknown.length,
+    pinned: state.characters.filter((character) => character.pinned).length
+  };
+}
+function publicCharacterView(character) {
+  const copy = cloneCharacter(character);
+  return {
+    id: copy.id,
+    name: copy.name,
+    aliases: copy.aliases,
+    roles: copy.roles,
+    addresses: copy.addresses,
+    presence: copy.presence,
+    mood: copy.mood,
+    outfit: copy.outfit,
+    position: copy.position,
+    meters: copy.meters,
+    pinned: copy.pinned,
+    firstSeenTurn: copy.firstSeenTurn,
+    lastUpdatedTurn: copy.lastUpdatedTurn,
+    lastPresentTurn: copy.lastPresentTurn,
+    lastOffscreenTurn: copy.lastOffscreenTurn
+  };
+}
+// src/v4/parsers/markup.ts
+var VALID_TAG = /^[A-Za-z][A-Za-z0-9_-]*$/;
+function validateTag(tag) {
+  if (!VALID_TAG.test(tag)) {
+    throw new Error("Invalid markup tag");
+  }
+}
+function cleanText(value) {
+  return value.replace(/\r\n?/g, `
+`).trim();
+}
+function inlineText(value) {
+  return cleanText(value).replace(/\s+/g, " ").trim();
+}
+function parseAttributes(source) {
+  const result = Object.create(null);
+  const pattern = /([A-Za-z_][A-Za-z0-9_:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let match;
+  while ((match = pattern.exec(source)) !== null) {
+    const name = match[1].toLowerCase();
+    if (name === "__proto__" || name === "prototype" || name === "constructor") {
+      continue;
+    }
+    result[name] = match[2] ?? match[3] ?? match[4] ?? "";
+  }
+  return result;
+}
+function hasAttribute(attributes, key) {
+  return Object.prototype.hasOwnProperty.call(attributes, key.toLowerCase());
+}
+function opening(input, tag) {
+  validateTag(tag);
+  const pattern = new RegExp(`<${tag}(?=[\\s/>])((?:"[^"]*"|'[^']*'|[^<>"'])*)>`, "i");
+  const match = pattern.exec(input);
+  if (!match)
+    return null;
+  return {
+    tag,
+    attributes: parseAttributes(match[1]),
+    raw: match[0],
+    index: match.index
+  };
+}
+function elements(input, tag) {
+  validateTag(tag);
+  const start = new RegExp(`<${tag}(?=[\\s/>])((?:"[^"]*"|'[^']*'|[^<>"'])*)>`, "gi");
+  const end = new RegExp(`<\\/${tag}\\s*>`, "gi");
+  const result = [];
+  let match;
+  while ((match = start.exec(input)) !== null) {
+    if (/\/\s*>$/.test(match[0]))
+      continue;
+    const bodyStart = start.lastIndex;
+    end.lastIndex = bodyStart;
+    const closing = end.exec(input);
+    if (!closing)
+      break;
+    const candidate = input.slice(bodyStart, closing.index);
+    const nested = opening(candidate, tag);
+    if (nested) {
+      start.lastIndex = bodyStart + nested.index;
+      continue;
+    }
+    result.push({
+      tag,
+      attributes: parseAttributes(match[1]),
+      body: cleanText(candidate),
+      raw: input.slice(match.index, end.lastIndex),
+      index: match.index
+    });
+    start.lastIndex = end.lastIndex;
+  }
+  return result;
+}
+function firstElement(input, tag) {
+  return elements(input, tag)[0] ?? null;
+}
+function lastElement(input, tag) {
+  const found = elements(input, tag);
+  return found[found.length - 1] ?? null;
+}
+function field(input, tag) {
+  const node = firstElement(input, tag);
+  if (!node)
+    return null;
+  return inlineText(node.body) || null;
+}
+function fields(input, tag) {
+  return elements(input, tag).map((node) => inlineText(node.body)).filter(Boolean);
+}
+function uniqueText(values) {
+  const result = [];
+  const seen = new Set;
+  for (const raw of values) {
+    const text = inlineText(raw);
+    const key = text.normalize("NFKC").toLowerCase();
+    if (!key || seen.has(key))
+      continue;
+    seen.add(key);
+    result.push(text);
+  }
+  return result;
+}
+function parseInteger(value, min, max) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const cleaned = value.trim();
+  if (!/^[+-]?\d+$/.test(cleaned)) {
+    return null;
+  }
+  const parsed = Number(cleaned);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    return null;
+  }
+  return parsed;
+}
+function trackingSource(input) {
+  return input.replace(/<!--[\s\S]*?-->/g, `
+`).replace(/```[\s\S]*?```/g, `
+`).replace(/<prop(?=[\s>])[^>]*>[\s\S]*?<\/prop\s*>/gi, `
+`);
+}
+function parseLineFields(input) {
+  const result = Object.create(null);
+  let current = "";
+  for (const raw of cleanText(input).split(`
+`)) {
+    const line = raw.trim();
+    if (!line)
+      continue;
+    const match = /^([A-Za-z][A-Za-z0-9_ -]{0,30})\s*:\s*(.*)$/.exec(line);
+    if (match) {
+      const key = match[1].trim().toLowerCase().replace(/\s+/g, "_");
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        current = "";
+        continue;
+      }
+      current = key;
+      result[key] = match[2].trim();
+    } else if (current) {
+      result[current] = inlineText(`${result[current]} ${line}`);
+    }
+  }
+  return result;
 }
 
-// src/backend/decisions.ts
-function hasDecisionsSupport(spindle2) {
-  const cap = spindle2.host?.capabilities?.["decisions-v1"];
-  return Boolean(spindle2.decisions?.evaluate) && (cap === undefined || cap >= 1);
-}
-function readNoulProb(result, key) {
-  const ans = result?.answers?.[key];
-  if (typeof ans === "number")
-    return ans;
-  if (ans && typeof ans === "object") {
-    const a = ans;
-    if (typeof a.probability === "number")
-      return a.probability;
-    if (typeof a.confidence === "number" && a.value === true)
-      return a.confidence;
-    if (typeof a.value === "boolean")
-      return a.value ? 1 : 0;
+// src/v4/parsers/scene.ts
+var MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec"
+];
+var WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday"
+];
+function parseStoryClock(input) {
+  if (!input)
+    return null;
+  const raw = inlineText(input);
+  const match = /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),\s*(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec),\s*(\d{1,2}):(\d{2})$/i.exec(raw);
+  if (!match)
+    return null;
+  const weekdayIndex = WEEKDAYS.findIndex((value) => value.toLowerCase() === match[1].toLowerCase());
+  const monthIndex = MONTHS.findIndex((value) => value.toLowerCase() === match[3].toLowerCase());
+  if (weekdayIndex < 0 || monthIndex < 0) {
+    return null;
   }
-  return 0;
-}
-function readChoice(result, key) {
-  const ans = result?.answers?.[key];
-  if (typeof ans === "string")
-    return { choice: ans, confidence: 1 };
-  if (ans && typeof ans === "object") {
-    const a = ans;
-    const choice = a.choice ?? a.value ?? "";
-    const prob = choice && a.probabilities ? a.probabilities[choice] : undefined;
-    const confidence = typeof a.confidence === "number" ? a.confidence : typeof prob === "number" ? prob : choice ? 1 : 0;
-    return { choice, confidence };
+  const day = Number(match[2]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const maximumDays = [
+    31,
+    29,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31
+  ];
+  if (day < 1 || day > maximumDays[monthIndex] || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return null;
   }
-  return { choice: "", confidence: 0 };
-}
-function readScore(result, key) {
-  const ans = result?.answers?.[key];
-  if (typeof ans === "number")
-    return ans;
-  if (ans && typeof ans === "object") {
-    const a = ans;
-    if (typeof a.score === "number")
-      return a.score;
-    if (typeof a.value === "number")
-      return a.value;
-  }
-  return 1;
-}
-function buildPreTurnQuestions() {
   return {
-    is_ooc: {
-      type: "noul",
-      instructions: "Is the user message purely out-of-character (OOC) instructions or meta discussion?"
-    },
-    scene_mode: {
-      type: "choice",
-      instructions: "Select the primary scene type for the upcoming reply.",
-      criteria: {
-        dialogue: "In-person conversation or quiet character beat.",
-        action: "Physical risk, conflict, investigation, or tense action.",
-        intimate: "Explicit or escalating romantic/sexual intimacy.",
-        phone_text: "Texting, messaging apps, or reading/sending phone messages.",
-        social_media: "Posting, browsing, or reacting on social media or livestreams.",
-        document: "Reading or inspecting a letter, record, log, archive, or clipping."
-      }
-    },
-    needs_prop: {
-      type: "noul",
-      instructions: "Would a visual prop or physical item/clue card meaningfully enhance this beat?"
-    },
-    pushing_intimacy: {
-      type: "noul",
-      instructions: "Is the user actively initiating or escalating toward sexual intimacy right now?"
-    },
-    fire_timer_or_seed: {
-      type: "noul",
-      instructions: "Has enough in-scene time or tension passed to trigger a pending offscreen timer or seed now?"
-    },
-    motivated_interrupt: {
-      type: "noul",
-      instructions: "Would an NPC interruption or arrival feel naturally motivated right now?"
-    },
-    surprise_source: {
-      type: "choice",
-      instructions: "If an intimate surprise beat fires, which Weft source fits the current scene best?",
-      criteria: {
-        anatomy: "Unexpected physical sensitivity or bodily reaction.",
-        powers: "Setting-specific ability or supernatural quirk.",
-        personality: "Sudden character-true shift in demeanor or vulnerability.",
-        initiative: "Partner unexpectedly takes the lead or flips dynamics.",
-        setting: "Environmental detail, sound, or interruption risk.",
-        mishap: "Awkward, grounded, human fumble or timing slip."
-      }
-    }
+    raw,
+    weekday: WEEKDAYS[weekdayIndex],
+    weekdayIndex,
+    day,
+    month: MONTHS[monthIndex],
+    monthIndex,
+    hour,
+    minute,
+    minuteOfDay: hour * 60 + minute
   };
 }
-function buildPostTurnQuestions(presentNpcNames = []) {
-  const questions = {
-    bond_shift: {
-      type: "score",
-      instructions: "How much did genuine trust, closeness, or emotional bond shift in this exchange?",
-      criteria: [
-        "Damaged trust or emotional pullback",
-        "No meaningful change",
-        "Subtle warmth or small moment of understanding",
-        "Clear emotional opening or vulnerability",
-        "Major turning point or breakthrough"
-      ]
-    },
-    spark_shift: {
-      type: "score",
-      instructions: "How much did romantic tension, longing, or attraction shift?",
-      criteria: [
-        "Tension cooled or deflected",
-        "Neutral / platonic beat",
-        "Faint charged moment or lingering glance",
-        "Undeniable romantic pull or subtext",
-        "Electric romantic escalation"
-      ]
-    },
-    heat_shift: {
-      type: "score",
-      instructions: "How much did physical desire or sensual intensity shift?",
-      criteria: [
-        "Physical distance or cooldown",
-        "Non-physical beat",
-        "Light touch or physical awareness",
-        "Charged physical closeness",
-        "Intense explicit/physical escalation"
-      ]
-    },
-    is_milestone: {
-      type: "noul",
-      instructions: "Was this a rare, genuine relationship milestone warranting up to a 3x progression multiplier?"
-    },
-    ending_type: {
-      type: "choice",
-      instructions: "How did the assistant reply end?",
-      criteria: {
-        question_or_offer: "Ended with a question, prompt, or offer to the user.",
-        action_beat: "Ended on a physical action or movement.",
-        dialogue: "Ended on a spoken line (non-question).",
-        atmosphere: "Ended on sensory detail, silence, or internal impression."
-      }
-    },
-    story_arc: {
-      type: "choice",
-      instructions: "Current narrative arc stage.",
-      criteria: {
-        setup: "Establishing people, place and wants; low stakes.",
-        escalation: "Tension, attraction or stakes are rising.",
-        complication: "A new obstacle, secret or reversal has disrupted the direction.",
-        crisis: "Peak confrontation or decision point.",
-        resolution: "Aftermath; consequences settling, emotional landing."
-      }
-    },
-    audit_godmode: {
-      type: "noul",
-      instructions: "Did the assistant speak, act, think, or decide on behalf of the user character?"
-    },
-    audit_omniscience: {
-      type: "noul",
-      instructions: "Did an NPC react to private thoughts or offscreen facts they could not know?"
-    },
-    audit_address_slip: {
-      type: "noul",
-      instructions: "Did any NPC use a form of address that contradicts relationsMap?"
-    },
-    audit_backbone_fold: {
-      type: "noul",
-      instructions: "Did a character with strong/unyielding backbone fold or forgive implausibly fast?"
-    }
-  };
-  if (presentNpcNames.length > 1) {
-    const criteria = { none: "No single character; background or group beat." };
-    for (const name of presentNpcNames)
-      criteria[name] = `The exchange was mainly between the user and ${name}.`;
-    questions.focus_npc = {
-      type: "choice",
-      instructions: "Which character did the relationship shift in this exchange mainly involve?",
-      criteria
-    };
-  }
-  return questions;
+function formatStoryTime(clock) {
+  return [
+    String(clock.hour).padStart(2, "0"),
+    String(clock.minute).padStart(2, "0")
+  ].join(":");
 }
-async function runDecisionBatch(spindle2, config, statePayload, questions, signal, timeoutMs = 15000) {
-  if (!hasDecisionsSupport(spindle2))
+function formatStoryClock(clock) {
+  return `${clock.weekday}, ${clock.day} ` + `${clock.month}, ${formatStoryTime(clock)}`;
+}
+function sameDayElapsedMinutes(previous, next) {
+  if (previous.day !== next.day || previous.monthIndex !== next.monthIndex || previous.weekdayIndex !== next.weekdayIndex) {
     return null;
-  const ctrl = new AbortController;
-  const onOuterAbort = () => ctrl.abort();
-  if (signal) {
-    if (signal.aborted)
-      return null;
-    signal.addEventListener("abort", onOuterAbort, { once: true });
   }
-  let timer;
-  const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => {
-      ctrl.abort();
-      resolve(null);
-    }, timeoutMs);
-  });
-  try {
-    const call = spindle2.decisions.evaluate({
-      state: statePayload,
-      questions,
-      ...config.decisionConnectionId ? { connection_id: config.decisionConnectionId } : {},
-      ...config.decisionModel ? { model: config.decisionModel } : {},
-      signal: ctrl.signal
-    });
-    call.catch(() => {});
-    const res = await Promise.race([call, timeout]);
-    if (res === null)
-      spindle2.log.warn(`[Weft Companion] Decision evaluation timed out after ${timeoutMs}ms; continuing deterministically.`);
-    return res;
-  } catch (err) {
-    spindle2.log.warn("[Weft Companion] Decision evaluation skipped:", err);
+  const difference = next.minuteOfDay - previous.minuteOfDay;
+  return difference >= 0 ? difference : null;
+}
+function parseBubblePresentation(input) {
+  const node = opening(input, "bub");
+  if (!node)
     return null;
-  } finally {
-    if (timer)
-      clearTimeout(timer);
-    signal?.removeEventListener("abort", onOuterAbort);
-  }
-}
-async function testDecision(spindle2, config) {
-  if (!hasDecisionsSupport(spindle2)) {
-    return { ok: false, supported: false, ms: 0, error: 'This Lumiverse build exposes no Decisions API (or the "decisions" permission was not granted).' };
-  }
-  const t0 = Date.now();
-  let timer;
-  try {
-    const call = spindle2.decisions.evaluate({
-      state: { message: "connection test" },
-      questions: { is_test: { type: "noul", instructions: "This is a connection test. Answer true." } },
-      ...config.decisionConnectionId ? { connection_id: config.decisionConnectionId } : {},
-      ...config.decisionModel ? { model: config.decisionModel } : {}
-    });
-    call.catch(() => {});
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Timed out after 20s")), 20000);
-    });
-    const res = await Promise.race([call, timeout]);
-    return { ok: true, supported: true, ms: Date.now() - t0, model: res?.model };
-  } catch (err) {
-    return { ok: false, supported: true, ms: Date.now() - t0, error: String(err?.message ?? err) };
-  } finally {
-    if (timer)
-      clearTimeout(timer);
-  }
-}
-function buildCompactDecisionContext(state) {
   return {
-    clock: state.clock?.raw ?? null,
-    place: state.place,
+    style: node.attributes.bs || null,
+    theme: node.attributes.th || null
+  };
+}
+function parseScene(input) {
+  const node = firstElement(input, "scene");
+  if (!node)
+    return null;
+  const parts = node.body.split("|").map(inlineText);
+  const clockIndex = parts.findIndex((part) => parseStoryClock(part) !== null);
+  const place = clockIndex > 0 ? parts.slice(0, clockIndex).join(" | ") : parts[0] ?? "";
+  const atmosphere = clockIndex >= 0 ? parts.slice(clockIndex + 1).join(" | ") : parts.slice(2).join(" | ");
+  return {
+    raw: node.body,
+    place,
+    clock: clockIndex >= 0 ? parseStoryClock(parts[clockIndex]) : null,
+    atmosphere,
+    cinematic: hasAttribute(node.attributes, "cine"),
+    theme: node.attributes.th || null
+  };
+}
+function extractTemperature(weather) {
+  if (!weather)
+    return null;
+  const match = /(?:^|[^\d.])([+-]?\d{1,3}(?:\.\d+)?)\s*\u00B0?\s*C\b/i.exec(weather);
+  if (!match)
+    return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? value : null;
+}
+
+// src/v4/engine/worldMemory.ts
+var DEFAULT_MAX_TIMELINE = 120;
+var DEFAULT_MAX_TIMESKIPS = 40;
+var DEFAULT_MAX_THREADS = 80;
+var DEFAULT_MAX_SEEDS = 80;
+var DEFAULT_MAX_TIMERS = 60;
+function cloneClock(clock) {
+  return clock ? { ...clock } : null;
+}
+function cloneLocation(place) {
+  return place ? { ...place } : null;
+}
+function cloneWorld(state) {
+  return {
+    turn: state.turn,
+    clock: cloneClock(state.clock),
+    place: cloneLocation(state.place),
+    weather: state.weather,
+    temperatureC: state.temperatureC,
     arc: state.arc,
     phase: state.phase,
-    intimacyTurnCount: state.intimacyTurnCount,
-    recentEndings: state.recentEndings.slice(-4),
-    activeNpcs: Object.values(state.npcs).filter((n) => n.present).slice(0, 6).map((n) => ({
-      name: n.name,
-      role: n.role,
-      address: n.address,
-      bond: n.bond,
-      spark: n.spark,
-      heat: n.heat
+    rawArc: state.rawArc,
+    rawPhase: state.rawPhase,
+    player: { ...state.player },
+    activeThreads: [...state.activeThreads],
+    activeSeeds: state.activeSeeds.map((seed) => ({ ...seed })),
+    activeTimers: state.activeTimers.map((timer) => ({ ...timer })),
+    threads: state.threads.map((thread) => ({ ...thread })),
+    seeds: state.seeds.map((seed) => ({ ...seed })),
+    timers: state.timers.map((timer) => ({ ...timer })),
+    timeline: state.timeline.map((entry) => ({
+      ...entry,
+      clock: cloneClock(entry.clock)
     })),
-    activeTimers: state.timers.filter((t) => !t.resolved).slice(0, 6).map((t) => ({ kind: t.kind, label: t.label })),
-    settings: {
-      intimacy_gate: state.weftVars.intimacy_gate,
-      sex_pace: state.weftVars.sex_pace,
-      dice_mode: state.weftVars.dice_mode,
-      interrupt_rate: state.weftVars.interrupt_rate,
-      backbone: state.weftVars.backbone,
-      fall_speed: state.weftVars.fall_speed
+    timeskips: state.timeskips.map((skip) => ({
+      ...skip,
+      events: [...skip.events],
+      changes: [...skip.changes]
+    })),
+    locks: { ...state.locks }
+  };
+}
+function clocksEqual(a, b) {
+  if (!a && !b)
+    return true;
+  if (!a || !b)
+    return false;
+  return a.weekdayIndex === b.weekdayIndex && a.day === b.day && a.monthIndex === b.monthIndex && a.minuteOfDay === b.minuteOfDay;
+}
+function locationsEqual(a, b) {
+  if (!a && !b)
+    return true;
+  if (!a || !b)
+    return false;
+  return characterKey(a.raw) === characterKey(b.raw);
+}
+function makeScopedId(prefix, key, existing) {
+  const base = `${prefix}:${key}`;
+  const used = new Set(existing.map((item) => item.id));
+  if (!used.has(base))
+    return base;
+  let suffix = 2;
+  while (used.has(`${base}:${suffix}`)) {
+    suffix++;
+  }
+  return `${base}:${suffix}`;
+}
+function trimWithManualPriority(items, limit) {
+  if (items.length <= limit)
+    return items;
+  const protectedItems = items.filter((item) => item.manual || item.locked || item.status === "active");
+  const removable = items.filter((item) => !(item.manual || item.locked || item.status === "active")).sort((a, b) => a.lastSeenTurn - b.lastSeenTurn);
+  const allowedRemovable = Math.max(0, limit - protectedItems.length);
+  const keepSet = new Set([
+    ...protectedItems,
+    ...removable.slice(removable.length - allowedRemovable)
+  ]);
+  return items.filter((item) => keepSet.has(item));
+}
+function normalizePlaceFromScene(scenePlace) {
+  if (!scenePlace)
+    return null;
+  const raw = scenePlace.trim();
+  if (!raw)
+    return null;
+  const parts = raw.split("|").map((part) => part.trim()).filter(Boolean);
+  if (!parts.length)
+    return null;
+  return {
+    raw,
+    primary: parts[0],
+    secondary: parts.length > 1 ? parts.slice(1).join(" | ") : null
+  };
+}
+function createWorldMemory() {
+  return {
+    turn: 0,
+    clock: null,
+    place: null,
+    weather: null,
+    temperatureC: null,
+    arc: null,
+    phase: null,
+    rawArc: null,
+    rawPhase: null,
+    player: {
+      name: null,
+      outfit: null,
+      position: null,
+      condition: null,
+      carry: null
+    },
+    activeThreads: [],
+    activeSeeds: [],
+    activeTimers: [],
+    threads: [],
+    seeds: [],
+    timers: [],
+    timeline: [],
+    timeskips: [],
+    locks: {}
+  };
+}
+function reconcileWorld(previous, story, timeskips, turn, options = {}) {
+  if (!Number.isSafeInteger(turn) || turn <= previous.turn) {
+    throw new RangeError("World reconciliation requires a newer turn");
+  }
+  const state = cloneWorld(previous);
+  state.turn = turn;
+  const warnings = new Set;
+  const threadsAdded = [];
+  const seedsAdded = [];
+  const timersAdded = [];
+  const world = story.world;
+  const previousClock = previous.clock;
+  const incomingClock = world?.clock ?? story.scene?.clock ?? null;
+  let clockChanged = false;
+  let elapsedMinutes = null;
+  if (incomingClock && !state.locks.clock) {
+    if (previousClock) {
+      const sameDay = sameDayElapsedMinutes(previousClock, incomingClock);
+      if (sameDay !== null) {
+        elapsedMinutes = sameDay;
+      } else if (previousClock.day === incomingClock.day && previousClock.monthIndex === incomingClock.monthIndex && previousClock.weekdayIndex === incomingClock.weekdayIndex && incomingClock.minuteOfDay < previousClock.minuteOfDay) {
+        warnings.add("CLOCK_MOVED_BACKWARD");
+      }
     }
+    clockChanged = !clocksEqual(previousClock, incomingClock);
+    state.clock = cloneClock(incomingClock);
+  }
+  const previousPlace = previous.place;
+  const incomingPlace = world?.place ?? normalizePlaceFromScene(story.scene?.place) ?? null;
+  let locationChanged = false;
+  if (incomingPlace && !state.locks.place) {
+    locationChanged = !locationsEqual(previousPlace, incomingPlace);
+    state.place = cloneLocation(incomingPlace);
+  }
+  if (world?.weather && !state.locks.weather) {
+    state.weather = world.weather;
+  }
+  if (world?.temperatureC !== null && world?.temperatureC !== undefined && !state.locks.temperature) {
+    state.temperatureC = world.temperatureC;
+  }
+  if (world?.rawArc && !state.locks.arc) {
+    state.rawArc = world.rawArc;
+    if (world.arc)
+      state.arc = world.arc;
+  }
+  if (world?.rawPhase && !state.locks.phase) {
+    state.rawPhase = world.rawPhase;
+    if (world.phase)
+      state.phase = world.phase;
+  }
+  if (!state.locks.player) {
+    const incomingPlayer = world?.player;
+    const playerName = incomingPlayer?.name ?? story.playerName ?? options.playerName ?? null;
+    if (playerName)
+      state.player.name = playerName;
+    if (incomingPlayer?.outfit)
+      state.player.outfit = incomingPlayer.outfit;
+    if (incomingPlayer?.position)
+      state.player.position = incomingPlayer.position;
+    if (incomingPlayer?.condition)
+      state.player.condition = incomingPlayer.condition;
+    if (incomingPlayer?.carry)
+      state.player.carry = incomingPlayer.carry;
+  }
+  if (world) {
+    state.activeThreads = [...world.threads];
+    const seenThreadKeys = new Set;
+    for (const thread of state.threads) {
+      thread.activeInLatest = false;
+    }
+    for (const text of world.threads) {
+      const key = characterKey(text);
+      if (!key || seenThreadKeys.has(key))
+        continue;
+      seenThreadKeys.add(key);
+      const existing = state.threads.find((item) => item.key === key);
+      if (existing) {
+        existing.activeInLatest = true;
+        existing.lastSeenTurn = turn;
+        if (!existing.locked && existing.status === "active") {
+          existing.text = text;
+        }
+      } else {
+        const record = {
+          id: makeScopedId("thread", key, state.threads),
+          key,
+          text,
+          status: "active",
+          activeInLatest: true,
+          manual: false,
+          locked: false,
+          firstSeenTurn: turn,
+          lastSeenTurn: turn
+        };
+        state.threads.push(record);
+        threadsAdded.push(record.id);
+      }
+    }
+    state.activeSeeds = world.seeds.map((seed) => ({ ...seed }));
+    const seenSeedKeys = new Set;
+    for (const seed of state.seeds) {
+      seed.activeInLatest = false;
+    }
+    for (const incoming of world.seeds) {
+      const key = characterKey(incoming.label);
+      if (!key || seenSeedKeys.has(key))
+        continue;
+      seenSeedKeys.add(key);
+      const existing = state.seeds.find((item) => item.key === key);
+      if (existing) {
+        existing.activeInLatest = true;
+        existing.lastSeenTurn = turn;
+        if (!existing.locked) {
+          existing.raw = incoming.raw;
+          if (incoming.detail)
+            existing.detail = incoming.detail;
+          if (incoming.ageTurns !== null) {
+            existing.ageTurns = incoming.ageTurns;
+          }
+        }
+      } else {
+        const record = {
+          id: makeScopedId("seed", key, state.seeds),
+          key,
+          label: incoming.label,
+          detail: incoming.detail,
+          raw: incoming.raw,
+          ageTurns: incoming.ageTurns,
+          status: "active",
+          activeInLatest: true,
+          manual: false,
+          locked: false,
+          firstSeenTurn: turn,
+          lastSeenTurn: turn
+        };
+        state.seeds.push(record);
+        seedsAdded.push(record.id);
+      }
+    }
+    state.activeTimers = world.timers.map((timer) => ({ ...timer }));
+    const seenTimerKeys = new Set;
+    for (const timer of state.timers) {
+      timer.activeInLatest = false;
+    }
+    for (const incoming of world.timers) {
+      const key = characterKey(incoming.label);
+      if (!key || seenTimerKeys.has(key))
+        continue;
+      seenTimerKeys.add(key);
+      const existing = state.timers.find((item) => item.key === key);
+      if (existing) {
+        existing.activeInLatest = true;
+        existing.lastSeenTurn = turn;
+        existing.lastReportedTurn = turn;
+        if (!existing.locked) {
+          existing.raw = incoming.raw;
+          if (incoming.detail)
+            existing.detail = incoming.detail;
+          if (incoming.remainingTurns !== null) {
+            existing.remainingTurns = incoming.remainingTurns;
+          }
+        }
+      } else {
+        const record = {
+          id: makeScopedId("timer", key, state.timers),
+          key,
+          label: incoming.label,
+          detail: incoming.detail,
+          raw: incoming.raw,
+          remainingTurns: incoming.remainingTurns,
+          status: "active",
+          activeInLatest: true,
+          manual: false,
+          locked: false,
+          firstSeenTurn: turn,
+          lastSeenTurn: turn,
+          lastReportedTurn: turn
+        };
+        state.timers.push(record);
+        timersAdded.push(record.id);
+      }
+    }
+  }
+  let timeskipsAdded = 0;
+  for (const skip of timeskips) {
+    state.timeskips.push({
+      turn,
+      from: skip.from,
+      length: skip.length,
+      to: skip.to,
+      events: [...skip.events],
+      changes: [...skip.changes],
+      interrupted: skip.interrupted,
+      haltReason: skip.haltReason
+    });
+    timeskipsAdded++;
+    state.timeline.push({
+      turn,
+      kind: "timeskip",
+      clock: cloneClock(state.clock),
+      clockText: skip.to ?? (state.clock ? formatStoryClock(state.clock) : null),
+      place: state.place?.raw ?? null,
+      weather: state.weather,
+      temperatureC: state.temperatureC,
+      elapsedMinutes: null,
+      summary: skip.interrupted ? `Timeskip interrupted${skip.haltReason ? `: ${skip.haltReason}` : ""}` : `Timeskip${skip.length ? ` (${skip.length})` : ""}`
+    });
+  }
+  const hasSceneAnchor = Boolean(world || story.scene);
+  if (hasSceneAnchor && (previous.timeline.length === 0 || clockChanged || locationChanged)) {
+    state.timeline.push({
+      turn,
+      kind: "scene",
+      clock: cloneClock(state.clock),
+      clockText: state.clock ? formatStoryClock(state.clock) : null,
+      place: state.place?.raw ?? null,
+      weather: state.weather,
+      temperatureC: state.temperatureC,
+      elapsedMinutes,
+      summary: story.scene?.atmosphere || null
+    });
+  }
+  const maxTimeline = options.maxTimelineEntries ?? DEFAULT_MAX_TIMELINE;
+  const maxTimeskips = options.maxTimeskips ?? DEFAULT_MAX_TIMESKIPS;
+  if (state.timeline.length > maxTimeline) {
+    state.timeline = state.timeline.slice(state.timeline.length - maxTimeline);
+  }
+  if (state.timeskips.length > maxTimeskips) {
+    state.timeskips = state.timeskips.slice(state.timeskips.length - maxTimeskips);
+  }
+  state.threads = trimWithManualPriority(state.threads, options.maxThreads ?? DEFAULT_MAX_THREADS);
+  state.seeds = trimWithManualPriority(state.seeds, options.maxSeeds ?? DEFAULT_MAX_SEEDS);
+  state.timers = trimWithManualPriority(state.timers, options.maxTimers ?? DEFAULT_MAX_TIMERS);
+  return {
+    state,
+    clockChanged,
+    locationChanged,
+    elapsedMinutes,
+    threadsAdded,
+    seedsAdded,
+    timersAdded,
+    timeskipsAdded,
+    warnings: [...warnings]
+  };
+}
+function editManualWorld(previous, patch) {
+  const state = cloneWorld(previous);
+  if ("clock" in patch)
+    state.clock = cloneClock(patch.clock ?? null);
+  if ("place" in patch)
+    state.place = cloneLocation(patch.place ?? null);
+  if ("weather" in patch)
+    state.weather = patch.weather ?? null;
+  if ("temperatureC" in patch)
+    state.temperatureC = patch.temperatureC ?? null;
+  if ("arc" in patch) {
+    state.arc = patch.arc ?? null;
+    state.rawArc = patch.arc ?? null;
+  }
+  if ("phase" in patch) {
+    state.phase = patch.phase ?? null;
+    state.rawPhase = patch.phase ?? null;
+  }
+  if (patch.player) {
+    state.player = { ...state.player, ...patch.player };
+  }
+  if (patch.locks) {
+    state.locks = { ...state.locks, ...patch.locks };
+  }
+  return state;
+}
+function addManualThread(previous, text) {
+  const cleaned = text.trim();
+  const key = characterKey(cleaned);
+  if (!key)
+    throw new Error("Thread text cannot be empty");
+  const state = cloneWorld(previous);
+  if (state.threads.some((thread) => thread.key === key)) {
+    throw new Error("Thread already exists");
+  }
+  state.threads.push({
+    id: makeScopedId("thread", key, state.threads),
+    key,
+    text: cleaned,
+    status: "active",
+    activeInLatest: false,
+    manual: true,
+    locked: true,
+    firstSeenTurn: state.turn,
+    lastSeenTurn: state.turn
+  });
+  return state;
+}
+function setThreadStatus(previous, id, status) {
+  const state = cloneWorld(previous);
+  const target = state.threads.find((item) => item.id === id);
+  if (!target)
+    throw new Error(`Thread not found: ${id}`);
+  target.status = status;
+  return state;
+}
+function addManualTimer(previous, label, detail = null, remainingTurns = null) {
+  const cleaned = label.trim();
+  const key = characterKey(cleaned);
+  if (!key)
+    throw new Error("Timer label cannot be empty");
+  const state = cloneWorld(previous);
+  if (state.timers.some((timer) => timer.key === key)) {
+    throw new Error("Timer already exists");
+  }
+  const raw = detail && remainingTurns !== null ? `${cleaned}: ${detail}: ${remainingTurns} turns` : detail ? `${cleaned}: ${detail}` : remainingTurns !== null ? `${cleaned}: ${remainingTurns} turns` : cleaned;
+  state.timers.push({
+    id: makeScopedId("timer", key, state.timers),
+    key,
+    label: cleaned,
+    detail: detail?.trim() || null,
+    raw,
+    remainingTurns,
+    status: "active",
+    activeInLatest: false,
+    manual: true,
+    locked: true,
+    firstSeenTurn: state.turn,
+    lastSeenTurn: state.turn,
+    lastReportedTurn: null
+  });
+  return state;
+}
+function setTimerStatus(previous, id, status) {
+  const state = cloneWorld(previous);
+  const target = state.timers.find((item) => item.id === id);
+  if (!target)
+    throw new Error(`Timer not found: ${id}`);
+  target.status = status;
+  return state;
+}
+function publicWorldView(state) {
+  return {
+    turn: state.turn,
+    clock: state.clock ? formatStoryClock(state.clock) : null,
+    place: state.place?.raw ?? null,
+    weather: state.weather,
+    temperatureC: state.temperatureC,
+    arc: state.arc,
+    phase: state.phase,
+    player: { ...state.player },
+    activeThreads: [...state.activeThreads],
+    activeSeeds: state.activeSeeds.map((seed) => ({ ...seed })),
+    activeTimers: state.activeTimers.map((timer) => ({ ...timer })),
+    unresolvedTimerCount: state.timers.filter((t) => t.status === "active").length,
+    unresolvedThreadCount: state.threads.filter((t) => t.status === "active").length,
+    timeskipCount: state.timeskips.length
+  };
+}
+// src/v4/parsers/rpg.ts
+var STAT_KEYS = [
+  "str",
+  "dex",
+  "int",
+  "cha",
+  "con",
+  "wis"
+];
+function integer(value) {
+  return parseInteger(value, 0, Number.MAX_SAFE_INTEGER);
+}
+function parseResource(input) {
+  if (!input)
+    return null;
+  const raw = inlineText(input);
+  const match = /^(\d+)(?:\s*\/\s*(\d+))?$/.exec(raw);
+  if (!match)
+    return null;
+  const current = integer(match[1]);
+  const maximum = match[2] !== undefined ? integer(match[2]) : null;
+  if (current === null)
+    return null;
+  if (match[2] !== undefined && maximum === null) {
+    return null;
+  }
+  return {
+    raw,
+    current,
+    maximum
+  };
+}
+function parseEquipment(input) {
+  const raw = inlineText(input);
+  const match = /^(.*?)\s*\((common|uncommon|rare|epic|legendary|mythic|unique|artifact)\)\s*$/i.exec(raw);
+  return {
+    raw,
+    name: match ? match[1].trim() : raw,
+    rarity: match ? match[2].toLowerCase() : null
+  };
+}
+function readList(body, tag) {
+  const nodes = elements(body, tag);
+  if (!nodes.length)
+    return null;
+  const result = [];
+  for (const node of nodes) {
+    const items = fields(node.body, "it");
+    if (items.length > 0) {
+      result.push(...items);
+    } else if (node.body.trim() && !node.body.includes("<")) {
+      result.push(inlineText(node.body));
+    }
+  }
+  return result;
+}
+function parseEffect(input) {
+  const raw = inlineText(input);
+  const match = /^(.*?)\s*:\s*(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?)$/i.exec(raw) ?? /^(.*?)\s*\(\s*(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?)\s*\)$/i.exec(raw);
+  if (!match) {
+    return {
+      raw,
+      name: raw,
+      durationMinutes: null
+    };
+  }
+  const count = Number(match[2]);
+  const minutes = /^h/i.test(match[3]) ? count * 60 : count;
+  return {
+    raw,
+    name: match[1].trim(),
+    durationMinutes: Number.isSafeInteger(minutes) ? minutes : null
+  };
+}
+function parseCash(input) {
+  if (!input)
+    return null;
+  const raw = inlineText(input);
+  const match = /^(?:([A-Za-z]{3}|[\u20B9$\u20AC\u00A3\u00A5])\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*([A-Za-z]{3}|[\u20B9$\u20AC\u00A3\u00A5]))?$/.exec(raw);
+  if (!match || match[1] && match[4]) {
+    return {
+      raw,
+      amount: null,
+      currency: null
+    };
+  }
+  const amount = Number(match[2].replace(/,/g, "") + (match[3] ? `.${match[3]}` : ""));
+  return {
+    raw,
+    amount: Number.isFinite(amount) && amount <= Number.MAX_SAFE_INTEGER ? amount : null,
+    currency: match[1] ?? match[4] ?? null
+  };
+}
+function parseInventory(body, warnings) {
+  const bag = lastElement(body, "bag");
+  if (!bag)
+    return null;
+  const inventory = [];
+  for (const item of elements(bag.body, "itm")) {
+    const name = inlineText(item.body);
+    if (!name)
+      continue;
+    const rawQuantity = item.attributes.n;
+    const quantity = rawQuantity === undefined ? 1 : integer(rawQuantity);
+    if (quantity === null) {
+      warnings.push("INVALID_ITEM_QUANTITY");
+    }
+    inventory.push({
+      name,
+      type: item.attributes.t || null,
+      rarity: item.attributes.r || null,
+      quantity
+    });
+  }
+  return inventory;
+}
+function parseObjective(input, flag) {
+  const text = inlineText(input);
+  const progress = /\((\d+)\s*\/\s*(\d+)\)/.exec(text);
+  const deadline = /\b(?:before|by|until)\s+([01]?\d|2[0-3]):([0-5]\d)\b/i.exec(text);
+  return {
+    text,
+    completed: flag === "1" ? true : flag === "0" ? false : null,
+    progress: progress ? integer(progress[1]) : null,
+    target: progress ? integer(progress[2]) : null,
+    deadline: deadline ? `${deadline[1].padStart(2, "0")}:${deadline[2]}` : null
+  };
+}
+function parseQuests(body, warnings) {
+  const block = lastElement(body, "quests");
+  if (!block)
+    return null;
+  const quests = [];
+  for (const quest of elements(block.body, "quest")) {
+    const title = field(quest.body, "qt");
+    if (!title) {
+      warnings.push("QUEST_WITHOUT_TITLE");
+      continue;
+    }
+    const objectives = elements(quest.body, "ob").map((node) => parseObjective(node.body, node.attributes.x));
+    quests.push({
+      title,
+      status: quest.attributes.s || null,
+      kind: quest.attributes.k || null,
+      objectives,
+      rewards: fields(quest.body, "rw"),
+      penalties: fields(quest.body, "pn")
+    });
+  }
+  return quests;
+}
+function parseStatusWindow(input) {
+  const status = lastElement(input, "Status");
+  if (!status)
+    return null;
+  const body = status.body;
+  const warnings = [];
+  const labels = Object.create(null);
+  const stats = {
+    str: null,
+    dex: null,
+    int: null,
+    cha: null,
+    con: null,
+    wis: null
+  };
+  function readInteger(tag) {
+    const raw = field(body, tag);
+    const value = integer(raw);
+    if (raw !== null && value === null) {
+      warnings.push(`INVALID_${tag.toUpperCase()}_VALUE`);
+    }
+    return value;
+  }
+  function readResource(tag) {
+    const raw = field(body, tag);
+    const value = parseResource(raw);
+    if (raw && !value) {
+      warnings.push(`INVALID_${tag.toUpperCase()}_RESOURCE`);
+    }
+    return value;
+  }
+  for (const key of STAT_KEYS) {
+    stats[key] = readInteger(key);
+  }
+  const labeled = [
+    "hp",
+    "mp",
+    "sp",
+    "xp",
+    "lv",
+    "pts",
+    "cash",
+    ...STAT_KEYS
+  ];
+  for (const key of labeled) {
+    const node = firstElement(body, key);
+    const label = node?.attributes.l;
+    if (label) {
+      labels[key] = inlineText(label);
+    }
+  }
+  const weapons = readList(body, "wpn");
+  const armor = readList(body, "arm");
+  const accessories = readList(body, "acc");
+  const effects = readList(body, "fx");
+  return {
+    theme: status.attributes.th || null,
+    name: field(body, "nm"),
+    level: readInteger("lv"),
+    race: field(body, "race"),
+    rank: field(body, "rank"),
+    playerClass: field(body, "cls"),
+    subclass: field(body, "subcls"),
+    guild: field(body, "guild"),
+    title: field(body, "ttl"),
+    hp: readResource("hp"),
+    mp: readResource("mp"),
+    sp: readResource("sp"),
+    xp: readResource("xp"),
+    stats,
+    points: readInteger("pts"),
+    weapons: weapons?.map(parseEquipment) ?? null,
+    armor: armor?.map(parseEquipment) ?? null,
+    accessories: accessories?.map(parseEquipment) ?? null,
+    skills: readList(body, "skl"),
+    effects: effects?.map(parseEffect) ?? null,
+    inventory: parseInventory(body, warnings),
+    quests: parseQuests(body, warnings),
+    cash: parseCash(field(body, "cash")),
+    log: fields(body, "log"),
+    labels,
+    warnings
   };
 }
 
-// src/backend/postTurn.ts
-var SNAPSHOT_KEYS = [
-  "turnCount",
-  "intimacyTurnCount",
-  "consecutiveLengthOvershoots",
-  "clock",
-  "place",
-  "weather",
-  "arc",
-  "phase",
-  "recentEndings",
-  "npcs",
-  "timers",
-  "timeskips",
-  "items",
-  "lore",
-  "props",
-  "lastChoices",
-  "statusWindow",
-  "lastTelemetry"
-];
-function takeSnapshot(state) {
-  const slice = {};
-  for (const k of SNAPSHOT_KEYS)
-    slice[k] = state[k];
-  return JSON.stringify(slice);
+// src/v4/parsers/mechanics.ts
+function calculateMaximums(level, stats, magicEnabled) {
+  const validLevel = level !== null && Number.isSafeInteger(level) && level >= 1;
+  const con = stats.con;
+  const intelligence = stats.int;
+  const validCon = con !== null && Number.isSafeInteger(con) && con >= 0;
+  const validInt = intelligence !== null && Number.isSafeInteger(intelligence) && intelligence >= 0;
+  function safe(value) {
+    return Number.isSafeInteger(value) ? value : null;
+  }
+  return {
+    hp: validLevel && validCon ? safe(40 + 3 * con + 4 * (level - 1)) : null,
+    sp: validLevel && validCon ? safe(14 + 2 * con + level - 1) : null,
+    mp: magicEnabled && validInt ? safe(14 + 2 * intelligence) : null
+  };
 }
-function restoreSnapshot(state, data) {
-  Object.assign(state, JSON.parse(data));
+function auditMaximums(status, magicEnabled) {
+  const expected = calculateMaximums(status.level, status.stats, magicEnabled);
+  const result = [];
+  for (const key of ["hp", "sp", "mp"]) {
+    const reported = status[key]?.maximum;
+    const calculated = expected[key];
+    if (reported !== null && reported !== undefined && calculated !== null && reported !== calculated) {
+      result.push({
+        resource: key,
+        reported,
+        expected: calculated
+      });
+    }
+  }
+  return result;
 }
-var postSeq = new Map;
-async function handlePostTurn(spindle2, store, payload) {
-  await store.ready;
-  const config = store.getConfig();
-  if (!config.enabled)
-    return;
-  const content = payload.content ?? "";
-  if (!content.trim())
-    return;
-  const chatId = payload.chatId ?? "default";
-  const state = await store.getChatState(chatId);
-  const mySeq = (postSeq.get(chatId) ?? 0) + 1;
-  postSeq.set(chatId, mySeq);
-  if (payload.messageId && state.turnSnapshot?.messageId === payload.messageId) {
-    restoreSnapshot(state, state.turnSnapshot.data);
+function sameDayDeadlineMinutes(currentMinuteOfDay, deadline) {
+  if (!Number.isInteger(currentMinuteOfDay) || currentMinuteOfDay < 0 || currentMinuteOfDay >= 1440) {
+    return null;
   }
-  state.turnSnapshot = payload.messageId ? { messageId: payload.messageId, data: takeSnapshot(state) } : undefined;
-  state.turnCount += 1;
-  const healed = healWeftXml(content).text;
-  let clockWarning;
-  if (config.features.clockValidator) {
-    const parsedClock = parseSceneClock(healed);
-    const check = validateClockProgression(state.clock, parsedClock);
-    state.clock = check.resolved;
-    clockWarning = check.warning;
+  const parsed = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(deadline);
+  if (!parsed)
+    return null;
+  return Number(parsed[1]) * 60 + Number(parsed[2]) - currentMinuteOfDay;
+}
+
+// src/v4/engine/rpgMemory.ts
+var DEFAULT_MAX_DISCOVERIES = 120;
+var DEFAULT_MAX_NOTICES = 80;
+var DEFAULT_MAX_DICE = 80;
+var DEFAULT_MAX_LOG = 40;
+var DEFAULT_MAX_EXPIRED = 40;
+function emptyStats() {
+  return {
+    str: null,
+    dex: null,
+    int: null,
+    cha: null,
+    con: null,
+    wis: null
+  };
+}
+function cloneResource(value) {
+  return value ? { ...value } : null;
+}
+function cloneQuest(quest) {
+  return {
+    ...quest,
+    objectives: quest.objectives.map((obj) => ({ ...obj })),
+    rewards: [...quest.rewards],
+    penalties: [...quest.penalties]
+  };
+}
+function cloneRpg(state) {
+  return {
+    turn: state.turn,
+    hasStatus: state.hasStatus,
+    theme: state.theme,
+    name: state.name,
+    level: state.level,
+    race: state.race,
+    rank: state.rank,
+    playerClass: state.playerClass,
+    subclass: state.subclass,
+    guild: state.guild,
+    title: state.title,
+    hp: cloneResource(state.hp),
+    mp: cloneResource(state.mp),
+    sp: cloneResource(state.sp),
+    xp: cloneResource(state.xp),
+    stats: { ...state.stats },
+    points: state.points,
+    weapons: state.weapons.map((item) => ({ ...item })),
+    armor: state.armor.map((item) => ({ ...item })),
+    accessories: state.accessories.map((item) => ({ ...item })),
+    skills: [...state.skills],
+    effects: state.effects.map((effect) => ({ ...effect })),
+    expiredEffects: state.expiredEffects.map((item) => ({ ...item })),
+    inventory: state.inventory.map((item) => ({ ...item })),
+    quests: state.quests.map(cloneQuest),
+    cash: state.cash ? { ...state.cash } : null,
+    labels: { ...state.labels },
+    recentLog: [...state.recentLog],
+    discoveries: state.discoveries.map((item) => ({
+      ...item,
+      details: [...item.details]
+    })),
+    notices: state.notices.map((notice) => ({
+      ...notice,
+      lines: [...notice.lines],
+      items: [...notice.items]
+    })),
+    diceHistory: state.diceHistory.map((roll) => ({ ...roll })),
+    formulaDiscrepancies: state.formulaDiscrepancies.map((d) => ({ ...d })),
+    locks: { ...state.locks }
+  };
+}
+function buildOwnedItemKeySet(state) {
+  const keys = new Set;
+  for (const item of state.inventory) {
+    const k = characterKey(item.name);
+    if (k)
+      keys.add(k);
   }
-  scrapeWeftTags(healed, state);
-  const telemetry = computeTelemetry(content, state, payload.messageId, clockWarning);
-  state.lastTelemetry = telemetry;
-  const detectedEnding = detectEnding(extractProse(healed));
-  if (detectedEnding)
-    state.recentEndings = [...state.recentEndings.slice(-7), detectedEnding];
-  await store.saveChatState(state);
-  spindle2.sendToFrontend({ type: "state_updated", chatId, state }, payload.userId);
-  if (!config.features.postTurnStateEngine && !config.features.semanticAuditor)
-    return;
-  const presentNpcs = Object.values(state.npcs).filter((n) => n.present).slice(0, 6);
-  const relationsMap = {};
-  for (const npc of Object.values(state.npcs)) {
-    relationsMap[npc.name] = `${npc.role} (address: ${npc.address})`;
+  for (const gear of [...state.weapons, ...state.armor, ...state.accessories]) {
+    const k = characterKey(gear.name);
+    if (k)
+      keys.add(k);
   }
-  const post = await runDecisionBatch(spindle2, config, {
-    userMessage: payload.userMessage ?? "",
-    assistantReply: content.slice(0, 3500),
-    relationsMap,
-    ...buildCompactDecisionContext(state)
-  }, buildPostTurnQuestions(presentNpcs.map((n) => n.name)), undefined, 30000);
-  if (!post)
-    return;
-  if (postSeq.get(chatId) !== mySeq)
-    return;
-  let meterDeltas;
-  if (config.features.postTurnStateEngine) {
-    const isMilestone = readNoulProb(post, "is_milestone") >= config.thresholds.milestone;
-    const dBond = computeClampedMeterDelta(readScore(post, "bond_shift"), state.weftVars.fall_speed, isMilestone);
-    const dSpark = computeClampedMeterDelta(readScore(post, "spark_shift"), state.weftVars.fall_speed, isMilestone);
-    const dHeat = computeClampedMeterDelta(readScore(post, "heat_shift"), state.weftVars.fall_speed, isMilestone);
-    let targets = presentNpcs;
-    let focusName;
-    if (presentNpcs.length > 1) {
-      const focus = readChoice(post, "focus_npc");
-      const hit = presentNpcs.find((n) => n.name === focus.choice);
-      targets = hit && focus.confidence >= 0.5 ? [hit] : [];
-      focusName = hit && focus.confidence >= 0.5 ? hit.name : undefined;
-    } else if (presentNpcs.length === 1) {
-      focusName = presentNpcs[0].name;
-    }
-    meterDeltas = { bond: dBond, spark: dSpark, heat: dHeat, milestone: isMilestone, focus: focusName };
-    for (const npc of targets) {
-      npc.bond = clampMeter(npc.bond + dBond);
-      npc.spark = clampMeter(npc.spark + dSpark);
-      npc.heat = clampMeter(npc.heat + dHeat);
-      npc.lastUpdatedTurn = state.turnCount;
-    }
-    const ending = readChoice(post, "ending_type");
-    if (ending.choice && ending.confidence >= 0.55) {
-      const kept = detectedEnding ? state.recentEndings.slice(0, -1) : state.recentEndings;
-      state.recentEndings = [...kept.slice(-7), ending.choice];
-    }
-    const arc = readChoice(post, "story_arc");
-    if (arc.choice && arc.confidence >= 0.6) {
-      state.arc = arc.choice;
+  return keys;
+}
+function findExpirationEvidence(effectName, logLines, notices) {
+  const key = characterKey(effectName);
+  if (!key)
+    return null;
+  const expiryPattern = /\b(expired?|ends?|ended|worn off|faded?|cleared?|removed?|dispelled?)\b/i;
+  for (const line of logLines) {
+    const normalized = characterKey(line);
+    if (normalized.includes(key) && expiryPattern.test(line)) {
+      return line;
     }
   }
-  const flaggedCodes = [];
-  if (config.features.semanticAuditor) {
-    const checks = [
-      {
-        key: "audit_godmode",
-        code: "godmode",
-        label: "User Control / Godmode Risk",
-        detail: "Reply may have spoken, acted, or decided on behalf of your character."
-      },
-      {
-        key: "audit_omniscience",
-        code: "omniscience",
-        label: "Anti-Omniscience Leak",
-        detail: "An NPC may have reacted to private thoughts or offscreen facts."
-      },
-      {
-        key: "audit_address_slip",
-        code: "address_slip",
-        label: "Form of Address Slip",
-        detail: "An NPC used an address form inconsistent with your Relations ledger."
-      },
-      {
-        key: "audit_backbone_fold",
-        code: "backbone_fold",
-        label: "Backbone Fold Warning",
-        detail: "Character may have conceded or forgiven too fast for their backbone setting."
+  for (const notice of notices) {
+    for (const line of [...notice.lines, ...notice.items]) {
+      const normalized = characterKey(line);
+      if (normalized.includes(key) && expiryPattern.test(line)) {
+        return line;
       }
-    ];
-    for (const chk of checks) {
-      const prob = readNoulProb(post, chk.key);
-      if (prob >= config.thresholds.auditFlag) {
-        flaggedCodes.push(chk.code);
-        telemetry.auditFlags.push({
-          code: chk.code,
-          label: chk.label,
-          confidence: Number(prob.toFixed(2)),
-          detail: chk.detail
+    }
+  }
+  return null;
+}
+function noticeFingerprint(notice) {
+  return characterKey([
+    notice.kind,
+    notice.previous ?? "",
+    notice.current ?? "",
+    ...notice.lines,
+    ...notice.items
+  ].join("|"));
+}
+function buildEffectiveStatusForAudit(state) {
+  return {
+    theme: state.theme,
+    name: state.name,
+    level: state.level,
+    race: state.race,
+    rank: state.rank,
+    playerClass: state.playerClass,
+    subclass: state.subclass,
+    guild: state.guild,
+    title: state.title,
+    hp: state.hp,
+    mp: state.mp,
+    sp: state.sp,
+    xp: state.xp,
+    stats: state.stats,
+    points: state.points,
+    weapons: state.weapons,
+    armor: state.armor,
+    accessories: state.accessories,
+    skills: state.skills,
+    effects: state.effects,
+    inventory: state.inventory,
+    quests: state.quests,
+    cash: state.cash,
+    log: state.recentLog,
+    labels: state.labels,
+    warnings: []
+  };
+}
+function createRpgMemory() {
+  return {
+    turn: 0,
+    hasStatus: false,
+    theme: null,
+    name: null,
+    level: null,
+    race: null,
+    rank: null,
+    playerClass: null,
+    subclass: null,
+    guild: null,
+    title: null,
+    hp: null,
+    mp: null,
+    sp: null,
+    xp: null,
+    stats: emptyStats(),
+    points: null,
+    weapons: [],
+    armor: [],
+    accessories: [],
+    skills: [],
+    effects: [],
+    expiredEffects: [],
+    inventory: [],
+    quests: [],
+    cash: null,
+    labels: {},
+    recentLog: [],
+    discoveries: [],
+    notices: [],
+    diceHistory: [],
+    formulaDiscrepancies: [],
+    locks: {}
+  };
+}
+function reconcileRpg(previous, rpg, turn, options = {}) {
+  if (!Number.isSafeInteger(turn) || turn <= previous.turn) {
+    throw new RangeError("RPG reconciliation requires a newer turn");
+  }
+  const state = cloneRpg(previous);
+  state.turn = turn;
+  const warnings = new Set;
+  const newDiscoveries = [];
+  const expiredEffects = [];
+  let statusUpdated = false;
+  const status = rpg.status;
+  if (status) {
+    statusUpdated = true;
+    state.hasStatus = true;
+    if (status.theme)
+      state.theme = status.theme;
+    if (!state.locks.identity) {
+      if (status.name)
+        state.name = status.name;
+      if (status.level !== null)
+        state.level = status.level;
+      if (status.race)
+        state.race = status.race;
+      if (status.rank)
+        state.rank = status.rank;
+      if (status.playerClass)
+        state.playerClass = status.playerClass;
+      if (status.subclass)
+        state.subclass = status.subclass;
+      if (status.guild)
+        state.guild = status.guild;
+      if (status.title)
+        state.title = status.title;
+    }
+    if (!state.locks.resources) {
+      if (status.hp)
+        state.hp = cloneResource(status.hp);
+      if (status.mp)
+        state.mp = cloneResource(status.mp);
+      if (status.sp)
+        state.sp = cloneResource(status.sp);
+      if (status.xp)
+        state.xp = cloneResource(status.xp);
+    }
+    if (!state.locks.stats) {
+      for (const key of STAT_KEYS) {
+        if (status.stats[key] !== null) {
+          state.stats[key] = status.stats[key];
+        }
+      }
+      if (status.points !== null)
+        state.points = status.points;
+    }
+    if (!state.locks.equipment) {
+      if (status.weapons !== null) {
+        state.weapons = status.weapons.map((item) => ({ ...item }));
+      }
+      if (status.armor !== null) {
+        state.armor = status.armor.map((item) => ({ ...item }));
+      }
+      if (status.accessories !== null) {
+        state.accessories = status.accessories.map((item) => ({ ...item }));
+      }
+    }
+    if (!state.locks.skills && status.skills !== null) {
+      state.skills = [...status.skills];
+    }
+    if (!state.locks.inventory && status.inventory !== null) {
+      state.inventory = status.inventory.map((item) => ({ ...item }));
+    }
+    if (!state.locks.quests && status.quests !== null) {
+      state.quests = status.quests.map(cloneQuest);
+    }
+    if (!state.locks.cash && status.cash !== null) {
+      state.cash = { ...status.cash };
+    }
+    if (Object.keys(status.labels).length) {
+      state.labels = { ...state.labels, ...status.labels };
+    }
+    if (status.log.length) {
+      state.recentLog = [...state.recentLog, ...status.log];
+      const maxLog = options.maxLogEntries ?? DEFAULT_MAX_LOG;
+      if (state.recentLog.length > maxLog) {
+        state.recentLog = state.recentLog.slice(state.recentLog.length - maxLog);
+      }
+    }
+    if (!state.locks.effects) {
+      if (status.effects !== null) {
+        const incomingByKey = new Map;
+        for (const effect of status.effects) {
+          const key = characterKey(effect.name);
+          if (key)
+            incomingByKey.set(key, effect);
+        }
+        const nextEffects = [];
+        for (const existing of state.effects) {
+          const key = characterKey(existing.name);
+          const incoming = incomingByKey.get(key);
+          if (incoming) {
+            nextEffects.push({
+              ...incoming,
+              firstSeenTurn: existing.firstSeenTurn,
+              lastSeenTurn: turn,
+              reportedInLatestStatus: true
+            });
+            incomingByKey.delete(key);
+            continue;
+          }
+          const evidence = findExpirationEvidence(existing.name, status.log, rpg.notices);
+          if (evidence) {
+            state.expiredEffects.push({
+              name: existing.name,
+              turn,
+              evidence
+            });
+            expiredEffects.push(existing.name);
+          } else if (status.effects.length === 0) {
+            state.expiredEffects.push({
+              name: existing.name,
+              turn,
+              evidence: "Status effects list cleared"
+            });
+            expiredEffects.push(existing.name);
+          } else {
+            nextEffects.push({
+              ...existing,
+              reportedInLatestStatus: false
+            });
+            warnings.add("EFFECT_MISSING_WITHOUT_EXPIRATION");
+          }
+        }
+        for (const incoming of incomingByKey.values()) {
+          nextEffects.push({
+            ...incoming,
+            firstSeenTurn: turn,
+            lastSeenTurn: turn,
+            reportedInLatestStatus: true
+          });
+        }
+        state.effects = nextEffects;
+      } else if (state.effects.length && (status.log.length || rpg.notices.length)) {
+        const nextEffects = [];
+        for (const existing of state.effects) {
+          const evidence = findExpirationEvidence(existing.name, status.log, rpg.notices);
+          if (evidence) {
+            state.expiredEffects.push({
+              name: existing.name,
+              turn,
+              evidence
+            });
+            expiredEffects.push(existing.name);
+          } else {
+            nextEffects.push(existing);
+          }
+        }
+        state.effects = nextEffects;
+      }
+    }
+    const magicEnabled = options.magicEnabled ?? state.mp !== null;
+    state.formulaDiscrepancies = auditMaximums(buildEffectiveStatusForAudit(state), magicEnabled);
+    if (state.formulaDiscrepancies.length > 0) {
+      warnings.add("STATUS_FORMULA_DISCREPANCY");
+    }
+  } else if (state.effects.length && rpg.notices.length) {
+    if (!state.locks.effects) {
+      const nextEffects = [];
+      for (const existing of state.effects) {
+        const evidence = findExpirationEvidence(existing.name, [], rpg.notices);
+        if (evidence) {
+          state.expiredEffects.push({
+            name: existing.name,
+            turn,
+            evidence
+          });
+          expiredEffects.push(existing.name);
+        } else {
+          nextEffects.push(existing);
+        }
+      }
+      state.effects = nextEffects;
+    }
+  }
+  const ownedKeys = buildOwnedItemKeySet(state);
+  for (const discovery of state.discoveries) {
+    discovery.alreadyInBagOrGear = ownedKeys.has(characterKey(discovery.name));
+  }
+  for (const item of rpg.items) {
+    const key = characterKey(item.name);
+    if (!key)
+      continue;
+    const alreadyOwned = ownedKeys.has(key);
+    const existing = state.discoveries.find((entry) => characterKey(entry.name) === key);
+    if (existing) {
+      existing.lastSeenTurn = turn;
+      existing.alreadyInBagOrGear = alreadyOwned;
+      if (!existing.description && item.description) {
+        existing.description = item.description;
+      }
+    } else {
+      state.discoveries.push({
+        ...item,
+        details: [...item.details],
+        firstSeenTurn: turn,
+        lastSeenTurn: turn,
+        alreadyInBagOrGear: alreadyOwned
+      });
+      newDiscoveries.push(item.name);
+    }
+  }
+  let newNoticesCount = 0;
+  for (const notice of rpg.notices) {
+    const key = noticeFingerprint(notice);
+    if (!key)
+      continue;
+    if (state.notices.some((n) => n.turn === turn && n.key === key)) {
+      continue;
+    }
+    state.notices.push({
+      ...notice,
+      lines: [...notice.lines],
+      items: [...notice.items],
+      turn,
+      key
+    });
+    newNoticesCount++;
+  }
+  let newDiceCount = 0;
+  for (const roll of rpg.dice) {
+    state.diceHistory.push({
+      ...roll,
+      turn
+    });
+    newDiceCount++;
+  }
+  const maxDiscoveries = options.maxDiscoveries ?? DEFAULT_MAX_DISCOVERIES;
+  const maxNotices = options.maxNotices ?? DEFAULT_MAX_NOTICES;
+  const maxDice = options.maxDiceHistory ?? DEFAULT_MAX_DICE;
+  const maxExpired = options.maxExpiredEffects ?? DEFAULT_MAX_EXPIRED;
+  if (state.discoveries.length > maxDiscoveries) {
+    state.discoveries = state.discoveries.slice(state.discoveries.length - maxDiscoveries);
+  }
+  if (state.notices.length > maxNotices) {
+    state.notices = state.notices.slice(state.notices.length - maxNotices);
+  }
+  if (state.diceHistory.length > maxDice) {
+    state.diceHistory = state.diceHistory.slice(state.diceHistory.length - maxDice);
+  }
+  if (state.expiredEffects.length > maxExpired) {
+    state.expiredEffects = state.expiredEffects.slice(state.expiredEffects.length - maxExpired);
+  }
+  return {
+    state,
+    statusUpdated,
+    newDiscoveries,
+    expiredEffects,
+    newDiceCount,
+    newNoticesCount,
+    warnings: [...warnings]
+  };
+}
+function editManualRpg(previous, patch) {
+  const state = cloneRpg(previous);
+  if ("level" in patch)
+    state.level = patch.level ?? null;
+  if ("points" in patch)
+    state.points = patch.points ?? null;
+  if ("hp" in patch)
+    state.hp = cloneResource(patch.hp ?? null);
+  if ("mp" in patch)
+    state.mp = cloneResource(patch.mp ?? null);
+  if ("sp" in patch)
+    state.sp = cloneResource(patch.sp ?? null);
+  if ("xp" in patch)
+    state.xp = cloneResource(patch.xp ?? null);
+  if (patch.stats) {
+    for (const key of Object.keys(patch.stats)) {
+      const val = patch.stats[key];
+      if (val !== undefined)
+        state.stats[key] = val;
+    }
+  }
+  if ("cash" in patch)
+    state.cash = patch.cash ? { ...patch.cash } : null;
+  if (patch.locks)
+    state.locks = { ...state.locks, ...patch.locks };
+  return state;
+}
+function questDeadlines(state, currentMinuteOfDay) {
+  const results = [];
+  for (const quest of state.quests) {
+    if (quest.status && quest.status !== "active" && quest.status !== "available") {
+      continue;
+    }
+    for (const obj of quest.objectives) {
+      if (!obj.deadline || obj.completed === true)
+        continue;
+      results.push({
+        questTitle: quest.title,
+        objectiveText: obj.text,
+        deadline: obj.deadline,
+        minutesRemaining: sameDayDeadlineMinutes(currentMinuteOfDay, obj.deadline)
+      });
+    }
+  }
+  return results;
+}
+function publicRpgView(state) {
+  return {
+    turn: state.turn,
+    hasStatus: state.hasStatus,
+    name: state.name,
+    level: state.level,
+    rank: state.rank,
+    playerClass: state.playerClass,
+    hp: cloneResource(state.hp),
+    mp: cloneResource(state.mp),
+    sp: cloneResource(state.sp),
+    xp: cloneResource(state.xp),
+    points: state.points,
+    stats: { ...state.stats },
+    cash: state.cash ? { ...state.cash } : null,
+    activeQuestCount: state.quests.filter((q) => q.status === "active").length,
+    inventoryCount: state.inventory.length,
+    activeEffectCount: state.effects.length,
+    diceCount: state.diceHistory.length,
+    discrepancyCount: state.formulaDiscrepancies.length
+  };
+}
+// src/v4/parsers/brackets.ts
+function validateTag2(tag) {
+  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(tag)) {
+    throw new Error("Invalid bracket tag");
+  }
+}
+function bracketBlocks(input, tag) {
+  validateTag2(tag);
+  const pattern = new RegExp(`\\[${tag}(?:\\s*:\\s*([^\\]\\r\\n]*))?\\]` + `([\\s\\S]*?)\\[\\/${tag}\\]`, "gi");
+  const result = [];
+  let match;
+  while ((match = pattern.exec(input)) !== null) {
+    result.push({
+      tag: tag.toLowerCase(),
+      title: match[1]?.trim() || null,
+      body: cleanText(match[2]),
+      raw: match[0],
+      index: match.index
+    });
+  }
+  return result;
+}
+function bracketField(input, tag) {
+  const block = bracketBlocks(input, tag)[0];
+  return block ? inlineText(block.body) || null : null;
+}
+function bracketText(input, tag) {
+  return bracketBlocks(input, tag)[0]?.body || null;
+}
+function bracketFields(input, tag) {
+  return bracketBlocks(input, tag).map((block) => inlineText(block.body)).filter(Boolean);
+}
+function removeBracketBlocks(input, tags) {
+  let result = input;
+  for (const tag of tags) {
+    validateTag2(tag);
+    const pattern = new RegExp(`\\[${tag}(?:\\s*:[^\\]\\r\\n]*)?\\]` + `[\\s\\S]*?\\[\\/${tag}\\]`, "gi");
+    result = result.replace(pattern, `
+`);
+  }
+  return result;
+}
+function parseNumberedReplies(input) {
+  const result = [];
+  const seen = new Set;
+  for (const raw of cleanText(input).split(`
+`)) {
+    const line = raw.trim();
+    if (!line)
+      continue;
+    const match = /^(\d+)\s*\|\s*(.+)$/.exec(line);
+    if (!match)
+      continue;
+    const index = Number(match[1]);
+    const text = match[2].trim();
+    if (!Number.isSafeInteger(index) || index < 1 || !text || seen.has(index)) {
+      continue;
+    }
+    seen.add(index);
+    result.push({
+      index,
+      text
+    });
+  }
+  return result;
+}
+function readSuggestedReplies(input, tag) {
+  return bracketBlocks(input, tag).flatMap((block) => parseNumberedReplies(block.body));
+}
+
+// src/v4/parsers/codex.ts
+var DOCUMENT_TAGS = [
+  "DOCUMENT",
+  "LETTER",
+  "RECORD",
+  "TRANSCRIPT",
+  "LOG",
+  "ARCHIVE",
+  "CLIPPING",
+  "ANNOTATION"
+];
+function normalizeLoreKey(input) {
+  return inlineText(input).normalize("NFKC").toLowerCase();
+}
+function parseLore(input) {
+  const result = [];
+  for (const node of elements(input, "lore")) {
+    const term = inlineText(node.attributes.term ?? "");
+    if (!term)
+      continue;
+    const key = normalizeLoreKey(term);
+    const definition = inlineText(node.body);
+    const mentionOnly = !definition || normalizeLoreKey(definition) === key;
+    result.push({
+      term,
+      key,
+      definition: mentionOnly ? null : definition,
+      mentionOnly
+    });
+  }
+  return result;
+}
+function combineLore(previous, mention) {
+  if (previous && previous.key !== mention.key) {
+    throw new Error("Cannot combine different lore terms");
+  }
+  if (!previous) {
+    return {
+      term: mention.term,
+      key: mention.key,
+      definition: mention.definition,
+      alternatives: [],
+      mentions: 1
+    };
+  }
+  const alternatives = [...previous.alternatives];
+  const definition = previous.definition ?? mention.definition;
+  if (previous.definition && mention.definition && normalizeLoreKey(previous.definition) !== normalizeLoreKey(mention.definition) && !alternatives.some((item) => normalizeLoreKey(item) === normalizeLoreKey(mention.definition))) {
+    alternatives.push(mention.definition);
+  }
+  return {
+    ...previous,
+    definition,
+    alternatives,
+    mentions: previous.mentions + 1
+  };
+}
+function parseDocuments(input) {
+  const result = [];
+  for (const kind of DOCUMENT_TAGS) {
+    for (const block of bracketBlocks(input, kind)) {
+      result.push({
+        kind,
+        title: block.title,
+        content: block.body,
+        index: block.index
+      });
+    }
+  }
+  return result.sort((a, b) => a.index - b.index);
+}
+function parseArtifacts(input) {
+  const result = [];
+  const source = input.replace(/<!--[\s\S]*?-->/g, `
+`).replace(/```[\s\S]*?```/g, `
+`);
+  const kinds = [
+    "note",
+    "sign",
+    "screen",
+    "prop"
+  ];
+  const props = elements(source, "prop");
+  for (const kind of kinds) {
+    for (const node of elements(source, kind)) {
+      if (kind !== "prop" && props.some((prop) => node.index > prop.index && node.index < prop.index + prop.raw.length)) {
+        continue;
+      }
+      result.push({
+        kind,
+        title: node.attributes.title?.trim() || null,
+        sender: node.attributes.from?.trim() || null,
+        theme: node.attributes.th || null,
+        content: node.body,
+        index: node.index,
+        containsMarkup: kind === "prop" || /<[A-Za-z][^>]*>/.test(node.body)
+      });
+    }
+  }
+  return result.sort((a, b) => a.index - b.index);
+}
+function parseCodexStructure(input) {
+  const source = trackingSource(input);
+  const documents = parseDocuments(source);
+  const withoutDocuments = removeBracketBlocks(source, DOCUMENT_TAGS);
+  const artifactSource = removeBracketBlocks(input, DOCUMENT_TAGS);
+  return {
+    lore: parseLore(withoutDocuments),
+    documents,
+    artifacts: parseArtifacts(artifactSource)
+  };
+}
+
+// src/v4/engine/codexMemory.ts
+var DEFAULT_MAX_LORE = 200;
+var DEFAULT_MAX_DOCUMENTS = 120;
+var DEFAULT_MAX_ARTIFACTS = 80;
+function cloneCodex(state) {
+  return {
+    turn: state.turn,
+    lore: state.lore.map((entry) => ({
+      ...entry,
+      alternatives: [...entry.alternatives]
+    })),
+    documents: state.documents.map((doc) => ({ ...doc })),
+    artifacts: state.artifacts.map((art) => ({ ...art }))
+  };
+}
+function documentKey(kind, title, content) {
+  return normalizeLoreKey(`${kind}|${title ?? ""}|${content}`);
+}
+function artifactKey(kind, title, sender, content) {
+  return normalizeLoreKey(`${kind}|${title ?? ""}|${sender ?? ""}|${content}`);
+}
+function createCodexMemory() {
+  return {
+    turn: 0,
+    lore: [],
+    documents: [],
+    artifacts: []
+  };
+}
+function reconcileCodex(previous, codex, turn, options = {}) {
+  if (!Number.isSafeInteger(turn) || turn <= previous.turn) {
+    throw new RangeError("Codex reconciliation requires a newer turn");
+  }
+  const state = cloneCodex(previous);
+  state.turn = turn;
+  const newLore = [];
+  let newDocuments = 0;
+  let newArtifacts = 0;
+  for (const mention of codex.lore) {
+    const existingIndex = state.lore.findIndex((entry) => entry.key === mention.key);
+    if (existingIndex >= 0) {
+      const existing = state.lore[existingIndex];
+      const merged = combineLore(existing, mention);
+      state.lore[existingIndex] = {
+        ...merged,
+        firstSeenTurn: existing.firstSeenTurn,
+        lastSeenTurn: turn
+      };
+    } else {
+      const created = combineLore(null, mention);
+      state.lore.push({
+        ...created,
+        firstSeenTurn: turn,
+        lastSeenTurn: turn
+      });
+      newLore.push(created.term);
+    }
+  }
+  for (const doc of codex.documents) {
+    const key = documentKey(doc.kind, doc.title, doc.content);
+    const existing = state.documents.find((entry) => entry.key === key);
+    if (existing) {
+      existing.lastSeenTurn = turn;
+    } else {
+      state.documents.push({
+        id: `doc:${state.documents.length + 1}:t${turn}`,
+        key,
+        kind: doc.kind,
+        title: doc.title,
+        content: doc.content,
+        firstSeenTurn: turn,
+        lastSeenTurn: turn
+      });
+      newDocuments++;
+    }
+  }
+  for (const art of codex.artifacts) {
+    const key = artifactKey(art.kind, art.title, art.sender, art.content);
+    const existing = state.artifacts.find((entry) => entry.key === key);
+    if (existing) {
+      existing.lastSeenTurn = turn;
+    } else {
+      state.artifacts.push({
+        id: `art:${state.artifacts.length + 1}:t${turn}`,
+        key,
+        kind: art.kind,
+        title: art.title,
+        sender: art.sender,
+        theme: art.theme,
+        content: art.content,
+        containsMarkup: art.containsMarkup,
+        firstSeenTurn: turn,
+        lastSeenTurn: turn
+      });
+      newArtifacts++;
+    }
+  }
+  const maxLore = options.maxLore ?? DEFAULT_MAX_LORE;
+  const maxDocs = options.maxDocuments ?? DEFAULT_MAX_DOCUMENTS;
+  const maxArts = options.maxArtifacts ?? DEFAULT_MAX_ARTIFACTS;
+  if (state.lore.length > maxLore) {
+    state.lore = state.lore.slice(state.lore.length - maxLore);
+  }
+  if (state.documents.length > maxDocs) {
+    state.documents = state.documents.slice(state.documents.length - maxDocs);
+  }
+  if (state.artifacts.length > maxArts) {
+    state.artifacts = state.artifacts.slice(state.artifacts.length - maxArts);
+  }
+  return {
+    state,
+    newLore,
+    newDocuments,
+    newArtifacts
+  };
+}
+function publicCodexView(state) {
+  return {
+    turn: state.turn,
+    loreCount: state.lore.length,
+    documentCount: state.documents.length,
+    artifactCount: state.artifacts.length
+  };
+}
+// src/v4/engine/commsMemory.ts
+var DEFAULT_MAX_MESSAGES = 120;
+var DEFAULT_MAX_POSTS = 60;
+function cloneComms(state) {
+  return {
+    turn: state.turn,
+    phoneThreads: state.phoneThreads.map((thread) => ({
+      ...thread,
+      messages: thread.messages.map((msg) => ({
+        ...msg,
+        reactions: [...msg.reactions]
+      }))
+    })),
+    discordChannels: state.discordChannels.map((channel) => ({
+      ...channel,
+      members: channel.members.map((member) => ({ ...member })),
+      messages: channel.messages.map((msg) => ({
+        ...msg,
+        reactions: [...msg.reactions]
+      }))
+    })),
+    twitterPosts: state.twitterPosts.map((post) => ({
+      ...post,
+      replies: post.replies.map((reply) => ({ ...reply }))
+    })),
+    latestSuggestedReplies: {
+      phone: state.latestSuggestedReplies.phone.map((r) => ({ ...r })),
+      discord: state.latestSuggestedReplies.discord.map((r) => ({ ...r })),
+      twitter: state.latestSuggestedReplies.twitter.map((r) => ({ ...r }))
+    }
+  };
+}
+function phoneMessageKey(msg) {
+  return characterKey(`${msg.direction}|${msg.time ?? ""}|${msg.text}`);
+}
+function discordMessageKey(msg) {
+  return characterKey(`${msg.author ?? ""}|${msg.time ?? ""}|${msg.text}`);
+}
+function twitterPostKey(post) {
+  return characterKey(`${post.handle ?? post.author ?? ""}|${post.text}`);
+}
+function twitterReplyKey(reply) {
+  return characterKey(`${reply.handle ?? reply.author ?? ""}|${reply.time ?? ""}|${reply.text}`);
+}
+function upsertPhoneThread(threads, contact, turn, header) {
+  const key = characterKey(contact);
+  let thread = threads.find((t) => t.key === key);
+  if (!thread) {
+    thread = {
+      key,
+      contact,
+      subtitle: header?.subtitle ?? null,
+      deviceTime: header?.deviceTime ?? null,
+      battery: header?.battery ?? null,
+      messages: [],
+      lastTurn: turn
+    };
+    threads.push(thread);
+  } else {
+    thread.lastTurn = turn;
+    if (header?.subtitle)
+      thread.subtitle = header.subtitle;
+    if (header?.deviceTime)
+      thread.deviceTime = header.deviceTime;
+    if (header?.battery !== null && header?.battery !== undefined) {
+      thread.battery = header.battery;
+    }
+  }
+  return thread;
+}
+function createCommunicationsMemory() {
+  return {
+    turn: 0,
+    phoneThreads: [],
+    discordChannels: [],
+    twitterPosts: [],
+    latestSuggestedReplies: {
+      phone: [],
+      discord: [],
+      twitter: []
+    }
+  };
+}
+function reconcileCommunications(previous, comms, turn, options = {}) {
+  if (!Number.isSafeInteger(turn) || turn <= previous.turn) {
+    throw new RangeError("Communications reconciliation requires a newer turn");
+  }
+  const state = cloneComms(previous);
+  state.turn = turn;
+  const maxMessages = options.maxMessagesPerThread ?? DEFAULT_MAX_MESSAGES;
+  const maxPosts = options.maxTwitterPosts ?? DEFAULT_MAX_POSTS;
+  let phoneMessagesAdded = 0;
+  let discordMessagesAdded = 0;
+  let twitterPostsAdded = 0;
+  state.latestSuggestedReplies = {
+    phone: comms.phone.suggestedReplies.map((r) => ({ ...r })),
+    discord: comms.discord.suggestedReplies.map((r) => ({ ...r })),
+    twitter: comms.twitter.suggestedActions.map((r) => ({ ...r }))
+  };
+  const headerByKey = new Map;
+  for (const header of comms.phone.headers) {
+    if (!header.contact)
+      continue;
+    const key = characterKey(header.contact);
+    headerByKey.set(key, header);
+    upsertPhoneThread(state.phoneThreads, header.contact, turn, header);
+  }
+  const fallbackPhoneContact = comms.phone.headers.length === 1 ? comms.phone.headers[0].contact : null;
+  for (const msg of comms.phone.messages) {
+    const contact = msg.contact ?? fallbackPhoneContact ?? "Unknown contact";
+    const key = characterKey(contact);
+    const thread = upsertPhoneThread(state.phoneThreads, contact, turn, headerByKey.get(key) ?? null);
+    const msgKey = phoneMessageKey(msg);
+    if (!thread.messages.some((existing) => existing.key === msgKey)) {
+      thread.messages.push({
+        ...msg,
+        contact,
+        reactions: [...msg.reactions],
+        turn,
+        key: msgKey
+      });
+      phoneMessagesAdded++;
+      if (thread.messages.length > maxMessages) {
+        thread.messages = thread.messages.slice(thread.messages.length - maxMessages);
+      }
+    }
+  }
+  const soleChannel = comms.discord.channels.length === 1 ? comms.discord.channels[0] : null;
+  let activeDiscordTarget = null;
+  for (const ch of comms.discord.channels) {
+    const name = ch.name ?? "general";
+    const key = characterKey(`${ch.server ?? ""}|${name}`);
+    let archived = state.discordChannels.find((existing) => existing.key === key);
+    if (!archived) {
+      archived = {
+        key,
+        server: ch.server,
+        name,
+        topic: ch.topic,
+        status: ch.status,
+        onlineCount: ch.onlineCount,
+        members: [],
+        messages: [],
+        lastTurn: turn
+      };
+      state.discordChannels.push(archived);
+    } else {
+      archived.lastTurn = turn;
+      if (ch.topic)
+        archived.topic = ch.topic;
+      if (ch.status)
+        archived.status = ch.status;
+      if (ch.onlineCount !== null)
+        archived.onlineCount = ch.onlineCount;
+    }
+    if (soleChannel)
+      activeDiscordTarget = archived;
+  }
+  if (activeDiscordTarget && comms.discord.members.length) {
+    activeDiscordTarget.members = comms.discord.members.map((m) => ({ ...m }));
+  }
+  if (comms.discord.messages.length) {
+    if (!activeDiscordTarget) {
+      const key = characterKey("|unknown-channel");
+      activeDiscordTarget = state.discordChannels.find((c) => c.key === key) ?? null;
+      if (!activeDiscordTarget) {
+        activeDiscordTarget = {
+          key,
+          server: null,
+          name: "unknown-channel",
+          topic: null,
+          status: null,
+          onlineCount: null,
+          members: comms.discord.members.map((m) => ({ ...m })),
+          messages: [],
+          lastTurn: turn
+        };
+        state.discordChannels.push(activeDiscordTarget);
+      }
+    }
+    for (const msg of comms.discord.messages) {
+      const msgKey = discordMessageKey(msg);
+      if (!activeDiscordTarget.messages.some((existing) => existing.key === msgKey)) {
+        activeDiscordTarget.messages.push({
+          ...msg,
+          reactions: [...msg.reactions],
+          turn,
+          key: msgKey
+        });
+        discordMessagesAdded++;
+        if (activeDiscordTarget.messages.length > maxMessages) {
+          activeDiscordTarget.messages = activeDiscordTarget.messages.slice(activeDiscordTarget.messages.length - maxMessages);
+        }
+      }
+    }
+  }
+  for (const post of comms.twitter.posts) {
+    const key = twitterPostKey(post);
+    let archived = state.twitterPosts.find((existing) => existing.key === key);
+    if (!archived) {
+      archived = {
+        key,
+        author: post.author,
+        handle: post.handle,
+        time: post.time,
+        text: post.text,
+        metrics: post.metrics,
+        replyCount: post.replyCount,
+        repostCount: post.repostCount,
+        likeCount: post.likeCount,
+        replies: [],
+        firstSeenTurn: turn,
+        lastTurn: turn
+      };
+      state.twitterPosts.push(archived);
+      twitterPostsAdded++;
+    } else {
+      archived.lastTurn = turn;
+      if (post.metrics)
+        archived.metrics = post.metrics;
+      if (post.replyCount !== null)
+        archived.replyCount = post.replyCount;
+      if (post.repostCount !== null)
+        archived.repostCount = post.repostCount;
+      if (post.likeCount !== null)
+        archived.likeCount = post.likeCount;
+    }
+    for (const reply of post.replies) {
+      const rKey = twitterReplyKey(reply);
+      if (!archived.replies.some((existing) => existing.key === rKey)) {
+        archived.replies.push({
+          ...reply,
+          turn,
+          key: rKey
         });
       }
     }
   }
-  state.decisionLog.unshift({
-    phase: "post",
-    turn: state.turnCount,
-    model: post.model,
-    summary: flaggedCodes.length > 0 ? `Flags: ${flaggedCodes.join(", ")}` : `Arc: ${state.arc} \xB7 Clean audit`,
-    meterDeltas,
-    timestamp: new Date().toISOString()
-  });
-  if (state.decisionLog.length > STATE_CAPS.decisionLog)
-    state.decisionLog.length = STATE_CAPS.decisionLog;
-  state.lastTelemetry = telemetry;
-  await store.saveChatState(state);
-  spindle2.sendToFrontend({ type: "state_updated", chatId, state }, payload.userId);
+  if (state.twitterPosts.length > maxPosts) {
+    state.twitterPosts = state.twitterPosts.slice(state.twitterPosts.length - maxPosts);
+  }
+  return {
+    state,
+    phoneMessagesAdded,
+    discordMessagesAdded,
+    twitterPostsAdded
+  };
 }
-
-// src/backend/presetSync.ts
-var SYNCABLE_WEFT_KEYS = [
-  "content_mode",
-  "card_theme",
-  "bubble_style",
-  "pace",
-  "reply_length",
-  "paragraph_cap",
-  "fall_speed",
-  "intimacy_gate",
-  "sex_pace",
-  "surprise_chance",
-  "dice_mode",
-  "interrupt_rate",
-  "backbone",
-  "address_culture",
-  "language",
-  "system_mode",
-  "anti_slop"
-];
-function isWeftVarKey(key) {
-  return SYNCABLE_WEFT_KEYS.includes(key);
-}
-function looksLikeWeft(preset) {
-  const vars = preset.metadata?.promptVariables ?? {};
-  return /weft/i.test(preset.name ?? "") || "fall_speed" in vars || "intimacy_gate" in vars || "card_theme" in vars;
-}
-async function resolveActivePreset(spindle2, chatId, explicitPresetId) {
-  if (!spindle2.presets)
-    return null;
-  try {
-    if (explicitPresetId && spindle2.presets.get) {
-      const p = await spindle2.presets.get(explicitPresetId);
-      if (p)
-        return p;
+function publicCommunicationsView(state) {
+  return {
+    turn: state.turn,
+    phoneThreadCount: state.phoneThreads.length,
+    phoneMessageCount: state.phoneThreads.reduce((sum, t) => sum + t.messages.length, 0),
+    discordChannelCount: state.discordChannels.length,
+    discordMessageCount: state.discordChannels.reduce((sum, c) => sum + c.messages.length, 0),
+    twitterPostCount: state.twitterPosts.length,
+    activeQuickReplyCounts: {
+      phone: state.latestSuggestedReplies.phone.length,
+      discord: state.latestSuggestedReplies.discord.length,
+      twitter: state.latestSuggestedReplies.twitter.length
     }
-    if (spindle2.presets.getActive) {
-      let active = null;
-      try {
-        active = await spindle2.presets.getActive(chatId && chatId !== "default" ? chatId : undefined);
-      } catch {
-        active = await spindle2.presets.getActive();
-      }
-      if (!active)
-        return null;
-      const presetId = active.preset?.id ?? active.presetId ?? active.id;
-      if (presetId && spindle2.presets.get) {
-        const full = await spindle2.presets.get(presetId);
-        if (full)
-          return full;
-      }
-      if (active.preset)
-        return active.preset;
-      if (active.id && active.name)
-        return active;
-    }
-  } catch (err) {
-    spindle2.log.warn("[Weft Companion] Could not resolve active preset:", err);
-  }
-  return null;
+  };
 }
-function describePresetOverlaps(presetVars, config) {
-  const notes = [];
-  const v = (k) => String(presetVars[k] ?? "off").toLowerCase();
-  if (v("tracker_mode") !== "off" && v("tracker_mode") !== "") {
-    notes.push("tracker_mode is on: cast and clock are read from the reply, and the companion skips its own state snapshot.");
-  } else if (config.features.postTurnStateEngine) {
-    notes.push("tracker_mode is off: the cast only fills from <Relations> or manual entry, so add characters in the Cast tab.");
-  }
-  if (v("surprise") === "on" || v("surprise") === "true") {
-    notes.push("Preset surprise is on: the companion does not roll its own Surprise Elements.");
-  }
-  if (v("dice_mode") === "player" || v("dice_mode") === "everyone") {
-    notes.push(`Preset dice_mode=${v("dice_mode")}: the preset owns dice; the companion rolls nothing.`);
-  } else if (v("dice_mode") === "choices" && config.features.diceArbiter) {
-    notes.push('dice_mode=choices: the companion rolls 1d20 when you tap a CYOA choice. If the preset already rolls for choices, turn off "Dice on tapped choices" in Director.');
-  }
-  return notes;
+// src/v4/engine/reconcile.ts
+var STORY_MEMORY_VERSION = 1;
+var DEFAULT_MAX_HISTORY = 60;
+var DEFAULT_MAX_SOURCES = 200;
+function createStoryMemory() {
+  return {
+    version: STORY_MEMORY_VERSION,
+    turn: 0,
+    lastSourceId: null,
+    appliedSourceIds: [],
+    cast: createCastMemory(),
+    world: createWorldMemory(),
+    rpg: createRpgMemory(),
+    codex: createCodexMemory(),
+    communications: createCommunicationsMemory(),
+    latestActions: [],
+    turnHistory: [],
+    warnings: []
+  };
 }
-async function syncFromActivePreset(spindle2, state, config, explicitPresetId) {
-  const preset = await resolveActivePreset(spindle2, state.chatId, explicitPresetId);
-  if (!preset) {
-    const info = {
-      connected: false,
-      presetId: null,
-      presetName: "No active preset detected",
-      isWeftPreset: false,
-      presetVars: {},
-      notes: []
+function reconcileStoryTurn(previous, parsedTurn, turn, options = {}) {
+  if (!Number.isSafeInteger(turn) || turn < 1) {
+    return {
+      applied: false,
+      reason: "INVALID_TURN",
+      state: previous,
+      changes: null,
+      warnings: ["INVALID_TURN"]
     };
-    state.presetSync = info;
-    return info;
   }
-  const rawVars = preset.metadata?.promptVariables ?? {};
-  const isWeftPreset = looksLikeWeft(preset);
-  if (isWeftPreset) {
-    const target = state.weftVars;
-    for (const key of SYNCABLE_WEFT_KEYS) {
-      const val = rawVars[key];
-      if (val === undefined || val === null || val === "")
-        continue;
-      if (key === "paragraph_cap") {
-        const n = Number(val);
-        if (Number.isFinite(n) && n > 0)
-          target[key] = n;
-      } else if (key === "surprise_chance") {
-        const n = Number(val);
-        if (Number.isFinite(n))
-          target[key] = n > 1 ? n / 100 : n;
-      } else {
-        target[key] = String(val);
-      }
-    }
+  const sourceId = options.sourceId?.trim() || null;
+  if (sourceId && previous.appliedSourceIds.includes(sourceId)) {
+    return {
+      applied: false,
+      reason: "DUPLICATE_SOURCE",
+      state: previous,
+      changes: null,
+      warnings: ["DUPLICATE_SOURCE"]
+    };
   }
-  const info = {
-    connected: true,
-    presetId: preset.id,
-    presetName: preset.name,
-    isWeftPreset,
-    presetVars: rawVars,
-    notes: isWeftPreset ? describePresetOverlaps(rawVars, config) : []
-  };
-  state.presetSync = info;
-  return info;
-}
-async function pushVarsToActivePreset(spindle2, state, patch) {
-  if (!spindle2.presets?.update)
-    return { ok: false, error: "Presets update API unavailable" };
-  const safePatch = {};
-  for (const [k, v] of Object.entries(patch))
-    if (isWeftVarKey(k))
-      safePatch[k] = v;
-  if (Object.keys(safePatch).length === 0)
-    return { ok: true };
-  let lastErr = "unknown error";
-  for (let attempt = 0;attempt < 2; attempt++) {
-    const preset = await resolveActivePreset(spindle2, state.chatId, state.presetSync?.presetId);
-    if (!preset)
-      return { ok: false, error: "Active preset not found" };
-    if (!looksLikeWeft(preset))
-      return { ok: false, error: "Active preset is not a Weft preset" };
-    const currentMeta = preset.metadata ?? {};
-    const currentVars = { ...currentMeta.promptVariables ?? {} };
-    const nextVars = { ...currentVars };
-    for (const [k, v] of Object.entries(safePatch)) {
-      if (k === "surprise_chance" && typeof v === "number" && Number(currentVars[k]) > 1) {
-        nextVars[k] = Math.round(v * 100);
-      } else {
-        nextVars[k] = v;
-      }
-    }
-    try {
-      await spindle2.presets.update(preset.id, {
-        expected_cache_revision: preset.cache_revision,
-        metadata: { ...currentMeta, promptVariables: nextVars }
-      });
-      return { ok: true };
-    } catch (err) {
-      lastErr = String(err?.message ?? err);
-      spindle2.log.warn("[Weft Companion] Failed to update preset variables:", err);
-    }
+  if (turn <= previous.turn) {
+    return {
+      applied: false,
+      reason: "STALE_TURN",
+      state: previous,
+      changes: null,
+      warnings: ["STALE_TURN"]
+    };
   }
-  return { ok: false, error: lastErr };
-}
-
-// src/backend/preTurn.ts
-var INTERRUPT_RATE_SHIFT = { rare: 0.1, normal: 0, often: -0.1 };
-var TIMER_REFIRE_GAP_TURNS = 3;
-function extractText(content) {
-  if (typeof content === "string")
-    return content;
-  return content.map((part) => typeof part.text === "string" ? part.text : "").filter(Boolean).join(`
-`);
-}
-function withoutRollTag(m) {
-  if (typeof m.content === "string") {
-    const next = stripRollTags(m.content);
-    return next === m.content ? m : { ...m, content: next };
-  }
-  let changed = false;
-  const parts = m.content.map((p) => {
-    if (typeof p.text !== "string")
-      return p;
-    const next = stripRollTags(p.text);
-    if (next === p.text)
-      return p;
-    changed = true;
-    return { ...p, text: next };
+  const playerName = parsedTurn.playerName ?? previous.cast.playerName ?? previous.world.player.name ?? previous.rpg.name ?? null;
+  const castUpdate = reconcileCast(previous.cast, parsedTurn.story, turn, {
+    ...options.cast,
+    playerName: options.cast?.playerName ?? playerName
   });
-  return changed ? { ...m, content: parts } : m;
+  const worldUpdate = reconcileWorld(previous.world, parsedTurn.story, parsedTurn.rpg.timeskips, turn, {
+    ...options.world,
+    playerName: options.world?.playerName ?? playerName
+  });
+  const rpgUpdate = reconcileRpg(previous.rpg, parsedTurn.rpg, turn, options.rpg);
+  const codexUpdate = reconcileCodex(previous.codex, parsedTurn.codex, turn, options.codex);
+  const commsUpdate = reconcileCommunications(previous.communications, parsedTurn.communications, turn, options.communications);
+  const warningSet = new Set([
+    ...parsedTurn.warnings,
+    ...castUpdate.warnings,
+    ...worldUpdate.warnings,
+    ...rpgUpdate.warnings
+  ]);
+  const warnings = [...warningSet];
+  const latestActions = parsedTurn.actions.map((action) => ({ ...action }));
+  const changes = {
+    turn,
+    sourceId,
+    clockChanged: worldUpdate.clockChanged,
+    locationChanged: worldUpdate.locationChanged,
+    elapsedMinutes: worldUpdate.elapsedMinutes,
+    castAdded: [...castUpdate.added],
+    becamePresent: [...castUpdate.becamePresent],
+    becameOffscreen: [...castUpdate.becameOffscreen],
+    observedMeters: castUpdate.observedMeters.map((item) => ({ ...item })),
+    threadsAdded: [...worldUpdate.threadsAdded],
+    seedsAdded: [...worldUpdate.seedsAdded],
+    timersAdded: [...worldUpdate.timersAdded],
+    timeskipsAdded: worldUpdate.timeskipsAdded,
+    statusUpdated: rpgUpdate.statusUpdated,
+    newDiscoveries: [...rpgUpdate.newDiscoveries],
+    expiredEffects: [...rpgUpdate.expiredEffects],
+    newDiceCount: rpgUpdate.newDiceCount,
+    newNoticesCount: rpgUpdate.newNoticesCount,
+    newLore: [...codexUpdate.newLore],
+    newDocuments: codexUpdate.newDocuments,
+    newArtifacts: codexUpdate.newArtifacts,
+    phoneMessagesAdded: commsUpdate.phoneMessagesAdded,
+    discordMessagesAdded: commsUpdate.discordMessagesAdded,
+    twitterPostsAdded: commsUpdate.twitterPostsAdded,
+    actionCount: latestActions.length,
+    warnings
+  };
+  const maxHistory = options.maxTurnHistory ?? DEFAULT_MAX_HISTORY;
+  const turnHistory = [...previous.turnHistory, changes];
+  const trimmedHistory = turnHistory.length > maxHistory ? turnHistory.slice(turnHistory.length - maxHistory) : turnHistory;
+  const maxSources = options.maxAppliedSources ?? DEFAULT_MAX_SOURCES;
+  const nextSources = sourceId ? [...previous.appliedSourceIds, sourceId] : [...previous.appliedSourceIds];
+  const trimmedSources = nextSources.length > maxSources ? nextSources.slice(nextSources.length - maxSources) : nextSources;
+  const state = {
+    version: STORY_MEMORY_VERSION,
+    turn,
+    lastSourceId: sourceId ?? previous.lastSourceId,
+    appliedSourceIds: trimmedSources,
+    cast: castUpdate.state,
+    world: worldUpdate.state,
+    rpg: rpgUpdate.state,
+    codex: codexUpdate.state,
+    communications: commsUpdate.state,
+    latestActions,
+    turnHistory: trimmedHistory,
+    warnings
+  };
+  return {
+    applied: true,
+    reason: null,
+    state,
+    changes,
+    warnings
+  };
 }
-function isOocHeuristic(text) {
-  const trimmed = text.trim();
-  return /^\(\([\s\S]*\)\)$/.test(trimmed) || /^[\(\[]\s*OOC\b/i.test(trimmed);
+function buildPublicStoryView(state) {
+  return {
+    version: state.version,
+    turn: state.turn,
+    playerName: state.cast.playerName ?? state.world.player.name ?? state.rpg.name ?? null,
+    castSummary: summarizeCast(state.cast),
+    cast: state.cast.characters.map(publicCharacterView),
+    world: publicWorldView(state.world),
+    rpg: publicRpgView(state.rpg),
+    codex: publicCodexView(state.codex),
+    communications: publicCommunicationsView(state.communications),
+    latestActions: state.latestActions.map((action) => ({ ...action })),
+    lastTurnChanges: state.turnHistory.length > 0 ? state.turnHistory[state.turnHistory.length - 1] : null,
+    warnings: [...state.warnings]
+  };
 }
-async function handlePreTurnIntercept(spindle2, store, rawMessages, context) {
-  await store.ready;
-  const config = store.getConfig();
-  if (!config.enabled)
-    return rawMessages;
-  if (context.generationType === "quiet")
-    return rawMessages;
-  const lastUserIdxRaw = rawMessages.map((m) => m.role).lastIndexOf("user");
-  const rollTag = lastUserIdxRaw >= 0 ? extractRollTag(extractText(rawMessages[lastUserIdxRaw].content)) : null;
-  const messages = rawMessages.map((m) => m.role === "user" ? withoutRollTag(m) : m);
-  const chatId = context.chatId ?? "default";
-  const state = await store.getChatState(chatId);
-  const syncInfo = await syncFromActivePreset(spindle2, state, config, context.presetId);
-  const pVars = syncInfo.presetVars ?? {};
-  const presetHandlesTracker = String(pVars.tracker_mode ?? "off").toLowerCase() !== "off";
-  const presetHandlesSurprise = String(pVars.surprise ?? "off").toLowerCase() === "on";
-  const lastUserIdx = messages.map((m) => m.role).lastIndexOf("user");
-  const latestUserMsg = lastUserIdx >= 0 ? extractText(messages[lastUserIdx].content) : "";
-  if (!latestUserMsg || isOocHeuristic(latestUserMsg))
-    return messages;
-  const directives = [];
-  const injectedModules = [];
-  let diceSummary;
-  const skipCmd = parseTimeskipCommand(latestUserMsg, state.clock);
-  if (skipCmd) {
-    const landing = skipCmd.expectedClock ? ` Expected landing clock: ${skipCmd.expectedClock.raw}.` : "";
-    const openTimers = state.timers.filter((t) => !t.resolved).map((t) => t.label);
-    const timerNote = openTimers.length > 0 ? ` Evaluate pending timers during this skip: ${openTimers.join("; ")}.` : "";
-    directives.push(`[Timeskip Guidance] Span="${skipCmd.span}" Activity="${skipCmd.activity || "unspecified"}".${landing}${timerNote}`);
-    injectedModules.push("timeskip_math");
-  }
-  if (config.features.diceArbiter && state.weftVars.dice_mode === "choices") {
-    let kind = null;
-    if (rollTag) {
-      kind = rollTag === "none" ? null : rollTag;
-    } else {
-      kind = matchTappedChoice(latestUserMsg, state.lastChoices)?.kind ?? null;
+// src/v4/parsers/cast.ts
+function text(value) {
+  return value ? inlineText(value) || null : null;
+}
+function parseMeter(raw) {
+  if (!raw)
+    return null;
+  const match = /^\s*(\d{1,3})(?:\s*\/\s*100)?(?:\s*\|\s*(.+))?\s*$/.exec(raw);
+  if (!match)
+    return null;
+  const value = parseInteger(match[1], 0, 100);
+  if (value === null)
+    return null;
+  return {
+    value,
+    stage: text(match[2])
+  };
+}
+function parsePlayer(body) {
+  const data = parseLineFields(body);
+  const name = text(data.name);
+  if (!name)
+    return null;
+  return {
+    name,
+    outfit: text(data.outfit),
+    position: text(data.pos ?? data.position),
+    condition: text(data.cond ?? data.condition),
+    carry: text(data.carry)
+  };
+}
+function parsePresentCharacter(body) {
+  const data = parseLineFields(body);
+  const name = text(data.name);
+  if (!name)
+    return null;
+  return {
+    name,
+    presence: "present",
+    mood: text(data.mood),
+    thought: text(data.think ?? data.thought),
+    outfit: text(data.outfit),
+    position: text(data.pos ?? data.position),
+    want: text(data.want),
+    secret: text(data.secret),
+    meters: {
+      bond: parseMeter(data.bond),
+      spark: parseMeter(data.spark),
+      heat: parseMeter(data.heat)
     }
-    if (kind) {
-      const r = resolveRoll(kind);
-      diceSummary = r.summary;
-      directives.push(`[Weft Dice Roll] Approach=${r.kind} (${r.modifier >= 0 ? "+" : ""}${r.modifier}) | 1d20=${r.roll} -> Total ${r.total} vs DC 12 => ${r.outcome}. Reflect this outcome naturally in the prose; do not mention dice or numbers.`);
-      injectedModules.push("dice_roll");
+  };
+}
+function parseOffscreenCharacter(body) {
+  const raw = inlineText(body);
+  const separator = raw.indexOf(":");
+  if (separator <= 0)
+    return null;
+  const name = raw.slice(0, separator).trim();
+  if (!name)
+    return null;
+  const remainder = raw.slice(separator + 1).trim();
+  const chunks = remainder.split("|").map(inlineText);
+  const meters2 = {
+    bond: null,
+    spark: null,
+    heat: null
+  };
+  const activity = [];
+  for (const chunk of chunks) {
+    const match = /^(bond|spark|heat)\s*:?\s*(\d{1,3})(?:\s*\/\s*100)?(?:\s*\(([^)]+)\)|\s+([A-Za-z][A-Za-z ]*))?$/i.exec(chunk);
+    if (match) {
+      const key = match[1].toLowerCase();
+      const stage = (match[3] ?? match[4] ?? "").trim();
+      meters2[key] = parseMeter(stage ? `${match[2]} | ${stage}` : match[2]);
+      continue;
     }
+    if (chunk)
+      activity.push(chunk);
   }
-  const recentQuestions = state.recentEndings.slice(-3).filter((e) => e === "question_or_offer").length;
-  if (recentQuestions >= 1) {
-    directives.push("[Ending Variety] A recent reply already ended with a question or offer. End this reply on an action beat, dialogue line, or atmospheric image instead.");
-    injectedModules.push("ending_variety");
-  }
-  if (config.features.slopTelemetry && state.consecutiveLengthOvershoots >= 2) {
-    directives.push(`[Length Guard] Recent replies exceeded reply_length="${state.weftVars.reply_length}" / paragraph_cap=${state.weftVars.paragraph_cap}. Keep this reply crisp and within cap.`);
-    injectedModules.push("length_guard");
-  }
-  let model;
-  let sceneSummary = "Deterministic only";
-  if (config.features.preTurnDirector) {
-    const recentTurns = messages.filter((m) => m.role !== "system").slice(-6).map((m) => ({ role: m.role, text: extractText(m.content).slice(0, 600) }));
-    const pre = await runDecisionBatch(spindle2, config, { userMessage: latestUserMsg, recentTurns, ...buildCompactDecisionContext(state) }, buildPreTurnQuestions(), context.signal);
-    if (pre) {
-      if (readNoulProb(pre, "is_ooc") >= config.thresholds.ooc) {
-        return messages;
-      }
-      model = pre.model;
-      const modules = store.getModules();
-      const sceneMode = readChoice(pre, "scene_mode");
-      sceneSummary = `Scene: ${sceneMode.choice || "dialogue"} (${Math.round(sceneMode.confidence * 100)}%)`;
-      if (config.features.dynamicModuleRouter && sceneMode.confidence >= config.thresholds.moduleRoute) {
-        const routed = {
-          phone_text: "phone_text",
-          social_media: "social_media",
-          document: "document",
-          intimate: "intimate_guide"
-        };
-        const key = routed[sceneMode.choice];
-        if (key && modules[key]) {
-          directives.push(modules[key]);
-          injectedModules.push(key);
-        }
-      }
-      if (config.features.dynamicModuleRouter && readNoulProb(pre, "needs_prop") >= config.thresholds.moduleRoute && modules.prop) {
-        directives.push(modules.prop);
-        injectedModules.push("prop");
-      }
-      if (config.features.slowBurnGatekeeper) {
-        const presentNpcs = Object.values(state.npcs).filter((n) => n.present);
-        const pushing = readNoulProb(pre, "pushing_intimacy") >= config.thresholds.intimacyGate;
-        if (pushing && state.weftVars.intimacy_gate === "earned" && presentNpcs.length > 0) {
-          const gated = presentNpcs.filter((n) => n.bond < config.intimacyThresholds.minBond || n.spark < config.intimacyThresholds.minSpark);
-          if (gated.length > 0) {
-            directives.push(`[Intimacy Gate \xB7 Earned] ${gated.map((n) => n.name).join(", ")} has not yet crossed earned intimacy thresholds (backbone=${state.weftVars.backbone}). Hold realistic emotional boundaries, deflect or slow escalation in character.`);
-            injectedModules.push("intimacy_gate");
-          }
-        }
-        if (sceneMode.choice === "intimate" && sceneMode.confidence >= config.thresholds.moduleRoute) {
-          state.intimacyTurnCount += 1;
-          const minTurns = SEX_PACE_MIN_TURNS[state.weftVars.sex_pace] ?? 4;
-          if (state.intimacyTurnCount < minTurns) {
-            directives.push(`[Sex Pace \xB7 ${state.weftVars.sex_pace}] Intimate turn ${state.intimacyTurnCount}/${minTurns}. Savor buildup, tactile detail, and character reactions; do not rush to climax yet.`);
-            injectedModules.push(`sex_pace(${state.intimacyTurnCount}/${minTurns})`);
-          }
-          if (!presetHandlesSurprise && config.features.surpriseRoller && Math.random() < (state.weftVars.surprise_chance ?? 0.35)) {
-            const enabledSources = Object.keys(config.surpriseSources).filter((k) => config.surpriseSources[k]);
-            const surprise = readChoice(pre, "surprise_source");
-            const chosenSource = surprise.choice && enabledSources.includes(surprise.choice) ? surprise.choice : enabledSources[Math.floor(Math.random() * enabledSources.length)];
-            if (chosenSource) {
-              directives.push(`[Surprise Element \xB7 ${chosenSource}] Weave one grounded, character-true surprise beat from the "${chosenSource}" category naturally into this turn.`);
-              injectedModules.push(`surprise:${chosenSource}`);
-            }
-          }
-        } else {
-          state.intimacyTurnCount = 0;
-        }
-      }
-      const dueTimer = state.timers.find((t) => !t.resolved && state.turnCount - (t.lastFiredTurn ?? -99) >= TIMER_REFIRE_GAP_TURNS);
-      if (dueTimer && readNoulProb(pre, "fire_timer_or_seed") >= config.thresholds.timerTrigger) {
-        directives.push(`[World Moves] Advance or trigger this pending thread/timer naturally now: "${dueTimer.label}".`);
-        dueTimer.lastFiredTurn = state.turnCount;
-        injectedModules.push("world_moves");
-      }
-      const rate = state.weftVars.interrupt_rate;
-      if (rate !== "never") {
-        const floor = Math.min(0.98, Math.max(0.3, config.thresholds.interruptTrigger + (INTERRUPT_RATE_SHIFT[rate] ?? 0)));
-        if (readNoulProb(pre, "motivated_interrupt") >= floor) {
-          directives.push("[Interrupt Cue] A motivated interruption, arrival, message ping, or environmental shift fits this beat.");
-          injectedModules.push("interrupt_cue");
-        }
-      }
-    }
-  }
-  if (injectedModules.length > 0) {
-    state.decisionLog.unshift({
-      phase: "pre",
-      turn: state.turnCount + 1,
-      model,
-      summary: sceneSummary,
-      injectedModules,
-      diceRoll: diceSummary,
-      timestamp: new Date().toISOString()
+  return {
+    name,
+    presence: "offscreen",
+    activity: activity.join(" | "),
+    meters: meters2
+  };
+}
+function parseAddressEntries(raw) {
+  const result = [];
+  for (const part of raw.split("|")) {
+    const separator = part.indexOf(":");
+    if (separator <= 0)
+      continue;
+    const speaker = inlineText(part.slice(0, separator));
+    const term = inlineText(part.slice(separator + 1));
+    if (!speaker || !term)
+      continue;
+    result.push({
+      speaker,
+      term
     });
-    if (state.decisionLog.length > STATE_CAPS.decisionLog)
-      state.decisionLog.length = STATE_CAPS.decisionLog;
   }
-  await store.saveChatState(state);
-  if (!presetHandlesTracker) {
-    const compactState = store.formatCompactState(state);
-    if (compactState) {
-      directives.unshift(`[Weft State Snapshot]
-${compactState}`);
-    }
+  return result;
+}
+function parseRelations(input) {
+  const block = lastElement(input, "Relations");
+  if (!block)
+    return null;
+  const profiles = [];
+  for (const profile of elements(block.body, "rp")) {
+    const name = text(profile.attributes.n);
+    if (!name)
+      continue;
+    const addresses = fields(profile.body, "ra");
+    profiles.push({
+      name,
+      roles: uniqueText(fields(profile.body, "rr")),
+      addresses: addresses.flatMap(parseAddressEntries),
+      rawAddresses: addresses
+    });
   }
-  if (directives.length === 0)
-    return messages;
-  const injected = {
-    role: "system",
-    content: directives.join(`
-
-`)
-  };
-  const nextMessages = [...messages];
-  const insertAt = nextMessages.length > 0 && nextMessages[nextMessages.length - 1].role === "assistant" ? nextMessages.length - 1 : nextMessages.length;
-  nextMessages.splice(insertAt, 0, injected);
   return {
-    messages: nextMessages,
-    breakdown: [{ messageIndex: insertAt, name: "Weft Companion Director (Post-History)" }]
+    mode: block.attributes.st || null,
+    profiles
   };
 }
+function parseInnerChatter(input) {
+  const block = lastElement(input, "NPC_Inner_Chatter");
+  if (!block)
+    return [];
+  const thoughts = [];
+  for (const raw of block.body.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line)
+      continue;
+    const separator = line.indexOf(":");
+    if (separator <= 0) {
+      const previous = thoughts[thoughts.length - 1];
+      if (previous) {
+        previous.thought = inlineText(`${previous.thought} ${line}`);
+      }
+      continue;
+    }
+    const name = inlineText(line.slice(0, separator));
+    const thought = inlineText(line.slice(separator + 1));
+    if (name && thought) {
+      thoughts.push({
+        name,
+        thought
+      });
+    }
+  }
+  return thoughts;
+}
 
-// src/backend/store.ts
-var DEFAULT_MODULES = {
-  phone_text: "[Weft Dynamic Module \xB7 Texting] Render phone messages using [imsg]/[imreplies]. Keep texts short and authentic to each character.",
-  social_media: "[Weft Dynamic Module \xB7 Social Media] Format social posts/comments with the matching Weft platform template.",
-  document: "[Weft Dynamic Module \xB7 Textual Forms] Use the matching Weft block tag ([DOCUMENT], [LETTER], [RECORD], [TRANSCRIPT], [LOG], [ARCHIVE], [CLIPPING], [ANNOTATION]).",
-  prop: '[Weft Dynamic Module \xB7 Visual Prop] Include a compact <prop> or <item k="got|found|clue|lost"> tag when a focal object appears.',
-  intimate_guide: "[Weft Dynamic Module \xB7 Intimacy Register] Honor sex_pace, explicit_vocab, partner_agency, <vox>, and <sfx> without rushing escalation."
+// src/v4/parsers/world.ts
+var STORY_ARCS = [
+  "Setup",
+  "Escalation",
+  "Complication",
+  "Crisis",
+  "Resolution"
+];
+var SCENE_PHASES = [
+  "Early Simmer",
+  "Building",
+  "Midpoint Tension",
+  "Climax",
+  "Breather"
+];
+function parseLocation(value) {
+  if (!value)
+    return null;
+  const parts = value.split("|").map(inlineText).filter(Boolean);
+  if (!parts.length)
+    return null;
+  return {
+    raw: value,
+    primary: parts[0],
+    secondary: parts.length > 1 ? parts.slice(1).join(" | ") : null
+  };
+}
+function knownValue(raw, options) {
+  if (!raw)
+    return null;
+  return options.find((item) => item.toLowerCase() === raw.toLowerCase()) ?? null;
+}
+function splitNarrativeEntry(value) {
+  const raw = inlineText(value);
+  const match = /(?:\s*:\s*|\s*\|\s*)(\d+)\s*turns?\s*$/i.exec(raw);
+  const number = match ? Number(match[1]) : null;
+  const turns = number !== null && Number.isSafeInteger(number) ? number : null;
+  const content = match && turns !== null ? raw.slice(0, match.index).trim() : raw;
+  const delimiter = /:\s+/.exec(content);
+  if (!delimiter) {
+    return {
+      raw,
+      label: content,
+      detail: null,
+      turns
+    };
+  }
+  return {
+    raw,
+    label: content.slice(0, delimiter.index).trim(),
+    detail: content.slice(delimiter.index + delimiter[0].length).trim() || null,
+    turns
+  };
+}
+function parseSeed(value) {
+  const parsed = splitNarrativeEntry(value);
+  return {
+    raw: parsed.raw,
+    label: parsed.label,
+    detail: parsed.detail,
+    ageTurns: parsed.turns
+  };
+}
+function parseTimer(value) {
+  const parsed = splitNarrativeEntry(value);
+  return {
+    raw: parsed.raw,
+    label: parsed.label,
+    detail: parsed.detail,
+    remainingTurns: parsed.turns
+  };
+}
+function parseWorldState(input) {
+  const block = lastElement(input, "World_State");
+  if (!block)
+    return null;
+  const body = block.body;
+  const warnings = [];
+  const clockText = field(body, "clock");
+  const clock = parseStoryClock(clockText);
+  if (clockText && !clock) {
+    warnings.push("INVALID_WORLD_CLOCK");
+  }
+  const weather = field(body, "weather");
+  const playerBlock = lastElement(body, "pc");
+  const player = playerBlock ? parsePlayer(playerBlock.body) : null;
+  if (playerBlock && !player) {
+    warnings.push("INVALID_PLAYER_RECORD");
+  }
+  const present = [];
+  for (const node of elements(body, "npc")) {
+    const character = parsePresentCharacter(node.body);
+    if (character) {
+      present.push(character);
+    } else {
+      warnings.push("INVALID_PRESENT_CHARACTER");
+    }
+  }
+  const offscreen = [];
+  for (const node of elements(body, "off")) {
+    const character = parseOffscreenCharacter(node.body);
+    if (character) {
+      offscreen.push(character);
+    } else {
+      warnings.push("INVALID_OFFSCREEN_CHARACTER");
+    }
+  }
+  const rawArc = field(body, "arc");
+  const rawPhase = field(body, "phase");
+  const arc = knownValue(rawArc, STORY_ARCS);
+  const phase = knownValue(rawPhase, SCENE_PHASES);
+  if (rawArc && !arc) {
+    warnings.push("UNKNOWN_STORY_ARC");
+  }
+  if (rawPhase && !phase) {
+    warnings.push("UNKNOWN_SCENE_PHASE");
+  }
+  return {
+    style: block.attributes.st || null,
+    clock,
+    place: parseLocation(field(body, "place")),
+    weather,
+    temperatureC: extractTemperature(weather),
+    player,
+    present,
+    offscreen,
+    threads: uniqueText(fields(body, "thread")),
+    seeds: uniqueText(fields(body, "seed")).map(parseSeed),
+    timers: uniqueText(fields(body, "timer")).map(parseTimer),
+    arc,
+    phase,
+    rawArc,
+    rawPhase,
+    warnings
+  };
+}
+// src/v4/runtime/config.ts
+var COMPANION_VERSION = "4.0.0";
+var COMPANION_THEMES = [
+  "crimson",
+  "obsidian",
+  "amber",
+  "emerald",
+  "cobalt",
+  "violet",
+  "rose",
+  "slate",
+  "ivory"
+];
+var DECISION_PROFILES = [
+  "deterministic",
+  "fast",
+  "balanced",
+  "thorough",
+  "custom"
+];
+var HOME_PRESETS = [
+  "adaptive",
+  "relationship",
+  "adventure",
+  "minimal"
+];
+var HOME_CARD_IDS = [
+  "scene",
+  "turn_changes",
+  "actions",
+  "cast",
+  "rpg",
+  "quests",
+  "events"
+];
+var SURPRISE_SOURCE_KEYS = [
+  "anatomy",
+  "powers",
+  "personality",
+  "initiative",
+  "setting",
+  "mishap"
+];
+var DECISION_PROFILE_TIMEOUTS = {
+  deterministic: { preTurnMs: 0, postTurnMs: 0, enablePre: false, enablePost: false, enableAudits: false },
+  fast: { preTurnMs: 3000, postTurnMs: 5000, enablePre: true, enablePost: true, enableAudits: false },
+  balanced: { preTurnMs: 5500, postTurnMs: 8000, enablePre: true, enablePost: true, enableAudits: true },
+  thorough: { preTurnMs: 9000, postTurnMs: 14000, enablePre: true, enablePost: true, enableAudits: true }
 };
-function normalizeConfig(raw) {
-  const p = raw && typeof raw === "object" ? raw : {};
-  const d = structuredClone(DEFAULT_CONFIG);
-  const obj = (v) => v && typeof v === "object" ? v : {};
-  const thresholds = { ...d.thresholds, ...obj(p.thresholds) };
-  for (const k of Object.keys(thresholds)) {
-    const n = Number(thresholds[k]);
-    thresholds[k] = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : d.thresholds[k];
+var HOME_LAYOUT_PRESETS = {
+  adaptive: {
+    preset: "adaptive",
+    order: ["scene", "actions", "turn_changes", "cast", "rpg", "quests", "events"],
+    hidden: []
+  },
+  relationship: {
+    preset: "relationship",
+    order: ["scene", "cast", "actions", "turn_changes", "events", "quests", "rpg"],
+    hidden: ["rpg"]
+  },
+  adventure: {
+    preset: "adventure",
+    order: ["scene", "rpg", "quests", "actions", "events", "turn_changes", "cast"],
+    hidden: []
+  },
+  minimal: {
+    preset: "minimal",
+    order: ["scene", "actions", "cast", "turn_changes", "rpg", "quests", "events"],
+    hidden: ["events", "quests", "turn_changes"]
   }
-  const intimacy = { ...d.intimacyThresholds, ...obj(p.intimacyThresholds) };
-  for (const k of Object.keys(intimacy)) {
-    const n = Number(intimacy[k]);
-    intimacy[k] = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : d.intimacyThresholds[k];
-  }
+};
+function createDefaultConfig() {
   return {
-    enabled: typeof p.enabled === "boolean" ? p.enabled : d.enabled,
-    decisionConnectionId: typeof p.decisionConnectionId === "string" ? p.decisionConnectionId : "",
-    decisionModel: typeof p.decisionModel === "string" ? p.decisionModel : "",
-    defaultsSaved: p.defaultsSaved === true,
-    features: { ...d.features, ...obj(p.features) },
-    surpriseSources: { ...d.surpriseSources, ...obj(p.surpriseSources) },
-    thresholds,
-    intimacyThresholds: intimacy,
-    defaultWeftVars: { ...DEFAULT_WEFT_VARS, ...obj(p.defaultWeftVars) }
+    schemaVersion: 4,
+    enabled: true,
+    theme: "crimson",
+    decisionProfile: "balanced",
+    decisionConnectionId: "",
+    decisionModel: "",
+    preTurnTimeoutMs: 5500,
+    postTurnTimeoutMs: 8000,
+    composerSendMode: "insert",
+    autoRevealSpoilers: false,
+    features: {
+      preTurnDirector: true,
+      dynamicModuleRouter: true,
+      slowBurnGatekeeper: true,
+      surpriseRoller: true,
+      diceArbiter: true,
+      postTurnStateEngine: true,
+      semanticAuditor: true,
+      clockValidator: true,
+      xmlAutoHealer: true,
+      slopTelemetry: true
+    },
+    ownership: {
+      relations: "assisted",
+      world: "assisted",
+      dice: "native",
+      surprise: "native",
+      rpg: "native",
+      audits: "assisted",
+      memory: "managed",
+      presetSync: "managed"
+    },
+    surpriseSources: {
+      anatomy: true,
+      powers: true,
+      personality: true,
+      initiative: true,
+      setting: true,
+      mishap: true
+    },
+    surpriseChance: 0.35,
+    thresholds: {
+      ooc: 0.75,
+      moduleRoute: 0.65,
+      intimacyGate: 0.7,
+      timerTrigger: 0.72,
+      interruptTrigger: 0.72,
+      milestone: 0.78,
+      auditFlag: 0.8
+    },
+    intimacyThresholds: {
+      minBond: 45,
+      minSpark: 40
+    },
+    homeLayout: {
+      preset: "adaptive",
+      order: [...HOME_LAYOUT_PRESETS.adaptive.order],
+      hidden: []
+    }
   };
 }
-function safeChatKey(chatId) {
-  return chatId.replace(/[^a-zA-Z0-9_-]/g, "_");
+function createDefaultModules() {
+  return [
+    {
+      id: "phone_text",
+      title: "Texting & Phone",
+      enabled: true,
+      mode: "dynamic",
+      trigger: "phone_text",
+      priority: 80,
+      cooldownTurns: 0,
+      minConfidence: 0.65,
+      maxChars: 520,
+      content: `[Weft Dynamic Module \xB7 Texting]
+Render phone messages using Weft's [imsg] / [imreplies] texting format. Keep texts short, realistic, and true to each character's texting habits, punctuation, and timing. Do not narrate duplicate dialogue outside the message bubbles.`
+    },
+    {
+      id: "social_media",
+      title: "Social Feeds",
+      enabled: true,
+      mode: "dynamic",
+      trigger: "social_media",
+      priority: 75,
+      cooldownTurns: 0,
+      minConfidence: 0.65,
+      maxChars: 520,
+      content: `[Weft Dynamic Module \xB7 Social Media]
+Format social posts, comments, or live chats using Weft's native platform tags (Discord, Twitter Classic, Instagram, Tumblr, or Twitch) matching the platform in scene. Keep handles, timestamps, and replies grounded and brief.`
+    },
+    {
+      id: "document",
+      title: "Textual Forms",
+      enabled: true,
+      mode: "dynamic",
+      trigger: "document",
+      priority: 70,
+      cooldownTurns: 0,
+      minConfidence: 0.65,
+      maxChars: 520,
+      content: `[Weft Dynamic Module \xB7 Textual Forms]
+Format in-world written artifacts inside the appropriate Weft block tag ([DOCUMENT], [RECORD], [TRANSCRIPT], [LETTER], [LOG], [ARCHIVE], [CLIPPING], or [ANNOTATION]) with authentic voice and setting details.`
+    },
+    {
+      id: "prop",
+      title: "Visual Prop",
+      enabled: true,
+      mode: "dynamic",
+      trigger: "needs_prop",
+      priority: 60,
+      cooldownTurns: 2,
+      minConfidence: 0.65,
+      maxChars: 420,
+      content: `[Weft Dynamic Module \xB7 Visual Prop]
+When a tangible physical object is focal to this beat, include a compact <prop> block or <item k="got|found|clue|lost"> tag so it registers in the story codex.`
+    },
+    {
+      id: "intimate_guide",
+      title: "Intimacy Register",
+      enabled: true,
+      mode: "dynamic",
+      trigger: "intimate",
+      priority: 90,
+      cooldownTurns: 0,
+      minConfidence: 0.7,
+      maxChars: 520,
+      content: `[Weft Dynamic Module \xB7 Intimacy Register]
+Honor the active sex_pace, explicit_vocab, sex_register, and partner_agency settings. Use grounded sensory detail, character-specific voice (<vox>) and body sounds (<sfx>) naturally without rushing escalation.`
+    }
+  ];
+}
+var VALID_OWNERSHIP = new Set([
+  "native",
+  "assisted",
+  "managed",
+  "disabled"
+]);
+function normOwnership(value, fallback) {
+  return typeof value === "string" && VALID_OWNERSHIP.has(value) ? value : fallback;
+}
+function normalizeConfig(raw) {
+  const base = createDefaultConfig();
+  if (!isRecord(raw))
+    return base;
+  if (typeof raw.enabled === "boolean")
+    base.enabled = raw.enabled;
+  if (typeof raw.theme === "string" && COMPANION_THEMES.includes(raw.theme)) {
+    base.theme = raw.theme;
+  }
+  if (typeof raw.decisionProfile === "string" && DECISION_PROFILES.includes(raw.decisionProfile)) {
+    base.decisionProfile = raw.decisionProfile;
+  }
+  if (typeof raw.decisionConnectionId === "string")
+    base.decisionConnectionId = raw.decisionConnectionId.trim();
+  if (typeof raw.decisionModel === "string")
+    base.decisionModel = raw.decisionModel.trim();
+  if (typeof raw.preTurnTimeoutMs === "number" && Number.isFinite(raw.preTurnTimeoutMs)) {
+    base.preTurnTimeoutMs = clamp(Math.round(raw.preTurnTimeoutMs), 0, 18000);
+  }
+  if (typeof raw.postTurnTimeoutMs === "number" && Number.isFinite(raw.postTurnTimeoutMs)) {
+    base.postTurnTimeoutMs = clamp(Math.round(raw.postTurnTimeoutMs), 0, 25000);
+  }
+  if (raw.composerSendMode === "insert" || raw.composerSendMode === "send" || raw.composerSendMode === "preview") {
+    base.composerSendMode = raw.composerSendMode;
+  }
+  if (typeof raw.autoRevealSpoilers === "boolean")
+    base.autoRevealSpoilers = raw.autoRevealSpoilers;
+  if (isRecord(raw.features)) {
+    for (const key of Object.keys(base.features)) {
+      if (typeof raw.features[key] === "boolean") {
+        base.features[key] = raw.features[key];
+      }
+    }
+  }
+  if (isRecord(raw.ownership)) {
+    for (const key of Object.keys(base.ownership)) {
+      base.ownership[key] = normOwnership(raw.ownership[key], base.ownership[key]);
+    }
+  }
+  if (isRecord(raw.surpriseSources)) {
+    for (const key of SURPRISE_SOURCE_KEYS) {
+      if (typeof raw.surpriseSources[key] === "boolean") {
+        base.surpriseSources[key] = raw.surpriseSources[key];
+      }
+    }
+  }
+  const sc = probability(raw.surpriseChance);
+  if (sc !== null)
+    base.surpriseChance = sc;
+  if (isRecord(raw.thresholds)) {
+    for (const key of Object.keys(base.thresholds)) {
+      const p = probability(raw.thresholds[key]);
+      if (p !== null)
+        base.thresholds[key] = p;
+    }
+  }
+  if (isRecord(raw.intimacyThresholds)) {
+    if (typeof raw.intimacyThresholds.minBond === "number" && Number.isFinite(raw.intimacyThresholds.minBond)) {
+      base.intimacyThresholds.minBond = clamp(Math.round(raw.intimacyThresholds.minBond), 0, 100);
+    }
+    if (typeof raw.intimacyThresholds.minSpark === "number" && Number.isFinite(raw.intimacyThresholds.minSpark)) {
+      base.intimacyThresholds.minSpark = clamp(Math.round(raw.intimacyThresholds.minSpark), 0, 100);
+    }
+  }
+  if (isRecord(raw.homeLayout)) {
+    const preset2 = typeof raw.homeLayout.preset === "string" && HOME_PRESETS.includes(raw.homeLayout.preset) ? raw.homeLayout.preset : base.homeLayout.preset;
+    base.homeLayout.preset = preset2;
+    if (Array.isArray(raw.homeLayout.order)) {
+      const valid = raw.homeLayout.order.filter((id) => typeof id === "string" && HOME_CARD_IDS.includes(id));
+      const unique = [...new Set(valid)];
+      for (const id of HOME_CARD_IDS) {
+        if (!unique.includes(id))
+          unique.push(id);
+      }
+      base.homeLayout.order = unique;
+    }
+    if (Array.isArray(raw.homeLayout.hidden)) {
+      base.homeLayout.hidden = [
+        ...new Set(raw.homeLayout.hidden.filter((id) => typeof id === "string" && HOME_CARD_IDS.includes(id)))
+      ];
+    }
+  }
+  return base;
+}
+function normalizeModules(raw) {
+  const defaults = createDefaultModules();
+  if (!raw)
+    return defaults;
+  if (isRecord(raw) && !Array.isArray(raw)) {
+    const byId = new Map(defaults.map((m) => [m.id, { ...m }]));
+    for (const [id, text2] of Object.entries(raw)) {
+      if (typeof text2 !== "string" || !text2.trim())
+        continue;
+      const existing = byId.get(id);
+      if (existing) {
+        existing.content = text2;
+      } else {
+        byId.set(id, {
+          id,
+          title: id.replace(/_/g, " "),
+          enabled: true,
+          mode: "dynamic",
+          trigger: id,
+          priority: 50,
+          cooldownTurns: 0,
+          minConfidence: 0.65,
+          maxChars: 520,
+          content: text2
+        });
+      }
+    }
+    return [...byId.values()];
+  }
+  if (!Array.isArray(raw))
+    return defaults;
+  const result = [];
+  const seen = new Set;
+  for (const item of raw) {
+    if (!isRecord(item))
+      continue;
+    const id = nonEmptyString(item.id);
+    if (!id || seen.has(id))
+      continue;
+    seen.add(id);
+    const content = typeof item.content === "string" ? item.content : "";
+    const mode = item.mode === "native" || item.mode === "assist" || item.mode === "dynamic" ? item.mode : "dynamic";
+    result.push({
+      id,
+      title: nonEmptyString(item.title) ?? id,
+      enabled: typeof item.enabled === "boolean" ? item.enabled : true,
+      mode,
+      trigger: nonEmptyString(item.trigger) ?? id,
+      priority: typeof item.priority === "number" && Number.isFinite(item.priority) ? clamp(Math.round(item.priority), 0, 100) : 50,
+      cooldownTurns: typeof item.cooldownTurns === "number" && Number.isFinite(item.cooldownTurns) ? clamp(Math.round(item.cooldownTurns), 0, 20) : 0,
+      minConfidence: probability(item.minConfidence) ?? 0.65,
+      maxChars: typeof item.maxChars === "number" && Number.isFinite(item.maxChars) ? clamp(Math.round(item.maxChars), 100, 1200) : 520,
+      content
+    });
+  }
+  return result.length ? result : defaults;
+}
+function effectiveDecisionBudgets(config) {
+  if (config.decisionProfile === "custom") {
+    return {
+      preTurnMs: config.preTurnTimeoutMs,
+      postTurnMs: config.postTurnTimeoutMs,
+      enablePre: config.features.preTurnDirector && config.preTurnTimeoutMs > 0,
+      enablePost: config.features.postTurnStateEngine && config.postTurnTimeoutMs > 0,
+      enableAudits: config.features.semanticAuditor
+    };
+  }
+  const profile = DECISION_PROFILE_TIMEOUTS[config.decisionProfile];
+  return {
+    preTurnMs: profile.preTurnMs,
+    postTurnMs: profile.postTurnMs,
+    enablePre: profile.enablePre && config.features.preTurnDirector,
+    enablePost: profile.enablePost && config.features.postTurnStateEngine,
+    enableAudits: profile.enableAudits && config.features.semanticAuditor
+  };
+}
+// src/v4/storage/store.ts
+var CONFIG_PATH = "v4/config.json";
+var LEGACY_CONFIG_PATH = "config.json";
+var MODULES_PATH = "v4/modules.json";
+var LEGACY_MODULES_PATH = "modules.json";
+var BACKUPS_PATH = "v4/backups.json";
+var MAX_CHECKPOINTS = 12;
+var MAX_DECISION_LOG = 24;
+var MAX_AUDIT_FLAGS = 40;
+var MAX_BACKUPS = 20;
+function createEmptyMeta() {
+  return {
+    intimacyTurnCount: 0,
+    moduleCooldowns: {},
+    lastDecisionAt: null,
+    lastError: null,
+    verifiedChoiceTap: null
+  };
+}
+function createChatSession(chatId) {
+  return {
+    chatId,
+    story: createStoryMemory(),
+    meta: createEmptyMeta(),
+    decisionLog: [],
+    auditFlags: [],
+    checkpoints: [],
+    boundPresetId: null,
+    boundPresetName: null
+  };
+}
+function appendDecisionLog(session, entry) {
+  session.decisionLog.unshift(entry);
+  if (session.decisionLog.length > MAX_DECISION_LOG) {
+    session.decisionLog = session.decisionLog.slice(0, MAX_DECISION_LOG);
+  }
+  session.meta.lastDecisionAt = entry.at;
+}
+function appendAuditFlag(session, flag) {
+  if (session.auditFlags.some((f) => f.turn === flag.turn && f.kind === flag.kind && f.message === flag.message)) {
+    return;
+  }
+  session.auditFlags.unshift(flag);
+  if (session.auditFlags.length > MAX_AUDIT_FLAGS) {
+    session.auditFlags = session.auditFlags.slice(0, MAX_AUDIT_FLAGS);
+  }
+}
+function recordCheckpoint(session, messageId, story) {
+  if (!messageId)
+    return;
+  const clone = JSON.parse(JSON.stringify(story));
+  const existingIdx = session.checkpoints.findIndex((cp) => cp.messageId === messageId);
+  const record = {
+    messageId,
+    turn: story.turn,
+    savedAt: new Date().toISOString(),
+    story: clone
+  };
+  if (existingIdx >= 0) {
+    session.checkpoints[existingIdx] = record;
+  } else {
+    session.checkpoints.push(record);
+  }
+  if (session.checkpoints.length > MAX_CHECKPOINTS) {
+    session.checkpoints = session.checkpoints.slice(session.checkpoints.length - MAX_CHECKPOINTS);
+  }
+}
+function findCheckpointBefore(session, targetMessageId) {
+  const idx = session.checkpoints.findIndex((cp) => cp.messageId === targetMessageId);
+  if (idx <= 0)
+    return null;
+  return JSON.parse(JSON.stringify(session.checkpoints[idx - 1].story));
 }
 
-class WeftStore {
-  spindle;
-  config = structuredClone(DEFAULT_CONFIG);
-  modules = { ...DEFAULT_MODULES };
-  chats = new Map;
-  writeChain = Promise.resolve();
+class WeftV4Store {
+  storage;
+  config = createDefaultConfig();
+  modules = createDefaultModules();
+  backups = [];
+  cache = new Map;
+  revisions = new Map;
+  writeQueues = new Map;
   ready;
-  constructor(spindle2) {
-    this.spindle = spindle2;
-    this.ready = this.init();
+  constructor(storage) {
+    this.storage = storage;
+    this.ready = this.initialize();
   }
-  async init() {
+  async initialize() {
     try {
-      this.config = normalizeConfig(JSON.parse(await this.spindle.storage.read("config.json")));
+      const v4Cfg = await this.storage.getJson(CONFIG_PATH, { fallback: null });
+      if (v4Cfg !== null) {
+        this.config = normalizeConfig(v4Cfg);
+      } else {
+        const legacyCfg = await this.storage.getJson(LEGACY_CONFIG_PATH, { fallback: null });
+        this.config = normalizeConfig(legacyCfg);
+      }
     } catch {
-      await this.saveConfig(this.config);
+      this.config = createDefaultConfig();
     }
     try {
-      const rawMods = JSON.parse(await this.spindle.storage.read("modules.json"));
-      const clean = {};
-      for (const [k, v] of Object.entries(rawMods ?? {}))
-        if (typeof v === "string")
-          clean[k] = v;
-      this.modules = { ...DEFAULT_MODULES, ...clean };
+      const v4Mods = await this.storage.getJson(MODULES_PATH, { fallback: null });
+      if (v4Mods !== null) {
+        this.modules = normalizeModules(v4Mods);
+      } else {
+        const legacyMods = await this.storage.getJson(LEGACY_MODULES_PATH, { fallback: null });
+        this.modules = normalizeModules(legacyMods);
+      }
     } catch {
-      await this.saveModules(this.modules);
+      this.modules = createDefaultModules();
+    }
+    try {
+      const savedBackups = await this.storage.getJson(BACKUPS_PATH, { fallback: [] });
+      if (Array.isArray(savedBackups)) {
+        this.backups = savedBackups.slice(0, MAX_BACKUPS);
+      }
+    } catch {
+      this.backups = [];
     }
   }
   getConfig() {
@@ -1529,405 +4224,2503 @@ class WeftStore {
   }
   async saveConfig(next) {
     this.config = normalizeConfig(next);
-    await this.enqueueWrite("config.json", JSON.stringify(this.config, null, 2));
+    await this.storage.setJson(CONFIG_PATH, this.config, { indent: 2 });
+    return this.config;
   }
   getModules() {
     return this.modules;
   }
   async saveModules(next) {
-    const clean = {};
-    for (const [k, v] of Object.entries(next ?? {}))
-      if (typeof v === "string")
-        clean[k] = v;
-    this.modules = clean;
-    await this.enqueueWrite("modules.json", JSON.stringify(this.modules, null, 2));
+    this.modules = normalizeModules(next);
+    await this.storage.setJson(MODULES_PATH, this.modules, { indent: 2 });
+    return this.modules;
   }
-  enqueueWrite(path, body) {
-    this.writeChain = this.writeChain.catch(() => {}).then(() => this.spindle.storage.write(path, body)).catch((err) => {
-      this.spindle.log.warn(`[Weft Companion] Could not write ${path}:`, err);
-    });
-    return this.writeChain;
+  getBackups() {
+    return [...this.backups];
   }
-  createEmptyChatState(chatId) {
-    return {
-      chatId,
-      turnCount: 0,
-      intimacyTurnCount: 0,
-      consecutiveLengthOvershoots: 0,
-      clock: null,
-      place: "",
-      weather: "",
-      arc: "setup",
-      phase: "Early Simmer",
-      recentEndings: [],
-      npcs: {},
-      timers: [],
-      timeskips: [],
-      items: [],
-      lore: [],
-      props: [],
-      lastChoices: [],
-      statusWindow: null,
-      decisionLog: [],
-      weftVars: { ...this.config.defaultWeftVars },
-      lastTelemetry: null
+  async createBackup(kind, reason, payload) {
+    const record = {
+      id: `bk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      createdAt: new Date().toISOString(),
+      reason,
+      kind,
+      payload: JSON.parse(JSON.stringify(payload))
     };
+    this.backups.unshift(record);
+    if (this.backups.length > MAX_BACKUPS) {
+      this.backups = this.backups.slice(0, MAX_BACKUPS);
+    }
+    await this.storage.setJson(BACKUPS_PATH, this.backups, { indent: 2 });
+    return record;
   }
-  async getChatState(chatId) {
-    const key = safeChatKey(chatId);
-    const cached = this.chats.get(key);
+  getBackupById(id) {
+    return this.backups.find((b) => b.id === id) ?? null;
+  }
+  async getSession(chatId) {
+    const cached = this.cache.get(chatId);
     if (cached)
       return cached;
-    let state;
+    const path = chatStoragePath(chatId);
+    let session = null;
     try {
-      const raw = await this.spindle.storage.read(`chats/${key}.json`);
-      const parsed = JSON.parse(raw);
-      const base = this.createEmptyChatState(chatId);
-      state = {
-        ...base,
-        ...parsed,
-        chatId,
-        recentEndings: parsed.recentEndings ?? [],
-        npcs: parsed.npcs ?? {},
-        timers: parsed.timers ?? [],
-        timeskips: parsed.timeskips ?? [],
-        items: parsed.items ?? [],
-        lore: parsed.lore ?? [],
-        props: parsed.props ?? [],
-        lastChoices: parsed.lastChoices ?? [],
-        decisionLog: parsed.decisionLog ?? [],
-        statusWindow: parsed.statusWindow ?? null,
-        weftVars: { ...this.config.defaultWeftVars, ...parsed.weftVars ?? {} }
-      };
-    } catch (err) {
-      if (!/ENOENT|not found|no such file/i.test(String(err?.message ?? err))) {
-        this.spindle.log.warn(`[Weft Companion] Starting fresh state for ${chatId}:`, err);
+      const raw = await this.storage.getJson(path, { fallback: null });
+      if (isStorageEnvelope(raw, chatId) && raw.schema === STORAGE_SCHEMA_VERSION && raw.data && typeof raw.data === "object") {
+        session = raw.data;
+        this.revisions.set(chatId, raw.revision);
       }
-      state = this.createEmptyChatState(chatId);
+    } catch {
+      session = null;
     }
-    this.chats.set(key, state);
-    return state;
+    if (!session) {
+      session = createChatSession(chatId);
+      this.revisions.set(chatId, 0);
+    } else {
+      if (!session.meta)
+        session.meta = createEmptyMeta();
+      if (!Array.isArray(session.decisionLog))
+        session.decisionLog = [];
+      if (!Array.isArray(session.auditFlags))
+        session.auditFlags = [];
+      if (!Array.isArray(session.checkpoints))
+        session.checkpoints = [];
+      if (!session.story)
+        session.story = createStoryMemory();
+    }
+    this.cache.set(chatId, session);
+    return session;
   }
-  async saveChatState(state) {
-    const key = safeChatKey(state.chatId);
-    this.trimState(state);
-    this.chats.set(key, state);
-    await this.enqueueWrite(`chats/${key}.json`, JSON.stringify(state));
+  saveSession(session) {
+    const chatId = session.chatId;
+    this.cache.set(chatId, session);
+    const prev = this.writeQueues.get(chatId) ?? Promise.resolve();
+    const task = prev.catch(() => {
+      return;
+    }).then(async () => {
+      const nextRev = (this.revisions.get(chatId) ?? 0) + 1;
+      this.revisions.set(chatId, nextRev);
+      const envelope = createEnvelope(chatId, session, nextRev);
+      await this.storage.setJson(chatStoragePath(chatId), envelope, { indent: 2 });
+    });
+    this.writeQueues.set(chatId, task);
+    return task;
   }
-  trimState(state) {
-    state.items.length = Math.min(state.items.length, STATE_CAPS.items);
-    state.lore.length = Math.min(state.lore.length, STATE_CAPS.lore);
-    state.props.length = Math.min(state.props.length, STATE_CAPS.props);
-    state.timeskips.length = Math.min(state.timeskips.length, STATE_CAPS.timeskips);
-    state.decisionLog.length = Math.min(state.decisionLog.length, STATE_CAPS.decisionLog);
-    state.recentEndings = state.recentEndings.slice(-8);
-    if (state.timers.length > STATE_CAPS.timers) {
-      const open = state.timers.filter((t) => !t.resolved);
-      const done = state.timers.filter((t) => t.resolved);
-      state.timers = [...open, ...done].slice(0, STATE_CAPS.timers);
+  async replaceSession(session) {
+    this.cache.set(session.chatId, session);
+    await this.saveSession(session);
+  }
+  async readLegacyChatState(chatId) {
+    const safeKey = chatId.replace(/[^a-zA-Z0-9._-]/g, "_");
+    try {
+      return await this.storage.getJson(`chats/${safeKey}.json`, { fallback: null });
+    } catch {
+      return null;
     }
   }
-  formatCompactState(state) {
-    const lines = [];
-    if (state.clock || state.place) {
-      const bits = [state.clock?.raw, state.place, state.weather].filter(Boolean);
-      lines.push(`Scene: ${bits.join(" | ")}`);
+  exportSnapshot(session) {
+    return JSON.stringify({
+      schema: "weft-companion-backup-v4",
+      exportedAt: new Date().toISOString(),
+      config: this.config,
+      modules: this.modules,
+      session
+    }, null, 2);
+  }
+}
+// src/v4/storage/migration.ts
+function matchArc(raw) {
+  const s = nonEmptyString(raw);
+  if (!s)
+    return null;
+  return STORY_ARCS.find((a) => a.toLowerCase() === s.toLowerCase()) ?? null;
+}
+function matchPhase(raw) {
+  const s = nonEmptyString(raw);
+  if (!s)
+    return null;
+  return SCENE_PHASES.find((p) => p.toLowerCase() === s.toLowerCase()) ?? null;
+}
+function migrateV3ChatState(raw) {
+  const story = createStoryMemory();
+  const summary = {
+    npcs: 0,
+    threads: 0,
+    seeds: 0,
+    timers: 0,
+    lore: 0,
+    items: 0,
+    props: 0,
+    timeskips: 0
+  };
+  if (!isRecord(raw) || typeof raw.chatId !== "string") {
+    return { migrated: false, story, summary };
+  }
+  const turn = typeof raw.turnCount === "number" && Number.isSafeInteger(raw.turnCount) && raw.turnCount >= 0 ? raw.turnCount : 0;
+  story.turn = turn;
+  story.cast.turn = turn;
+  story.world.turn = turn;
+  story.rpg.turn = turn;
+  story.codex.turn = turn;
+  story.communications.turn = turn;
+  story.world.clock = parseStoryClock(typeof raw.clock === "string" ? raw.clock : null);
+  story.world.place = parseLocation(typeof raw.place === "string" ? raw.place : null);
+  story.world.weather = nonEmptyString(raw.weather);
+  story.world.arc = matchArc(raw.arc);
+  story.world.rawArc = nonEmptyString(raw.arc);
+  story.world.phase = matchPhase(raw.phase);
+  story.world.rawPhase = nonEmptyString(raw.phase);
+  if (isRecord(raw.npcs)) {
+    for (const [fallbackName, entry] of Object.entries(raw.npcs)) {
+      if (!isRecord(entry))
+        continue;
+      const name = nonEmptyString(entry.name) ?? nonEmptyString(fallbackName);
+      if (!name)
+        continue;
+      const id = createCharacterId(name, story.cast.characters);
+      const meters2 = emptyMeterMemory();
+      for (const key of ["bond", "spark", "heat"]) {
+        const val = entry[key];
+        if (typeof val === "number" && isValidMeterValue(Math.round(val))) {
+          meters2[key] = createRememberedMeter(key, Math.round(val), "migration", turn, null);
+        }
+      }
+      const role = nonEmptyString(entry.role);
+      const address = nonEmptyString(entry.address);
+      const npc = {
+        id,
+        name,
+        aliases: [],
+        roles: role ? [role] : [],
+        addresses: address ? [{ speaker: "You", term: address }] : [],
+        rawAddresses: address ? [address] : [],
+        presence: entry.present === true ? "present" : entry.present === false ? "offscreen" : "unknown",
+        mood: nonEmptyString(entry.mood),
+        outfit: null,
+        position: null,
+        want: nonEmptyString(entry.want),
+        thought: null,
+        secret: nonEmptyString(entry.secret),
+        activity: null,
+        meters: meters2,
+        locks: {},
+        pinned: false,
+        manual: false,
+        firstSeenTurn: turn,
+        lastUpdatedTurn: typeof entry.lastUpdatedTurn === "number" ? entry.lastUpdatedTurn : turn,
+        lastPresentTurn: entry.present === true ? turn : null,
+        lastOffscreenTurn: entry.present === false ? turn : null
+      };
+      story.cast.characters.push(npc);
+      summary.npcs++;
     }
-    lines.push(`Arc: ${state.arc} \xB7 Phase: ${state.phase}`);
-    const presentNpcs = Object.values(state.npcs).filter((n) => n.present);
-    if (presentNpcs.length > 0) {
-      const npcSummary = presentNpcs.slice(0, 5).map((n) => `${n.name} (${n.role}; address="${n.address}"; bond=${n.bond}, spark=${n.spark}, heat=${n.heat}; color=${n.color})`).join(" | ");
-      lines.push(`Active Cast: ${npcSummary}`);
+  }
+  if (Array.isArray(raw.timers)) {
+    for (const t of raw.timers) {
+      if (!isRecord(t))
+        continue;
+      const label = nonEmptyString(t.label);
+      if (!label)
+        continue;
+      const key = characterKey(label);
+      const status = t.resolved === true ? "resolved" : "active";
+      if (t.kind === "thread") {
+        story.world.threads.push({
+          id: `thread:${key}`,
+          key,
+          text: label,
+          status,
+          activeInLatest: status === "active",
+          manual: false,
+          locked: false,
+          firstSeenTurn: typeof t.createdAtTurn === "number" ? t.createdAtTurn : turn,
+          lastSeenTurn: turn
+        });
+        summary.threads++;
+      } else if (t.kind === "seed") {
+        story.world.seeds.push({
+          id: `seed:${key}`,
+          key,
+          label,
+          detail: nonEmptyString(t.dueHint),
+          raw: label,
+          ageTurns: null,
+          status,
+          activeInLatest: status === "active",
+          manual: false,
+          locked: false,
+          firstSeenTurn: typeof t.createdAtTurn === "number" ? t.createdAtTurn : turn,
+          lastSeenTurn: turn
+        });
+        summary.seeds++;
+      } else {
+        story.world.timers.push({
+          id: `timer:${key}`,
+          key,
+          label,
+          detail: nonEmptyString(t.dueHint),
+          raw: label,
+          remainingTurns: null,
+          status,
+          activeInLatest: status === "active",
+          manual: false,
+          locked: false,
+          firstSeenTurn: typeof t.createdAtTurn === "number" ? t.createdAtTurn : turn,
+          lastSeenTurn: turn,
+          lastReportedTurn: turn
+        });
+        summary.timers++;
+      }
     }
-    const openTimers = state.timers.filter((t) => !t.resolved).slice(0, 4);
-    if (openTimers.length > 0) {
-      lines.push(`Open Threads/Timers: ${openTimers.map((t) => `[${t.kind}] ${t.label}`).join("; ")}`);
+  }
+  if (Array.isArray(raw.timeskips)) {
+    for (const sk of raw.timeskips) {
+      if (!isRecord(sk))
+        continue;
+      const sum = nonEmptyString(sk.summary);
+      story.world.timeskips.push({
+        turn: typeof sk.turn === "number" ? sk.turn : turn,
+        from: nonEmptyString(sk.from),
+        length: nonEmptyString(sk.length),
+        to: nonEmptyString(sk.to),
+        events: sum ? [sum] : [],
+        changes: [],
+        interrupted: false,
+        haltReason: null
+      });
+      summary.timeskips++;
     }
-    return lines.join(`
+  }
+  if (Array.isArray(raw.lore)) {
+    for (const l of raw.lore) {
+      if (!isRecord(l))
+        continue;
+      const term = nonEmptyString(l.term);
+      if (!term)
+        continue;
+      const key = characterKey(term);
+      if (story.codex.lore.some((e) => e.key === key))
+        continue;
+      story.codex.lore.push({
+        term,
+        key,
+        definition: nonEmptyString(l.definition),
+        alternatives: [],
+        mentions: 1,
+        firstSeenTurn: typeof l.turn === "number" ? l.turn : turn,
+        lastSeenTurn: typeof l.turn === "number" ? l.turn : turn
+      });
+      summary.lore++;
+    }
+  }
+  if (Array.isArray(raw.items)) {
+    for (const it of raw.items) {
+      if (!isRecord(it))
+        continue;
+      const text2 = nonEmptyString(it.text);
+      if (!text2)
+        continue;
+      const [name, desc, ...details] = text2.split("|").map((s) => s.trim());
+      if (!name)
+        continue;
+      story.rpg.discoveries.push({
+        kind: nonEmptyString(it.kind) ?? "item",
+        theme: null,
+        name,
+        description: desc || null,
+        details: details.filter(Boolean),
+        raw: text2,
+        firstSeenTurn: typeof it.turn === "number" ? it.turn : turn,
+        lastSeenTurn: typeof it.turn === "number" ? it.turn : turn,
+        alreadyInBagOrGear: false
+      });
+      summary.items++;
+    }
+  }
+  if (Array.isArray(raw.props)) {
+    for (const p of raw.props) {
+      if (!isRecord(p))
+        continue;
+      const content = typeof p.content === "string" ? p.content : "";
+      if (!content)
+        continue;
+      const kind = p.tag === "note" || p.tag === "sign" || p.tag === "screen" || p.tag === "prop" ? p.tag : "prop";
+      story.codex.artifacts.push({
+        id: `art:mig:${summary.props + 1}`,
+        key: characterKey(`${kind}|${nonEmptyString(p.title) ?? ""}|${content.slice(0, 80)}`),
+        kind,
+        title: nonEmptyString(p.title),
+        sender: null,
+        theme: null,
+        content,
+        containsMarkup: kind === "prop" || /<[A-Za-z][^>]*>/.test(content),
+        firstSeenTurn: typeof p.turn === "number" ? p.turn : turn,
+        lastSeenTurn: typeof p.turn === "number" ? p.turn : turn
+      });
+      summary.props++;
+    }
+  }
+  return { migrated: true, story, summary };
+}
+// src/v4/parsers/communications.ts
+function parseBattery(input) {
+  if (!input)
+    return null;
+  const match = /^(\d{1,3})\s*%?$/.exec(input.trim());
+  return match ? parseInteger(match[1], 0, 100) : null;
+}
+function parseCount(input) {
+  if (!input)
+    return null;
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(input)) {
+    return null;
+  }
+  return parseInteger(input.replace(/,/g, ""), 0, Number.MAX_SAFE_INTEGER);
+}
+function parsePhone(input) {
+  const headers = [];
+  for (const phone of bracketBlocks(input, "phone")) {
+    const batteryRaw = bracketField(phone.body, "battery");
+    headers.push({
+      contact: bracketField(phone.body, "contact"),
+      subtitle: bracketField(phone.body, "subtitle"),
+      deviceTime: bracketField(phone.body, "device_time"),
+      battery: parseBattery(batteryRaw),
+      batteryRaw
+    });
+  }
+  const messages2 = [];
+  const headerContacts = new Set(headers.map((header) => header.contact).filter((value) => Boolean(value)));
+  const fallbackContact = headerContacts.size === 1 ? [...headerContacts][0] : null;
+  for (const node of bracketBlocks(input, "imsg")) {
+    const body = node.body;
+    const direction = bracketField(body, "side")?.toLowerCase();
+    const text2 = bracketText(body, "text");
+    if (!text2)
+      continue;
+    messages2.push({
+      contact: bracketField(body, "contact") ?? fallbackContact,
+      direction: direction === "in" || direction === "out" ? direction : "unknown",
+      time: bracketField(body, "time"),
+      text: text2,
+      status: bracketField(body, "status"),
+      replyTo: bracketText(body, "reply_to"),
+      reactions: bracketFields(body, "reaction")
+    });
+  }
+  const typing = [];
+  for (const block of bracketBlocks(input, "ityping")) {
+    const contact = bracketField(block.body, "contact");
+    if (contact)
+      typing.push(contact);
+  }
+  return {
+    headers,
+    messages: messages2,
+    typing,
+    suggestedReplies: readSuggestedReplies(input, "imreplies")
+  };
+}
+function parseDiscordMember(line) {
+  const raw = inlineText(line);
+  if (!raw)
+    return null;
+  const match = /^(.*?)\s+(?:\u2014|\u2013|-)\s+(.+)$/.exec(raw);
+  if (!match) {
+    return {
+      name: raw,
+      status: null,
+      activity: null,
+      raw
+    };
+  }
+  const details = match[2].split(/\s*\u00B7\s*/).map(inlineText);
+  return {
+    name: match[1].trim(),
+    status: details[0] || null,
+    activity: details.slice(1).join(" \xB7 ") || null,
+    raw
+  };
+}
+function parseDiscord(input) {
+  const channels = [];
+  for (const block of bracketBlocks(input, "dcchannel")) {
+    const body = block.body;
+    const status = bracketField(body, "status");
+    const online = status?.match(/\b(\d+)\s+online\b/i);
+    channels.push({
+      server: bracketField(body, "server"),
+      name: bracketField(body, "name"),
+      topic: bracketField(body, "topic"),
+      status,
+      onlineCount: online ? parseCount(online[1]) : null
+    });
+  }
+  const members = [];
+  for (const block of bracketBlocks(input, "dcmembers")) {
+    for (const line of block.body.split(`
+`)) {
+      const member = parseDiscordMember(line);
+      if (member)
+        members.push(member);
+    }
+  }
+  const messages2 = [];
+  for (const block of bracketBlocks(input, "dcmsg")) {
+    const body = block.body;
+    const text2 = bracketText(body, "text");
+    if (!text2)
+      continue;
+    const color = bracketField(body, "color");
+    messages2.push({
+      author: bracketField(body, "author"),
+      color: color && /^#[0-9a-f]{6}$/i.test(color) ? color : null,
+      time: bracketField(body, "time"),
+      text: text2,
+      replyTo: bracketText(body, "reply_to"),
+      reactions: bracketFields(body, "reaction")
+    });
+  }
+  return {
+    channels,
+    members,
+    messages: messages2,
+    suggestedReplies: readSuggestedReplies(input, "dcreplies")
+  };
+}
+function parseTwitter(input) {
+  const posts = [];
+  for (const block of bracketBlocks(input, "twpost")) {
+    const replies = [];
+    for (const reply of bracketBlocks(block.body, "twreply")) {
+      const text3 = bracketText(reply.body, "text");
+      if (!text3)
+        continue;
+      replies.push({
+        author: bracketField(reply.body, "author"),
+        handle: bracketField(reply.body, "handle"),
+        time: bracketField(reply.body, "time"),
+        text: text3
+      });
+    }
+    const parent = removeBracketBlocks(block.body, ["replies", "twreply"]);
+    const text2 = bracketText(parent, "text");
+    if (!text2)
+      continue;
+    posts.push({
+      author: bracketField(parent, "author"),
+      handle: bracketField(parent, "handle"),
+      time: bracketField(parent, "time"),
+      text: text2,
+      metrics: bracketField(parent, "metrics"),
+      replyCount: parseCount(bracketField(parent, "reply_count")),
+      repostCount: parseCount(bracketField(parent, "retweet_count")),
+      likeCount: parseCount(bracketField(parent, "like_count")),
+      replies
+    });
+  }
+  return {
+    posts,
+    suggestedActions: readSuggestedReplies(input, "twactions")
+  };
+}
+var COMMUNICATION_TAGS = [
+  "phone",
+  "imsg",
+  "ityping",
+  "imreplies",
+  "dcchannel",
+  "dcmembers",
+  "dcmsg",
+  "dcreplies",
+  "twpost",
+  "twactions",
+  "twreply"
+];
+function parseCommunications(input) {
+  const source = removeBracketBlocks(trackingSource(input), DOCUMENT_TAGS);
+  const phone = parsePhone(source);
+  const discord = parseDiscord(source);
+  const twitter = parseTwitter(source);
+  const warnings = [];
+  if (phone.headers.length > 1 && phone.suggestedReplies.length) {
+    warnings.push("MULTIPLE_PHONE_CONTEXTS");
+  }
+  if (discord.channels.length > 1 && discord.suggestedReplies.length) {
+    warnings.push("MULTIPLE_DISCORD_CONTEXTS");
+  }
+  for (const tag of COMMUNICATION_TAGS) {
+    const starts = new RegExp(`\\[${tag}\\]`, "gi");
+    const count = source.match(starts)?.length ?? 0;
+    if (count > bracketBlocks(source, tag).length) {
+      warnings.push(`INCOMPLETE_${tag.toUpperCase()}_BLOCK`);
+    }
+  }
+  return {
+    phone,
+    discord,
+    twitter,
+    warnings
+  };
+}
+
+// src/v4/parsers/choices.ts
+var CHOICE_MODIFIERS = {
+  careful: 2,
+  investigate: 1,
+  social: 0,
+  action: -1,
+  direct: -2,
+  wild: -3
+};
+function choiceModifier(kind) {
+  const key = kind.trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(CHOICE_MODIFIERS, key)) {
+    return null;
+  }
+  return CHOICE_MODIFIERS[key];
+}
+function parseChoiceBlock(input) {
+  const block = lastElement(input, "choices");
+  if (!block)
+    return null;
+  const choices = [];
+  const warnings = [];
+  for (const node of elements(block.body, "c")) {
+    const kind = (node.attributes.k ?? "unknown").trim().toLowerCase();
+    const parts = node.body.split("||").map((value) => value.trim());
+    const text2 = parts[0];
+    if (!text2) {
+      warnings.push("EMPTY_STORY_CHOICE");
+      continue;
+    }
+    const heatValue = parseInteger(node.attributes.h, 1, 3);
+    if (node.attributes.h !== undefined && heatValue === null) {
+      warnings.push("INVALID_CHOICE_HEAT");
+    }
+    const heat = heatValue === 1 || heatValue === 2 || heatValue === 3 ? heatValue : null;
+    choices.push({
+      index: choices.length + 1,
+      kind,
+      heat,
+      text: text2,
+      stakes: parts[1] || null,
+      requirement: parts.slice(2).join(" || ") || null,
+      modifier: choiceModifier(kind),
+      raw: node.body
+    });
+  }
+  return {
+    theme: block.attributes.th || null,
+    choices,
+    warnings
+  };
+}
+
+// src/v4/parsers/story.ts
+function parseStoryStructure(input) {
+  const source = trackingSource(input);
+  const bubble = parseBubblePresentation(source);
+  const scene = parseScene(source);
+  const world = parseWorldState(source);
+  const relations = parseRelations(source);
+  const chatter = parseInnerChatter(source);
+  const choices = parseChoiceBlock(source);
+  const warnings = [
+    ...world?.warnings ?? [],
+    ...choices?.warnings ?? []
+  ];
+  const trackedBlocks = [
+    "scene",
+    "Relations",
+    "World_State",
+    "NPC_Inner_Chatter",
+    "choices"
+  ];
+  for (const tag of trackedBlocks) {
+    const found = elements(source, tag);
+    if (opening(source, tag) && found.length === 0) {
+      warnings.push(`INCOMPLETE_${tag.toUpperCase()}_BLOCK`);
+    }
+    if (found.length > 1) {
+      warnings.push(`MULTIPLE_${tag.toUpperCase()}_BLOCKS`);
+    }
+  }
+  if (scene && !scene.clock) {
+    warnings.push("INVALID_SCENE_CLOCK");
+  }
+  if (scene?.clock && world?.clock) {
+    const first = scene.clock;
+    const last = world.clock;
+    if (first.day !== last.day || first.monthIndex !== last.monthIndex || first.weekdayIndex !== last.weekdayIndex || first.minuteOfDay !== last.minuteOfDay) {
+      warnings.push("SCENE_WORLD_CLOCK_DIFFERENCE");
+    }
+  }
+  return {
+    bubble,
+    scene,
+    world,
+    relations,
+    chatter,
+    choices,
+    clock: world?.clock ?? scene?.clock ?? null,
+    location: world?.place?.raw ?? scene?.place ?? null,
+    playerName: world?.player?.name ?? null,
+    hasStoryStructure: Boolean(scene || world || relations || choices),
+    warnings
+  };
+}
+
+// src/v4/parsers/events.ts
+function parseItemDiscoveries(input) {
+  const result = [];
+  for (const node of elements(input, "item")) {
+    const raw = inlineText(node.body);
+    const parts = raw.split("|").map(inlineText);
+    if (!parts[0])
+      continue;
+    result.push({
+      kind: node.attributes.k || "unknown",
+      theme: node.attributes.th || null,
+      name: parts[0],
+      description: parts[1] || null,
+      details: parts.slice(2).filter(Boolean),
+      raw
+    });
+  }
+  return result;
+}
+function parseNotices(input) {
+  return elements(input, "Notice").map((node) => ({
+    kind: node.attributes.k || "unknown",
+    theme: node.attributes.th || null,
+    lines: fields(node.body, "ln"),
+    previous: field(node.body, "was"),
+    current: field(node.body, "now"),
+    items: fields(node.body, "it")
+  }));
+}
+function parseReportedDice(input) {
+  return elements(input, "Dice").map((node) => {
+    const body = node.body;
+    const roll = parseInteger(field(body, "roll"), 1, 20);
+    const modifier = parseInteger(field(body, "mod")?.replace("\u2212", "-"), -1e4, 1e4);
+    const dc = parseInteger(field(body, "dc"), 0, 1e4);
+    const total = parseInteger(field(body, "total")?.replace("\u2212", "-"), -1e4, 10020);
+    const expectedTotal = roll !== null && modifier !== null ? roll + modifier : null;
+    return {
+      who: field(body, "who"),
+      action: field(body, "act"),
+      roll,
+      modifier,
+      dc,
+      total,
+      expectedTotal,
+      arithmeticValid: total !== null && expectedTotal !== null ? total === expectedTotal : null,
+      meetsDC: expectedTotal !== null && dc !== null ? expectedTotal >= dc : null,
+      verdict: field(body, "verdict"),
+      natural: roll === 20 ? "critical" : roll === 1 ? "fumble" : null,
+      theme: node.attributes.th || null
+    };
+  });
+}
+function parseTimeskips(input) {
+  return elements(input, "Timeskip").map((node) => ({
+    from: field(node.body, "fr"),
+    length: field(node.body, "len"),
+    to: field(node.body, "to"),
+    events: fields(node.body, "ev"),
+    changes: fields(node.body, "chg"),
+    interrupted: Boolean(opening(node.body, "halt")),
+    haltReason: field(node.body, "halt")
+  }));
+}
+function resolveChoiceOutcome(roll, modifier) {
+  if (!Number.isInteger(roll) || roll < 1 || roll > 20) {
+    throw new Error("Invalid d20 result");
+  }
+  if (!Number.isInteger(modifier) || modifier < -3 || modifier > 2) {
+    throw new Error("Unsupported choice modifier");
+  }
+  const total = roll + modifier;
+  return {
+    roll,
+    modifier,
+    total,
+    dc: 12,
+    outcome: total >= 12 ? "success" : total >= 10 ? "success_at_cost" : "failure",
+    natural: roll === 20 ? "critical" : roll === 1 ? "fumble" : null
+  };
+}
+function parseRpgStructure(input) {
+  const source = trackingSource(input);
+  const status = parseStatusWindow(source);
+  const notices = parseNotices(source);
+  const items = parseItemDiscoveries(source);
+  const dice = parseReportedDice(source);
+  const timeskips = parseTimeskips(source);
+  const warnings = [...status?.warnings ?? []];
+  if (opening(source, "Status") && !status) {
+    warnings.push("INCOMPLETE_STATUS_BLOCK");
+  }
+  for (const entry of dice) {
+    if (entry.roll === null) {
+      warnings.push("INVALID_D20_ROLL");
+    }
+    if (entry.arithmeticValid === false) {
+      warnings.push("DICE_ARITHMETIC_MISMATCH");
+    }
+  }
+  for (const tag of [
+    "Notice",
+    "Dice",
+    "Timeskip",
+    "item"
+  ]) {
+    if (opening(source, tag) && elements(source, tag).length === 0) {
+      warnings.push(`INCOMPLETE_${tag.toUpperCase()}_BLOCK`);
+    }
+  }
+  return {
+    status,
+    notices,
+    items,
+    dice,
+    timeskips,
+    warnings
+  };
+}
+
+// src/v4/parsers/actions.ts
+function collectActions(choices, communications) {
+  const result = [];
+  for (const choice of choices?.choices ?? []) {
+    result.push({
+      id: `story:${choice.index}`,
+      source: "story",
+      index: choice.index,
+      text: choice.text,
+      kind: choice.kind,
+      heat: choice.heat,
+      stakes: choice.stakes,
+      requirement: choice.requirement,
+      modifier: choice.modifier,
+      context: null,
+      supportsChoiceDice: choice.modifier !== null,
+      needsContextReview: false
+    });
+  }
+  const phone = communications.phone;
+  const contacts = new Set;
+  for (const header of phone.headers) {
+    if (header.contact) {
+      contacts.add(header.contact);
+    }
+  }
+  for (const message of phone.messages) {
+    if (message.contact) {
+      contacts.add(message.contact);
+    }
+  }
+  const phoneContext = contacts.size === 1 ? [...contacts][0] : null;
+  const discord = communications.discord;
+  const channel = discord.channels.length === 1 ? discord.channels[0] : null;
+  const twitter = communications.twitter;
+  const groups = [
+    {
+      source: "phone",
+      entries: phone.suggestedReplies,
+      context: phoneContext,
+      needsReview: contacts.size !== 1
+    },
+    {
+      source: "discord",
+      entries: discord.suggestedReplies,
+      context: channel?.name ?? null,
+      needsReview: discord.channels.length !== 1 || !channel?.name
+    },
+    {
+      source: "twitter",
+      entries: twitter.suggestedActions,
+      context: twitter.posts.length === 1 ? twitter.posts[0].handle : null,
+      needsReview: twitter.posts.length > 1
+    }
+  ];
+  for (const group of groups) {
+    let ordinal = 0;
+    for (const entry of group.entries) {
+      ordinal++;
+      result.push({
+        id: `${group.source}:${ordinal}`,
+        source: group.source,
+        index: entry.index,
+        text: entry.text,
+        kind: null,
+        heat: null,
+        stakes: null,
+        requirement: null,
+        modifier: null,
+        context: group.context,
+        supportsChoiceDice: false,
+        needsContextReview: group.needsReview
+      });
+    }
+  }
+  return result;
+}
+
+// src/v4/parsers/turn.ts
+function parseWeftTurn(input) {
+  const tracking = trackingSource(input);
+  const storySource = removeBracketBlocks(tracking, [
+    ...DOCUMENT_TAGS,
+    ...COMMUNICATION_TAGS
+  ]);
+  const story = parseStoryStructure(storySource);
+  const rpg = parseRpgStructure(storySource);
+  const codex = parseCodexStructure(input);
+  const communications = parseCommunications(input);
+  const actions = collectActions(story.choices, communications);
+  const warnings = new Set([
+    ...story.warnings,
+    ...rpg.warnings,
+    ...communications.warnings
+  ]);
+  const playerName = story.playerName ?? rpg.status?.name ?? null;
+  if (story.playerName && rpg.status?.name && story.playerName.trim().toLowerCase() !== rpg.status.name.trim().toLowerCase()) {
+    warnings.add("PLAYER_IDENTITY_CONFLICT");
+  }
+  const hasCommunications = Boolean(communications.phone.headers.length || communications.phone.messages.length || communications.discord.channels.length || communications.discord.messages.length || communications.twitter.posts.length || actions.some((action) => action.source !== "story"));
+  const hasCodex = Boolean(codex.lore.length || codex.documents.length || codex.artifacts.length || rpg.items.length);
+  const hasRpg = Boolean(rpg.status || rpg.dice.length || rpg.notices.length || rpg.timeskips.length);
+  const hasStructure = Boolean(story.hasStoryStructure || hasCommunications || hasCodex || hasRpg);
+  return {
+    playerName,
+    clock: story.clock,
+    location: story.location,
+    story,
+    rpg,
+    codex,
+    communications,
+    actions,
+    hasStructure,
+    hasCommunications,
+    hasCodex,
+    hasRpg,
+    warnings: [...warnings]
+  };
+}
+
+// src/v4/storage/recovery.ts
+function getActiveMessageContent(msg) {
+  if (Array.isArray(msg.swipes) && msg.swipes.length > 0 && typeof msg.swipe_id === "number" && msg.swipe_id >= 0 && msg.swipe_id < msg.swipes.length) {
+    return String(msg.swipes[msg.swipe_id] ?? "");
+  }
+  return typeof msg.content === "string" ? msg.content : "";
+}
+function recoverStoryFromMessages(messages2, options) {
+  const assistantMessages = messages2.filter((m) => m.role === "assistant");
+  let selected;
+  if (options.mode === "quick") {
+    const count = Math.max(1, options.limit ?? 4);
+    selected = assistantMessages.slice(-count);
+  } else if (options.mode === "recent") {
+    const count = Math.max(1, options.limit ?? 12);
+    selected = assistantMessages.slice(-count);
+  } else if (options.mode === "selective" && options.messageIds) {
+    const allowed = new Set(options.messageIds);
+    selected = assistantMessages.filter((m) => allowed.has(m.id));
+  } else {
+    selected = [...assistantMessages];
+  }
+  let story = options.baseline ? JSON.parse(JSON.stringify(options.baseline)) : createStoryMemory();
+  let nextTurn = story.turn + 1;
+  let appliedTurns = 0;
+  let skippedEmpty = 0;
+  const warnings = new Set;
+  for (const msg of selected) {
+    const text2 = getActiveMessageContent(msg);
+    if (!text2.trim()) {
+      skippedEmpty++;
+      continue;
+    }
+    const parsed = parseWeftTurn(text2);
+    if (!parsed.hasStructure) {
+      skippedEmpty++;
+      continue;
+    }
+    const sourceId = msg.id ? `${msg.id}:sw${typeof msg.swipe_id === "number" ? msg.swipe_id : 0}` : `recover-${nextTurn}`;
+    const result = reconcileStoryTurn(story, parsed, nextTurn, { sourceId });
+    if (result.applied) {
+      story = result.state;
+      appliedTurns++;
+      nextTurn++;
+    }
+    for (const w of result.warnings)
+      warnings.add(w);
+  }
+  return {
+    story,
+    scannedMessages: selected.length,
+    appliedTurns,
+    skippedEmpty,
+    warnings: [...warnings]
+  };
+}
+// src/v4/storage/lifecycle.ts
+class GenerationLifecycleTracker {
+  pendingByChat = new Map;
+  byGenerationId = new Map;
+  beginFromInterceptor(input) {
+    const tx = {
+      chatId: input.chatId,
+      generationId: null,
+      generationType: input.generationType || "normal",
+      targetMessageId: null,
+      targetSwipeId: null,
+      backgroundSwipe: false,
+      userMessage: input.userMessage,
+      verifiedTap: input.verifiedTap ?? null,
+      startedAt: Date.now()
+    };
+    this.pendingByChat.set(input.chatId, tx);
+    return tx;
+  }
+  attachStarted(payload) {
+    const chatId = payload.chatId ?? "";
+    if (!chatId)
+      return null;
+    let tx = this.pendingByChat.get(chatId);
+    if (!tx) {
+      tx = {
+        chatId,
+        generationId: null,
+        generationType: "normal",
+        targetMessageId: null,
+        targetSwipeId: null,
+        backgroundSwipe: false,
+        userMessage: "",
+        verifiedTap: null,
+        startedAt: Date.now()
+      };
+      this.pendingByChat.set(chatId, tx);
+    }
+    tx.generationId = payload.generationId ?? tx.generationId;
+    tx.targetMessageId = payload.targetMessageId ?? tx.targetMessageId;
+    tx.targetSwipeId = typeof payload.targetSwipeId === "number" ? payload.targetSwipeId : tx.targetSwipeId;
+    tx.backgroundSwipe = Boolean(payload.backgroundSwipe);
+    if (tx.generationId) {
+      this.byGenerationId.set(tx.generationId, tx);
+    }
+    return tx;
+  }
+  consumeEnded(payload) {
+    const tx = (payload.generationId ? this.byGenerationId.get(payload.generationId) : undefined) ?? (payload.chatId ? this.pendingByChat.get(payload.chatId) : undefined) ?? null;
+    if (!tx)
+      return null;
+    if (tx.generationId)
+      this.byGenerationId.delete(tx.generationId);
+    if (this.pendingByChat.get(tx.chatId) === tx) {
+      this.pendingByChat.delete(tx.chatId);
+    }
+    return tx;
+  }
+  discard(chatId, generationId) {
+    if (generationId)
+      this.byGenerationId.delete(generationId);
+    this.pendingByChat.delete(chatId);
+  }
+  peek(chatId) {
+    return this.pendingByChat.get(chatId) ?? null;
+  }
+}
+function shouldTrackGeneration(tx) {
+  const kind = String(tx.generationType).toLowerCase();
+  if (kind === "quiet" || kind === "impersonate")
+    return false;
+  if (tx.backgroundSwipe)
+    return false;
+  return true;
+}
+function buildSourceId(messageId, swipeId, fallbackId) {
+  const base = messageId?.trim() || fallbackId;
+  return typeof swipeId === "number" && swipeId >= 0 ? `${base}:sw${swipeId}` : base;
+}
+// src/v4/bridge/presetBridge.ts
+function extractWeftVersionHint(name) {
+  if (!name)
+    return null;
+  const match = /\bv?(\d+\.\d+\.\d+)\b/.exec(name);
+  return match ? match[1] : null;
+}
+function snapshotFromPresetDTO(preset2, source) {
+  const schema = discoverPresetSchema(preset2);
+  const readings = readPresetVariables(preset2);
+  const byName = {};
+  for (const r of readings) {
+    byName[r.definition.name] = r.value;
+  }
+  return {
+    presetId: preset2.id,
+    source,
+    presetName: preset2.name,
+    cacheRevision: preset2.cache_revision,
+    isWeft: appearsToBeWeft(schema),
+    versionHint: extractWeftVersionHint(preset2.name),
+    hasNpcLives: Boolean(findVariable(schema, "npc_lives")),
+    schema,
+    readings,
+    byName,
+    error: null
+  };
+}
+function emptyPresetSnapshot(error = null) {
+  return {
+    presetId: null,
+    source: "none",
+    presetName: null,
+    cacheRevision: null,
+    isWeft: false,
+    versionHint: null,
+    hasNpcLives: false,
+    schema: null,
+    readings: [],
+    byName: {},
+    error
+  };
+}
+async function readActivePresetSnapshot(host, chatId, explicitPresetId) {
+  if (!host.presets) {
+    return emptyPresetSnapshot("PRESETS_API_UNAVAILABLE");
+  }
+  try {
+    let presetId = explicitPresetId ?? null;
+    let source = explicitPresetId ? "event" : "none";
+    if (!presetId) {
+      const active = await host.presets.getActive(chatId);
+      const ref = resolveActivePresetReference(active);
+      presetId = ref.presetId;
+      source = ref.source;
+    }
+    if (!presetId) {
+      return emptyPresetSnapshot(null);
+    }
+    const preset2 = await host.presets.get(presetId);
+    if (!preset2) {
+      return emptyPresetSnapshot("PRESET_NOT_FOUND");
+    }
+    return snapshotFromPresetDTO(preset2, source);
+  } catch (err) {
+    return emptyPresetSnapshot(err instanceof Error ? err.message : "PRESET_READ_FAILED");
+  }
+}
+async function applyPresetVariableChanges(host, store2, presetId, changes, reason = "Manual variable update") {
+  if (!host.presets) {
+    return {
+      ok: false,
+      backupId: null,
+      snapshot: null,
+      appliedCount: 0,
+      error: "PRESETS_API_UNAVAILABLE"
+    };
+  }
+  if (changes.length === 0) {
+    const snap = await readActivePresetSnapshot(host, undefined, presetId);
+    return { ok: true, backupId: null, snapshot: snap, appliedCount: 0, error: null };
+  }
+  const current = await host.presets.get(presetId);
+  if (!current) {
+    return {
+      ok: false,
+      backupId: null,
+      snapshot: null,
+      appliedCount: 0,
+      error: "PRESET_NOT_FOUND"
+    };
+  }
+  const backup = await store2.createBackup("preset", reason, {
+    presetId: current.id,
+    presetName: current.name,
+    cacheRevision: current.cache_revision,
+    promptVariables: current.metadata && typeof current.metadata === "object" ? current.metadata.promptVariables ?? {} : {}
+  });
+  try {
+    const prepared = preparePresetUpdate(current, current.id, current.cache_revision, changes);
+    const updated = await host.presets.update(current.id, prepared);
+    const snapshot = snapshotFromPresetDTO(updated, "sync");
+    return {
+      ok: true,
+      backupId: backup.id,
+      snapshot,
+      appliedCount: changes.length,
+      error: null
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      backupId: backup.id,
+      snapshot: null,
+      appliedCount: 0,
+      error: err instanceof Error ? err.message : "PRESET_UPDATE_FAILED"
+    };
+  }
+}
+async function restorePresetFromBackup(host, store2, backupId) {
+  if (!host.presets) {
+    return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "PRESETS_API_UNAVAILABLE" };
+  }
+  const backup = store2.getBackupById(backupId);
+  if (!backup || backup.kind !== "preset" || !backup.payload || typeof backup.payload !== "object") {
+    return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "BACKUP_NOT_FOUND" };
+  }
+  const data = backup.payload;
+  if (!data.presetId || !data.promptVariables) {
+    return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "INVALID_BACKUP_PAYLOAD" };
+  }
+  const current = await host.presets.get(data.presetId);
+  if (!current) {
+    return { ok: false, backupId, snapshot: null, appliedCount: 0, error: "PRESET_NOT_FOUND" };
+  }
+  try {
+    const metadata = {
+      ...current.metadata && typeof current.metadata === "object" ? current.metadata : {},
+      promptVariables: JSON.parse(JSON.stringify(data.promptVariables))
+    };
+    const updated = await host.presets.update(current.id, {
+      expected_cache_revision: current.cache_revision,
+      metadata
+    });
+    return {
+      ok: true,
+      backupId,
+      snapshot: snapshotFromPresetDTO(updated, "restore"),
+      appliedCount: 1,
+      error: null
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      backupId,
+      snapshot: null,
+      appliedCount: 0,
+      error: err instanceof Error ? err.message : "RESTORE_FAILED"
+    };
+  }
+}
+// src/v4/bridge/conflicts.ts
+function detectPresetConflicts(snapshot, config2) {
+  const conflicts = [];
+  if (!snapshot.presetId || !snapshot.schema) {
+    return {
+      compatible: false,
+      isWeft: false,
+      versionHint: null,
+      hasNpcLives: false,
+      conflicts: [
+        {
+          id: "no_preset",
+          severity: "info",
+          title: "No active preset detected",
+          detail: "Select your Weft Slow Burn preset in Lumiverse to enable live two-way sync.",
+          variableName: null,
+          currentValue: null,
+          recommendedValue: null,
+          fix: null
+        }
+      ],
+      proposedFixes: []
+    };
+  }
+  if (!snapshot.isWeft) {
+    return {
+      compatible: false,
+      isWeft: false,
+      versionHint: snapshot.versionHint,
+      hasNpcLives: false,
+      conflicts: [
+        {
+          id: "not_weft",
+          severity: "warning",
+          title: "Active preset is not Weft Slow Burn",
+          detail: "Weft Companion is running in read-only mode so it never alters unrelated presets.",
+          variableName: null,
+          currentValue: null,
+          recommendedValue: null,
+          fix: null
+        }
+      ],
+      proposedFixes: []
+    };
+  }
+  const schema = snapshot.schema;
+  const val = (name) => snapshot.byName[name];
+  const makeFix = (name, value) => {
+    const def = findVariable(schema, name);
+    if (!def)
+      return null;
+    return { blockId: def.blockId, name: def.name, value };
+  };
+  if (config2.ownership.dice === "managed" && val("dice_mode") && val("dice_mode") !== "off") {
+    conflicts.push({
+      id: "dice_overlap",
+      severity: "conflict",
+      title: "Double dice resolution risk",
+      detail: "Companion dice ownership is Managed while Weft dice_mode is active. Switch Weft dice_mode to off or set Companion dice ownership to Native.",
+      variableName: "dice_mode",
+      currentValue: val("dice_mode") ?? null,
+      recommendedValue: "off",
+      fix: makeFix("dice_mode", "off")
+    });
+  }
+  if (config2.ownership.surprise === "managed" && Number(val("surprise")) === 1) {
+    conflicts.push({
+      id: "surprise_overlap",
+      severity: "conflict",
+      title: "Duplicate surprise rolls",
+      detail: "Companion surprise ownership is Managed while Weft's built-in surprise switch is on.",
+      variableName: "surprise",
+      currentValue: 1,
+      recommendedValue: 0,
+      fix: makeFix("surprise", 0)
+    });
+  }
+  if (val("relations") === "off") {
+    conflicts.push({
+      id: "relations_off",
+      severity: "info",
+      title: "Relations block is off",
+      detail: "Turning Relations to 'hidden' lets Companion read roles & address terms deterministically without extra visible card clutter.",
+      variableName: "relations",
+      currentValue: "off",
+      recommendedValue: "hidden",
+      fix: makeFix("relations", "hidden")
+    });
+  }
+  if (val("tracker_mode") === "off") {
+    conflicts.push({
+      id: "tracker_off",
+      severity: "info",
+      title: "World State tracker is off",
+      detail: "Enabling tracker_mode='compact' gives exact clocks, presence, threads, seeds and timers on every turn.",
+      variableName: "tracker_mode",
+      currentValue: "off",
+      recommendedValue: "compact",
+      fix: makeFix("tracker_mode", "compact")
+    });
+  }
+  if (val("closing_guard") !== undefined && Number(val("closing_guard")) === 0) {
+    conflicts.push({
+      id: "closing_guard_off",
+      severity: "warning",
+      title: "Closing Guard is disabled",
+      detail: "Weft's closing_guard keeps <World_State>, <Status>, and <choices> ordered reliably for deterministic parsing.",
+      variableName: "closing_guard",
+      currentValue: 0,
+      recommendedValue: 1,
+      fix: makeFix("closing_guard", 1)
+    });
+  }
+  if (snapshot.hasNpcLives && Number(val("npc_lives")) === 1) {
+    conflicts.push({
+      id: "v141_npc_lives_active",
+      severity: "info",
+      title: "Weft v1.4.1 NPC Lives & World Limits active",
+      detail: "Characters pursue orthogonal side threads and player inputs are treated as attempts resolved by the world.",
+      variableName: "npc_lives",
+      currentValue: 1,
+      recommendedValue: 1,
+      fix: null
+    });
+  }
+  const proposedFixes = conflicts.map((c) => c.fix).filter((f) => f !== null && f.name !== "relations" && f.name !== "tracker_mode");
+  return {
+    compatible: !conflicts.some((c) => c.severity === "conflict"),
+    isWeft: true,
+    versionHint: snapshot.versionHint,
+    hasNpcLives: snapshot.hasNpcLives,
+    conflicts,
+    proposedFixes
+  };
+}
+// src/v4/director/dice.ts
+function rollVerifiedChoice(actionId, kind, randomInt) {
+  const modifier = choiceModifier(kind);
+  if (modifier === null)
+    return null;
+  const raw = randomInt ? randomInt() : Math.floor(Math.random() * 20) + 1;
+  const roll = Math.min(20, Math.max(1, Math.trunc(raw)));
+  const resolved = resolveChoiceOutcome(roll, modifier);
+  const label = resolved.outcome === "success" ? "SUCCESS" : resolved.outcome === "success_at_cost" ? "SUCCESS AT COST" : "FAILURE";
+  const critNote = resolved.natural === "critical" ? " (Natural 20 \u2014 add a meaningful bonus)" : resolved.natural === "fumble" ? " (Natural 1 \u2014 sharp complication)" : "";
+  const directive = `[Dice Result \xB7 Verified Tap] ${kind} check: d20=${roll} ` + `${modifier >= 0 ? "+" : ""}${modifier} = ${resolved.total} vs DC ${resolved.dc} -> ${label}${critNote}. ` + `Honor this exact result without rerolling.`;
+  return {
+    actionId,
+    kind,
+    roll,
+    modifier,
+    total: resolved.total,
+    dc: resolved.dc,
+    outcome: resolved.outcome,
+    natural: resolved.natural,
+    directive
+  };
+}
+// src/v4/director/interceptor.ts
+var SEX_PACE_MIN_TURNS = {
+  quick: 1,
+  normal: 4,
+  linger: 6,
+  drawn: 10
+};
+function looksLikeOoc(text2) {
+  const trimmed = text2.trim();
+  return /^(\(\(|ooc\s*:|\[ooc\b|out[- ]of[- ]character)/i.test(trimmed);
+}
+function buildCompactStateLine(session) {
+  const world = session.story.world;
+  const parts = [];
+  if (world.clock)
+    parts.push(`Time: ${world.clock.raw}`);
+  if (world.place)
+    parts.push(`Place: ${world.place.raw}`);
+  if (world.arc || world.phase) {
+    parts.push(`Arc: ${world.arc ?? "?"} / ${world.phase ?? "?"}`);
+  }
+  const present = session.story.cast.characters.filter((c) => c.presence === "present").slice(0, 5).map((c) => c.name);
+  if (present.length)
+    parts.push(`Present: ${present.join(", ")}`);
+  const activeTimers = session.story.world.activeTimers.slice(0, 3).map((t) => `${t.label}${t.remainingTurns !== null ? ` (${t.remainingTurns}t)` : ""}`);
+  if (activeTimers.length)
+    parts.push(`Timers: ${activeTimers.join("; ")}`);
+  return parts.join(" | ");
+}
+function pickSurpriseSource(config2, random) {
+  const roll = random ? random() : Math.random();
+  if (roll > config2.surpriseChance)
+    return null;
+  const enabled = SURPRISE_SOURCE_KEYS.filter((key) => config2.surpriseSources[key]);
+  if (!enabled.length)
+    return null;
+  const idx = Math.floor((random ? random() : Math.random()) * enabled.length);
+  return enabled[Math.min(idx, enabled.length - 1)];
+}
+async function runPreTurnDirector(input) {
+  const { host, session, config: config2, modules, presetVars, messages: messages2, context } = input;
+  if (!config2.enabled) {
+    return {
+      result: { messages: messages2 },
+      skippedReason: "DISABLED",
+      isOoc: false,
+      sceneMode: null,
+      injectedModules: [],
+      diceRoll: null,
+      surpriseSource: null
+    };
+  }
+  const genType = context.generationType ?? "normal";
+  if (!isStoryGeneration(genType)) {
+    return {
+      result: { messages: messages2 },
+      skippedReason: "NON_STORY_GENERATION",
+      isOoc: false,
+      sceneMode: null,
+      injectedModules: [],
+      diceRoll: null,
+      surpriseSource: null
+    };
+  }
+  const latestUser = findLatestUserInput(messages2);
+  const userText = latestUser ? extractMessageText(latestUser.content) : "";
+  if (userText && looksLikeOoc(userText)) {
+    return {
+      result: { messages: messages2 },
+      skippedReason: "OOC_BYPASS",
+      isOoc: true,
+      sceneMode: null,
+      injectedModules: [],
+      diceRoll: null,
+      surpriseSource: null
+    };
+  }
+  const directiveLines = [];
+  const injectedModules = [];
+  let isOoc = false;
+  let sceneMode = null;
+  let diceRoll = null;
+  let surpriseSource = null;
+  const tap = session.meta.verifiedChoiceTap;
+  const freshTap = tap && Date.now() - tap.tappedAt < 60000;
+  if (freshTap && config2.ownership.dice !== "disabled") {
+    diceRoll = rollVerifiedChoice(tap.actionId, tap.kind);
+    if (diceRoll) {
+      directiveLines.push(diceRoll.directive);
+    }
+  }
+  const budgets = effectiveDecisionBudgets(config2);
+  const canEvaluate = budgets.enablePre && Boolean(host.decisions?.evaluate) && Boolean(userText.trim());
+  const turn = session.story.turn + 1;
+  if (canEvaluate && host.decisions?.evaluate) {
+    const history = collectStoryHistory(messages2, 6, 4000);
+    const questions = {
+      is_ooc: {
+        type: "noul",
+        criteria: {
+          true: "The player message is an out-of-character note or question about the system rather than story action.",
+          false: "The player message is in-character story action or dialogue."
+        }
+      }
+    };
+    if (config2.features.dynamicModuleRouter) {
+      questions.scene_mode = {
+        type: "choice",
+        criteria: {
+          dialogue: "In-person conversation or quiet scene",
+          action: "Physical movement, tension, conflict, or chase",
+          intimate: "Romantic or sexual escalation",
+          phone_text: "Text messages or phone screen exchange",
+          social_media: "Discord, Twitter, Instagram, Tumblr, or Twitch feed",
+          document: "Written record, letter, log, archive, or dossier"
+        }
+      };
+      questions.needs_prop = {
+        type: "noul",
+        criteria: {
+          true: "A tangible physical object or visual artifact should be highlighted this turn.",
+          false: "No special visual prop is needed this turn."
+        }
+      };
+    }
+    if (config2.features.slowBurnGatekeeper) {
+      questions.pushing_intimacy = {
+        type: "noul",
+        criteria: {
+          true: "The player is actively escalating toward physical intimacy.",
+          false: "The player is not escalating toward physical intimacy."
+        }
+      };
+    }
+    if (session.story.world.activeTimers.length > 0 || session.story.world.activeSeeds.length > 0) {
+      questions.fire_timer_or_seed = {
+        type: "noul",
+        criteria: {
+          true: "This beat naturally supports paying off an active plot timer or narrative seed.",
+          false: "Hold timers and seeds for a later beat."
+        }
+      };
+    }
+    const started = Date.now();
+    try {
+      const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
+        connection_id: config2.decisionConnectionId || undefined,
+        model: config2.decisionModel || undefined,
+        state: {
+          latestUser: userText.slice(0, 1200),
+          recent: history.map((h) => ({ role: h.role, text: h.text.slice(0, 600) })),
+          compactState: buildCompactStateLine(session)
+        },
+        questions
+      }, {
+        timeoutMs: budgets.preTurnMs,
+        signal: context.signal
+      });
+      const answers = response?.answers ?? {};
+      const oocAns = readNoulAnswer(answers.is_ooc);
+      if (oocAns && oocAns.probability >= config2.thresholds.ooc) {
+        isOoc = true;
+        appendDecisionLog(session, {
+          id: `dec_${Date.now()}_pre`,
+          at: new Date().toISOString(),
+          turn,
+          phase: "pre",
+          model: response?.model ?? null,
+          durationMs: Date.now() - started,
+          ok: true,
+          summary: `OOC detected (${oocAns.probability.toFixed(2)})`,
+          errorCode: null
+        });
+        return {
+          result: { messages: messages2 },
+          skippedReason: "OOC_CLASSIFIED",
+          isOoc: true,
+          sceneMode: null,
+          injectedModules: [],
+          diceRoll,
+          surpriseSource: null
+        };
+      }
+      const modeAns = readChoiceAnswer(answers.scene_mode, [
+        "dialogue",
+        "action",
+        "intimate",
+        "phone_text",
+        "social_media",
+        "document"
+      ]);
+      sceneMode = modeAns?.choice ?? null;
+      const propAns = readNoulAnswer(answers.needs_prop);
+      const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
+      const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
+      if (config2.features.dynamicModuleRouter) {
+        const sorted = [...modules].filter((m) => m.enabled && m.mode === "dynamic" && m.content.trim()).sort((a, b) => b.priority - a.priority);
+        for (const mod of sorted) {
+          const lastUsed = session.meta.moduleCooldowns[mod.id] ?? -999;
+          if (turn - lastUsed < mod.cooldownTurns)
+            continue;
+          let matched = false;
+          if (mod.trigger === "needs_prop") {
+            matched = Boolean(propAns && propAns.probability >= Math.max(config2.thresholds.moduleRoute, mod.minConfidence));
+          } else if (sceneMode && mod.trigger === sceneMode) {
+            matched = !modeAns || modeAns.confidence >= Math.max(config2.thresholds.moduleRoute, mod.minConfidence);
+          }
+          if (matched) {
+            directiveLines.push(mod.content.slice(0, mod.maxChars));
+            injectedModules.push(mod.id);
+            session.meta.moduleCooldowns[mod.id] = turn;
+            if (injectedModules.length >= 2)
+              break;
+          }
+        }
+      }
+      if (config2.features.slowBurnGatekeeper && intimacyAns && intimacyAns.probability >= config2.thresholds.intimacyGate && String(presetVars.intimacy_gate ?? "earned") === "earned") {
+        const present = session.story.cast.characters.filter((c) => c.presence === "present");
+        const bestBond = Math.max(0, ...present.map((c) => c.meters.bond?.value ?? 0));
+        const bestSpark = Math.max(0, ...present.map((c) => c.meters.spark?.value ?? 0));
+        const sexPace = String(presetVars.sex_pace ?? "normal");
+        const minTurns = SEX_PACE_MIN_TURNS[sexPace] ?? 4;
+        if (present.length > 0 && (bestBond < config2.intimacyThresholds.minBond || bestSpark < config2.intimacyThresholds.minSpark)) {
+          directiveLines.push(`[Slow-Burn Gate] Keep escalation earned: Bond/Spark thresholds (${config2.intimacyThresholds.minBond}/${config2.intimacyThresholds.minSpark}) are not met yet. Lean into tension, deflection, or emotional footing instead.`);
+        } else if (session.meta.intimacyTurnCount > 0 && session.meta.intimacyTurnCount < minTurns) {
+          directiveLines.push(`[Slow-Burn Pacing] Active sex_pace is '${sexPace}'. Linger on the current stage without rushing ahead.`);
+        }
+      }
+      if (timerAns && timerAns.probability >= config2.thresholds.timerTrigger) {
+        const topTimer = session.story.world.activeTimers[0];
+        if (topTimer) {
+          directiveLines.push(`[World Momentum] This beat can naturally advance the timer: "${topTimer.label}".`);
+        }
+      }
+      appendDecisionLog(session, {
+        id: `dec_${Date.now()}_pre`,
+        at: new Date().toISOString(),
+        turn,
+        phase: "pre",
+        model: response?.model ?? null,
+        durationMs: Date.now() - started,
+        ok: true,
+        summary: `mode=${sceneMode ?? "none"}, mods=[${injectedModules.join(",")}]`,
+        errorCode: null
+      });
+    } catch (err) {
+      appendDecisionLog(session, {
+        id: `dec_${Date.now()}_pre_err`,
+        at: new Date().toISOString(),
+        turn,
+        phase: "pre",
+        model: null,
+        durationMs: Date.now() - started,
+        ok: false,
+        summary: "Pre-turn Decision skipped",
+        errorCode: err instanceof Error ? err.name || "ERROR" : "ERROR"
+      });
+    }
+  }
+  if (config2.features.surpriseRoller && config2.ownership.surprise === "managed") {
+    surpriseSource = pickSurpriseSource(config2, input.random);
+    if (surpriseSource) {
+      directiveLines.push(`[Surprise Beat] Weave one grounded, character-true surprise rooted in: ${surpriseSource}.`);
+    }
+  }
+  if (directiveLines.length === 0) {
+    return {
+      result: { messages: messages2 },
+      skippedReason: null,
+      isOoc,
+      sceneMode,
+      injectedModules,
+      diceRoll,
+      surpriseSource
+    };
+  }
+  const compactState = buildCompactStateLine(session);
+  const blockText = [
+    "[Weft Companion Director]",
+    ...compactState ? [compactState] : [],
+    ...directiveLines
+  ].join(`
 `);
+  const insertion = insertDirectorBlock(messages2, blockText);
+  return {
+    result: {
+      messages: insertion.messages,
+      breakdown: insertion.inserted ? insertion.breakdown.map((b) => ({ messageIndex: b.messageIndex, name: "Weft Companion Director" })) : undefined
+    },
+    skippedReason: null,
+    isOoc,
+    sceneMode,
+    injectedModules,
+    diceRoll,
+    surpriseSource
+  };
+}
+// src/v4/director/postTurn.ts
+function readFallSpeed(presetVars) {
+  const raw = String(presetVars.fall_speed ?? "slow").toLowerCase();
+  if (raw === "realistic" || raw === "slow" || raw === "moderate" || raw === "fast") {
+    return raw;
+  }
+  return "slow";
+}
+async function runPostTurnPipeline(input) {
+  const { host, session, config: config2, presetVars, sourceId, messageId, content, userMessage } = input;
+  if (!config2.enabled || !content.trim()) {
+    return {
+      applied: false,
+      warnings: [],
+      deterministicTurn: session.story.turn,
+      auditsAdded: 0,
+      metersAdjusted: 0
+    };
+  }
+  session.meta.verifiedChoiceTap = null;
+  const parsed = parseWeftTurn(content);
+  const nextTurn = session.story.turn + 1;
+  const reconciled = reconcileStoryTurn(session.story, parsed, nextTurn, {
+    sourceId
+  });
+  if (!reconciled.applied) {
+    return {
+      applied: false,
+      warnings: reconciled.warnings,
+      deterministicTurn: session.story.turn,
+      auditsAdded: 0,
+      metersAdjusted: 0
+    };
+  }
+  session.story = reconciled.state;
+  let auditsAdded = 0;
+  for (const roll of parsed.rpg.dice) {
+    if (roll.arithmeticValid === false) {
+      appendAuditFlag(session, {
+        id: `aud_${nextTurn}_dice_${auditsAdded}`,
+        turn: nextTurn,
+        kind: "dice_arithmetic",
+        message: `${roll.who ?? "Roll"}: ${roll.roll ?? "?"} + ${roll.modifier ?? "?"} != ${roll.total ?? "?"}`,
+        confidence: 1,
+        dismissed: false
+      });
+      auditsAdded++;
+    }
+  }
+  for (const disc of session.story.rpg.formulaDiscrepancies) {
+    appendAuditFlag(session, {
+      id: `aud_${nextTurn}_formula_${disc.resource}`,
+      turn: nextTurn,
+      kind: "formula",
+      message: `${disc.resource.toUpperCase()} max reported ${disc.reported}, expected ${disc.expected}`,
+      confidence: 1,
+      dismissed: false
+    });
+    auditsAdded++;
+  }
+  if (messageId) {
+    recordCheckpoint(session, messageId, session.story);
+  }
+  input.onImmediateUpdate?.();
+  const budgets = effectiveDecisionBudgets(config2);
+  const canEvaluate = budgets.enablePost && Boolean(host.decisions?.evaluate) && (config2.ownership.relations === "assisted" || config2.ownership.relations === "managed" || budgets.enableAudits);
+  let metersAdjusted = 0;
+  if (canEvaluate && host.decisions?.evaluate) {
+    const present = session.story.cast.characters.filter((c) => c.presence === "present");
+    const primaryNpc = present[0] ?? null;
+    const observedKeys = new Set((reconciled.changes?.observedMeters ?? []).map((o) => `${o.characterId}:${o.meter}`));
+    const questions = {};
+    if (primaryNpc && (config2.ownership.relations === "assisted" || config2.ownership.relations === "managed")) {
+      if (!observedKeys.has(`${primaryNpc.id}:bond`) && !primaryNpc.locks.bond) {
+        questions.bond_shift = {
+          type: "score",
+          criteria: ["Strong setback", "No real shift", "Small warmth", "Noticeable trust", "Deep connection"]
+        };
+      }
+      if (!observedKeys.has(`${primaryNpc.id}:spark`) && !primaryNpc.locks.spark) {
+        questions.spark_shift = {
+          type: "score",
+          criteria: ["Cold", "No spark shift", "Slight tension", "Clear pull", "Charged"]
+        };
+      }
+      questions.is_milestone = {
+        type: "noul",
+        criteria: {
+          true: "This turn marks a major turning point or milestone between the player and the focus character.",
+          false: "This is an ordinary incremental scene beat."
+        }
+      };
+    }
+    if (budgets.enableAudits) {
+      questions.audit_godmode = {
+        type: "noul",
+        criteria: {
+          true: "The assistant invented unprompted dialogue, choices, or internal decisions for the player.",
+          false: "The assistant respected player agency."
+        }
+      };
+      questions.audit_omniscience = {
+        type: "noul",
+        criteria: {
+          true: "An NPC spoke or acted on secret knowledge they could not plausibly have learned.",
+          false: "NPC knowledge stayed plausible."
+        }
+      };
+      questions.audit_address_slip = {
+        type: "noul",
+        criteria: {
+          true: "A character used an inconsistent or prematurely intimate name/honorific.",
+          false: "Forms of address stayed consistent."
+        }
+      };
+      questions.audit_backbone_fold = {
+        type: "noul",
+        criteria: {
+          true: "A stubborn or guarded NPC folded unrealistically fast to please the player.",
+          false: "NPC temperament stayed grounded."
+        }
+      };
+    }
+    if (Object.keys(questions).length > 0) {
+      const started = Date.now();
+      try {
+        const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
+          connection_id: config2.decisionConnectionId || undefined,
+          model: config2.decisionModel || undefined,
+          state: {
+            playerInput: userMessage.slice(0, 800),
+            assistantTail: content.slice(-2400),
+            focusNpc: primaryNpc?.name ?? null
+          },
+          questions
+        }, { timeoutMs: budgets.postTurnMs });
+        const answers = response?.answers ?? {};
+        const fallSpeed = readFallSpeed(presetVars);
+        const milestoneAns = readNoulAnswer(answers.is_milestone);
+        const milestone = Boolean(milestoneAns && milestoneAns.probability >= config2.thresholds.milestone);
+        if (primaryNpc) {
+          for (const [qKey, meter] of [
+            ["bond_shift", "bond"],
+            ["spark_shift", "spark"]
+          ]) {
+            if (!questions[qKey])
+              continue;
+            const scoreAns = readScoreAnswer(answers[qKey]);
+            if (!scoreAns)
+              continue;
+            const rawDelta = Math.round(scoreAns.score - 1);
+            if (rawDelta === 0)
+              continue;
+            const currentMeter = primaryNpc.meters[meter];
+            const decision = evaluateMeterProposal({
+              meter,
+              previous: currentMeter,
+              turn: nextTurn,
+              ownership: config2.ownership.relations,
+              locked: Boolean(primaryNpc.locks[meter]),
+              speed: fallSpeed,
+              delta: rawDelta,
+              milestone,
+              explicitReadingThisTurn: observedKeys.has(`${primaryNpc.id}:${meter}`)
+            });
+            if (decision.appliedDelta !== 0 && decision.next !== null) {
+              primaryNpc.meters[meter] = {
+                ...decision.next,
+                stage: relationshipStage(meter, decision.next.value)
+              };
+              primaryNpc.lastUpdatedTurn = nextTurn;
+              metersAdjusted++;
+            }
+          }
+        }
+        const auditMap = [
+          ["audit_godmode", "godmode", "Possible player agency override"],
+          ["audit_omniscience", "omniscience", "Possible NPC omniscience slip"],
+          ["audit_address_slip", "address_slip", "Possible form-of-address slip"],
+          ["audit_backbone_fold", "backbone_fold", "Possible NPC backbone fold"]
+        ];
+        for (const [qKey, kind, label] of auditMap) {
+          const ans = readNoulAnswer(answers[qKey]);
+          if (ans && ans.probability >= config2.thresholds.auditFlag) {
+            appendAuditFlag(session, {
+              id: `aud_${nextTurn}_${kind}`,
+              turn: nextTurn,
+              kind,
+              message: label,
+              confidence: Number(ans.probability.toFixed(2)),
+              dismissed: false
+            });
+            auditsAdded++;
+          }
+        }
+        appendDecisionLog(session, {
+          id: `dec_${Date.now()}_post`,
+          at: new Date().toISOString(),
+          turn: nextTurn,
+          phase: "post",
+          model: response?.model ?? null,
+          durationMs: Date.now() - started,
+          ok: true,
+          summary: `meters=${metersAdjusted}, audits=${auditsAdded}`,
+          errorCode: null
+        });
+      } catch (err) {
+        appendDecisionLog(session, {
+          id: `dec_${Date.now()}_post_err`,
+          at: new Date().toISOString(),
+          turn: nextTurn,
+          phase: "post",
+          model: null,
+          durationMs: Date.now() - started,
+          ok: false,
+          summary: "Post-turn Decision skipped",
+          errorCode: err instanceof Error ? err.name || "ERROR" : "ERROR"
+        });
+      }
+    }
+  }
+  return {
+    applied: true,
+    warnings: reconciled.warnings,
+    deterministicTurn: nextTurn,
+    auditsAdded,
+    metersAdjusted
+  };
+}
+// src/v4/backendHelpers.ts
+async function runPostTurnDirectorSafe(input) {
+  try {
+    return await runPostTurnPipeline(input);
+  } catch (err) {
+    input.host.log.error("[Weft Companion v4] Post-turn pipeline error:", err);
+    return {
+      applied: false,
+      warnings: ["POST_TURN_ERROR"],
+      deterministicTurn: input.session.story.turn,
+      auditsAdded: 0,
+      metersAdjusted: 0
+    };
   }
 }
 
-// src/backend.ts
-var ARCS = ["setup", "escalation", "complication", "crisis", "resolution"];
-var PHASES = ["Early Simmer", "Building", "Midpoint Tension", "Climax", "Breather"];
-var TIMER_KINDS = ["thread", "seed", "timer"];
-var store = new WeftStore(spindle);
-var activeChatId = "";
-var lastUserMessage = new Map;
-var warnedEmptyPayload = false;
-store.ready.then(() => spindle.log.info("[Weft Companion] Loaded and initialized."));
-if (typeof spindle.registerMacro === "function") {
-  spindle.registerMacro("weft_state", async (ctx) => {
-    await store.ready;
-    const id = ctx?.chatId ?? activeChatId;
-    if (!id)
-      return "";
-    return store.formatCompactState(await store.getChatState(id));
-  });
-}
-spindle.registerInterceptor(async (messages, context) => {
-  if (context.chatId)
-    activeChatId = context.chatId;
-  const lastUser = [...messages].reverse().find((m) => m.role === "user");
-  if (context.chatId && lastUser && typeof lastUser.content === "string") {
-    lastUserMessage.set(context.chatId, lastUser.content.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, "").trim());
+// src/v4/backendApp.ts
+function attachWeftV4Backend(host) {
+  const store2 = new WeftV4Store(host.storage);
+  const lifecycle2 = new GenerationLifecycleTracker;
+  const diagnostics = new Diagnostics(60);
+  const presetCache = new Map;
+  const lastPostUserMsg = new Map;
+  let activeChatId = "";
+  const caps = detectCapabilities(host.host?.capabilities);
+  diagnostics.record("backend", "ready", "V4_STARTED");
+  diagnostics.record("decisions", host.decisions?.evaluate ? "connected" : "unavailable", host.decisions?.evaluate ? "API_PRESENT" : "API_MISSING");
+  diagnostics.record("preset", host.presets?.getActive ? "connected" : "unavailable", host.presets?.getActive ? "API_PRESENT" : "API_MISSING");
+  function subscribe(eventName, handler) {
+    if (host.events?.on)
+      return host.events.on(eventName, handler);
+    if (host.on)
+      return host.on(eventName, handler);
+    return;
   }
-  return handlePreTurnIntercept(spindle, store, messages, context);
-}, 50);
-if (typeof spindle.registerMessageContentProcessor === "function") {
-  spindle.registerMessageContentProcessor(async (content, ctx) => {
-    const cfg = store.getConfig();
-    if (!cfg.enabled || !cfg.features.xmlAutoHealer || ctx?.role === "user")
-      return content;
-    const { text } = healWeftXml(content);
-    return text;
-  });
-}
-var subscribeEvent = (eventName, handler) => {
-  if (spindle.events?.on)
-    return spindle.events.on(eventName, handler);
-  if (spindle.on)
-    return spindle.on(eventName, handler);
-  return;
-};
-subscribeEvent("GENERATION_ENDED", async (payload) => {
-  await store.ready;
-  const kind = String(payload?.generationType ?? payload?.type ?? "").toLowerCase();
-  if (payload?.quiet === true || kind === "quiet" || kind === "impersonate")
-    return;
-  const chatId = payload?.chatId ?? activeChatId;
-  if (!chatId)
-    return;
-  activeChatId = chatId;
-  const content = payload?.content ?? payload?.text ?? "";
-  if (!content.trim() && !warnedEmptyPayload) {
-    warnedEmptyPayload = true;
-    spindle.log.warn("[Weft Companion] GENERATION_ENDED carried no message text, so state tracking is idle. Payload keys:", Object.keys(payload ?? {}));
+  async function refreshPreset(chatId, explicitPresetId) {
+    const snap = await readActivePresetSnapshot(host, chatId || undefined, explicitPresetId);
+    const key = chatId || "__default__";
+    presetCache.set(key, snap);
+    if (snap.error) {
+      diagnostics.record("preset", "degraded", snap.error.slice(0, 40).toUpperCase().replace(/[^A-Z0-9_]/g, "_"));
+    } else if (snap.presetId) {
+      diagnostics.record("preset", "connected", snap.hasNpcLives ? "WEFT_V141" : snap.isWeft ? "WEFT_OK" : "NON_WEFT");
+    } else {
+      diagnostics.record("preset", "unknown", "NO_PRESET");
+    }
+    return snap;
   }
-  await handlePostTurn(spindle, store, {
-    chatId,
-    messageId: payload?.messageId,
-    content,
-    userMessage: lastUserMessage.get(chatId) ?? "",
-    userId: payload?.userId
-  });
-});
-subscribeEvent("PRESET_CHANGED", async (payload) => {
-  await store.ready;
-  if (!activeChatId)
-    return;
-  const state = await store.getChatState(activeChatId);
-  await syncFromActivePreset(spindle, state, store.getConfig(), payload?.presetId);
-  await store.saveChatState(state);
-  spindle.sendToFrontend({ type: "state_updated", chatId: activeChatId, state });
-});
-spindle.onFrontendMessage(async (payload, userId) => {
-  if (!payload || typeof payload !== "object")
-    return;
-  await store.ready;
-  const placeholder = payload.type === "get_state" && !payload.chatId && !activeChatId;
-  const chatId = payload.chatId || activeChatId || (placeholder ? "default" : "");
-  const chatless = payload.type === "update_config" || payload.type === "save_modules" || payload.type === "test_decision";
-  if (!chatId && !chatless)
-    return;
-  if (chatId && !placeholder)
+  function getCachedPreset(chatId) {
+    return presetCache.get(chatId || "__default__") ?? emptyPresetSnapshot(null);
+  }
+  function buildPayload(type, session, preset2) {
+    const config2 = store2.getConfig();
+    const conflicts2 = detectPresetConflicts(preset2, config2);
+    const minute = session.story.world.clock?.minuteOfDay ?? null;
+    return {
+      type,
+      chatId: session.chatId,
+      version: COMPANION_VERSION,
+      config: config2,
+      modules: store2.getModules(),
+      publicView: buildPublicStoryView(session.story),
+      rawCast: session.story.cast,
+      rawWorld: session.story.world,
+      rawRpg: session.story.rpg,
+      rawCodex: session.story.codex,
+      rawComms: session.story.communications,
+      deadlines: minute !== null ? questDeadlines(session.story.rpg, minute) : [],
+      decisionLog: session.decisionLog,
+      auditFlags: session.auditFlags,
+      preset: {
+        presetId: preset2.presetId,
+        presetName: preset2.presetName,
+        source: preset2.source,
+        cacheRevision: preset2.cacheRevision,
+        isWeft: preset2.isWeft,
+        versionHint: preset2.versionHint,
+        hasNpcLives: preset2.hasNpcLives,
+        error: preset2.error,
+        variables: preset2.readings.map((r) => ({
+          blockId: r.definition.blockId,
+          blockName: r.definition.blockName,
+          name: r.definition.name,
+          type: r.definition.type,
+          label: r.definition.label,
+          description: r.definition.description,
+          value: r.value,
+          defaultValue: r.definition.defaultValue,
+          source: r.source,
+          options: r.definition.options,
+          min: r.definition.min,
+          max: r.definition.max,
+          step: r.definition.step
+        }))
+      },
+      conflicts: conflicts2,
+      backups: store2.getBackups().map((b) => ({
+        id: b.id,
+        createdAt: b.createdAt,
+        kind: b.kind,
+        reason: b.reason
+      })),
+      diagnostics: diagnostics.snapshot(),
+      capabilities: {
+        decisions: Boolean(host.decisions?.evaluate),
+        presets: Boolean(host.presets?.getActive),
+        chat: Boolean(host.chat?.getMessages),
+        decisionsV1: caps.decisions
+      }
+    };
+  }
+  function pushUpdate(session, userId, type = "state_updated") {
+    const preset2 = getCachedPreset(session.chatId);
+    host.sendToFrontend(buildPayload(type, session, preset2), userId);
+  }
+  if (typeof host.registerMacro === "function") {
+    host.registerMacro("weft_state", async (ctx) => {
+      await store2.ready;
+      const id = ctx?.chatId ?? activeChatId;
+      if (!id)
+        return "";
+      const session = await store2.getSession(id);
+      const w = session.story.world;
+      const bits = [];
+      if (w.clock)
+        bits.push(w.clock.raw);
+      if (w.place)
+        bits.push(w.place.raw);
+      if (w.arc || w.phase)
+        bits.push(`${w.arc ?? "?"}/${w.phase ?? "?"}`);
+      const present = session.story.cast.characters.filter((c) => c.presence === "present").map((c) => c.name);
+      if (present.length)
+        bits.push(`Present: ${present.join(", ")}`);
+      return bits.join(" | ");
+    });
+  }
+  host.registerInterceptor(async (messages2, context) => {
+    await store2.ready;
+    const chatId = context.chatId ?? activeChatId;
+    if (!chatId)
+      return { messages: messages2 };
     activeChatId = chatId;
-  switch (payload.type) {
-    case "get_state": {
-      const state = await store.getChatState(chatId);
-      await syncFromActivePreset(spindle, state, store.getConfig());
-      if (!placeholder)
-        await store.saveChatState(state);
-      spindle.sendToFrontend({
-        type: "init_state",
-        chatId,
-        state,
-        config: store.getConfig(),
-        modules: store.getModules(),
-        decisionsSupported: Boolean(spindle.decisions?.evaluate)
-      }, userId);
-      break;
+    const session = await store2.getSession(chatId);
+    const preset2 = presetCache.get(chatId) ?? await refreshPreset(chatId, context.presetId ?? null);
+    const genType = String(context.generationType ?? "normal");
+    const lastUser = [...messages2].reverse().find((m) => m.role === "user" && m.__isChatHistory !== false);
+    const userText = lastUser && typeof lastUser.content === "string" ? lastUser.content : "";
+    if (userText)
+      lastPostUserMsg.set(chatId, userText);
+    lifecycle2.beginFromInterceptor({
+      chatId,
+      generationType: genType,
+      userMessage: userText,
+      verifiedTap: session.meta.verifiedChoiceTap ? {
+        actionId: session.meta.verifiedChoiceTap.actionId,
+        text: session.meta.verifiedChoiceTap.text,
+        kind: session.meta.verifiedChoiceTap.kind,
+        modifier: session.meta.verifiedChoiceTap.modifier
+      } : null
+    });
+    const outcome = await runPreTurnDirector({
+      host,
+      session,
+      config: store2.getConfig(),
+      modules: store2.getModules(),
+      presetVars: preset2.byName,
+      messages: messages2,
+      context
+    });
+    diagnostics.record("interceptor", outcome.skippedReason ? "ready" : "working", outcome.skippedReason ?? "DIRECTOR_APPLIED");
+    if (outcome.diceRoll || outcome.injectedModules.length > 0 || outcome.isOoc) {
+      await store2.saveSession(session);
     }
-    case "test_decision": {
-      spindle.sendToFrontend({ type: "decision_test", result: await testDecision(spindle, store.getConfig()) }, userId);
-      break;
+    return outcome.result;
+  }, 50);
+  subscribe("GENERATION_STARTED", (payload) => {
+    lifecycle2.attachStarted({
+      generationId: typeof payload.generationId === "string" ? payload.generationId : undefined,
+      chatId: typeof payload.chatId === "string" ? payload.chatId : undefined,
+      targetMessageId: typeof payload.targetMessageId === "string" ? payload.targetMessageId : undefined,
+      targetSwipeId: typeof payload.targetSwipeId === "number" ? payload.targetSwipeId : undefined,
+      backgroundSwipe: Boolean(payload.backgroundSwipe)
+    });
+  });
+  subscribe("GENERATION_STOPPED", (payload) => {
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    const genId = typeof payload.generationId === "string" ? payload.generationId : undefined;
+    if (chatId)
+      lifecycle2.discard(chatId, genId);
+    diagnostics.record("generation", "ready", "STOPPED_DISCARDED");
+  });
+  subscribe("GENERATION_ENDED", async (payload) => {
+    await store2.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    const genId = typeof payload.generationId === "string" ? payload.generationId : undefined;
+    const tx = lifecycle2.consumeEnded({ generationId: genId, chatId });
+    if (payload.error) {
+      diagnostics.record("generation", "degraded", "GENERATION_ERROR");
+      return;
     }
-    case "sync_preset": {
-      const state = await store.getChatState(chatId);
-      const info = await syncFromActivePreset(spindle, state, store.getConfig());
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      if (info.connected)
-        spindle.toast?.(`Synced with "${info.presetName}"`, "success", userId);
-      else
-        spindle.toast?.("No active preset found", "warning", userId);
-      break;
+    if (!chatId)
+      return;
+    activeChatId = chatId;
+    if (tx && !shouldTrackGeneration(tx)) {
+      diagnostics.record("generation", "ready", "IGNORED_NON_STORY");
+      return;
     }
-    case "update_config": {
-      const next = normalizeConfig(payload.config);
-      await store.saveConfig(next);
-      spindle.sendToFrontend({ type: "config_updated", config: store.getConfig() }, userId);
-      if (chatId) {
-        const state = await store.getChatState(chatId);
-        await syncFromActivePreset(spindle, state, store.getConfig());
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
+    const content = typeof payload.content === "string" ? payload.content : "";
+    if (!content.trim()) {
+      diagnostics.record("parser", "degraded", "EMPTY_GENERATION_CONTENT");
+      return;
+    }
+    const messageId = typeof payload.messageId === "string" ? payload.messageId : tx?.targetMessageId ?? undefined;
+    const session = await store2.getSession(chatId);
+    const kind = String(tx?.generationType ?? "normal").toLowerCase();
+    if ((kind === "regenerate" || kind === "swipe") && messageId) {
+      const prior = findCheckpointBefore(session, messageId);
+      if (prior) {
+        session.story = prior;
       }
-      break;
     }
-    case "save_modules": {
-      await store.saveModules(payload.modules);
-      spindle.sendToFrontend({ type: "modules_updated", modules: store.getModules() }, userId);
-      spindle.toast?.("Saved dynamic modules", "success", userId);
-      break;
-    }
-    case "set_weft_vars": {
-      const state = await store.getChatState(chatId);
-      const patch = {};
-      for (const [k, v] of Object.entries(payload.vars ?? {})) {
-        if (isWeftVarKey(k))
-          patch[k] = v;
+    const preset2 = presetCache.get(chatId) ?? await refreshPreset(chatId);
+    const sourceId = buildSourceId(messageId, tx?.targetSwipeId ?? null, genId ?? `turn-${Date.now()}`);
+    const outcome = await runPostTurnDirectorSafe({
+      host,
+      session,
+      config: store2.getConfig(),
+      presetVars: preset2.byName,
+      sourceId,
+      messageId,
+      content,
+      userMessage: tx?.userMessage || lastPostUserMsg.get(chatId) || "",
+      onImmediateUpdate: () => {
+        diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
+        pushUpdate(session);
       }
-      if (Object.keys(patch).length === 0)
-        break;
-      state.weftVars = { ...state.weftVars, ...patch };
-      const res = await pushVarsToActivePreset(spindle, state, patch);
-      if (res.ok)
-        await syncFromActivePreset(spindle, state, store.getConfig());
-      else
-        spindle.toast?.(`Not written to preset (${res.error}); applied to Companion only until the next sync.`, "warning", userId);
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
+    });
+    await store2.saveSession(session);
+    if (outcome.applied) {
+      pushUpdate(session);
     }
-    case "save_vars_as_default": {
-      const state = await store.getChatState(chatId);
-      const cfg = store.getConfig();
-      await store.saveConfig({ ...cfg, defaultWeftVars: { ...state.weftVars }, defaultsSaved: true });
-      spindle.sendToFrontend({ type: "config_updated", config: store.getConfig() }, userId);
-      spindle.toast?.("Saved current Weft vars as default", "success", userId);
-      break;
-    }
-    case "reset_chat_vars": {
-      const cfg = store.getConfig();
-      if (!cfg.defaultsSaved) {
-        spindle.toast?.('Press "Save Default" first so Reset knows what to restore.', "warning", userId);
-        break;
-      }
-      const state = await store.getChatState(chatId);
-      state.weftVars = { ...cfg.defaultWeftVars };
-      const res = await pushVarsToActivePreset(spindle, state, state.weftVars);
-      if (res.ok)
-        await syncFromActivePreset(spindle, state, cfg);
-      else
-        spindle.toast?.(`Not written to preset (${res.error})`, "warning", userId);
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
-    }
-    case "set_arc_phase": {
-      const state = await store.getChatState(chatId);
-      if (ARCS.includes(payload.arc))
-        state.arc = payload.arc;
-      if (PHASES.includes(payload.phase))
-        state.phase = payload.phase;
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
-    }
-    case "upsert_npc": {
-      const state = await store.getChatState(chatId);
-      const name = String(payload.name ?? "").trim();
-      if (!name)
-        break;
-      const str = (v) => typeof v === "string" ? v : undefined;
-      const existing = state.npcs[name];
-      state.npcs[name] = {
-        name,
-        role: str(payload.role) ?? existing?.role ?? "Cast",
-        address: str(payload.address) ?? existing?.address ?? name,
-        mood: str(payload.mood) ?? existing?.mood ?? "Neutral",
-        want: str(payload.want) ?? existing?.want ?? "",
-        secret: str(payload.secret) ?? existing?.secret,
-        bond: typeof payload.bond === "number" ? clampMeter(payload.bond) : existing?.bond ?? 20,
-        spark: typeof payload.spark === "number" ? clampMeter(payload.spark) : existing?.spark ?? 10,
-        heat: typeof payload.heat === "number" ? clampMeter(payload.heat) : existing?.heat ?? 0,
-        color: str(payload.color) ?? existing?.color ?? pickNpcColor(name),
-        present: typeof payload.present === "boolean" ? payload.present : existing?.present ?? true,
-        lastUpdatedTurn: state.turnCount
-      };
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
-    }
-    case "nudge_npc_meter": {
-      const state = await store.getChatState(chatId);
-      const npc = state.npcs[String(payload.name ?? "")];
-      const field = payload.field;
-      const delta = Number(payload.delta ?? 0);
-      if (npc && (field === "bond" || field === "spark" || field === "heat") && Number.isFinite(delta)) {
-        npc[field] = clampMeter(npc[field] + delta);
-        npc.lastUpdatedTurn = state.turnCount;
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      }
-      break;
-    }
-    case "delete_npc": {
-      const state = await store.getChatState(chatId);
-      const name = String(payload.name ?? "");
-      if (state.npcs[name]) {
-        delete state.npcs[name];
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      }
-      break;
-    }
-    case "add_timer": {
-      const state = await store.getChatState(chatId);
-      const label = String(payload.label ?? "").trim();
-      if (!label)
-        break;
-      const kind = TIMER_KINDS.includes(payload.kind) ? payload.kind : "timer";
-      state.timers.unshift({ id: uid(kind), label, kind, resolved: false, createdAtTurn: state.turnCount });
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
-    }
-    case "toggle_timer": {
-      const state = await store.getChatState(chatId);
-      const timer = state.timers.find((t) => t.id === payload.id);
-      if (timer) {
-        timer.resolved = !timer.resolved;
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      }
-      break;
-    }
-    case "delete_codex_entry": {
-      const state = await store.getChatState(chatId);
-      if (payload.collection === "items")
-        state.items = state.items.filter((i) => i.id !== payload.id);
-      if (payload.collection === "props")
-        state.props = state.props.filter((p) => p.id !== payload.id);
-      if (payload.collection === "lore")
-        state.lore = state.lore.filter((l) => l.term !== payload.id);
-      await store.saveChatState(state);
-      spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      break;
-    }
-    case "dismiss_flag": {
-      const state = await store.getChatState(chatId);
-      const flag = state.lastTelemetry?.auditFlags.find((f) => f.code === payload.code);
-      if (flag) {
-        flag.dismissed = true;
-        await store.saveChatState(state);
-        spindle.sendToFrontend({ type: "state_updated", chatId, state }, userId);
-      }
-      break;
-    }
-    default:
-      break;
+  });
+  async function rebuildChatQuick(chatId, messages2) {
+    if (!messages2 && !host.chat?.getMessages)
+      return;
+    const list = messages2 ?? await host.chat.getMessages(chatId);
+    const session = await store2.getSession(chatId);
+    const recovered = recoverStoryFromMessages(list, { mode: "full" });
+    session.story = recovered.story;
+    await store2.saveSession(session);
+    diagnostics.record("recovery", "ready", `REBUILT_${recovered.appliedTurns}`);
+    pushUpdate(session);
   }
-});
+  subscribe("MESSAGE_SWIPED", async (payload) => {
+    await store2.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    if (!chatId)
+      return;
+    const action = String(payload.action ?? "");
+    if (action === "navigated" || action === "deleted") {
+      await rebuildChatQuick(chatId);
+    }
+  });
+  subscribe("MESSAGE_EDITED", async (payload) => {
+    await store2.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    if (!chatId)
+      return;
+    await rebuildChatQuick(chatId);
+  });
+  subscribe("MESSAGE_DELETED", async (payload) => {
+    await store2.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
+    if (!chatId)
+      return;
+    await rebuildChatQuick(chatId);
+  });
+  subscribe("CHAT_SWITCHED", async (payload) => {
+    await store2.ready;
+    const chatId = typeof payload.chatId === "string" ? payload.chatId : "";
+    if (!chatId)
+      return;
+    activeChatId = chatId;
+    const session = await store2.getSession(chatId);
+    await refreshPreset(chatId);
+    pushUpdate(session, undefined, "init_state");
+  });
+  subscribe("PRESET_CHANGED", async (payload) => {
+    await store2.ready;
+    if (!activeChatId)
+      return;
+    const presetId = typeof payload.presetId === "string" ? payload.presetId : null;
+    await refreshPreset(activeChatId, presetId);
+    const session = await store2.getSession(activeChatId);
+    pushUpdate(session);
+  });
+  host.onFrontendMessage(async (payload, userId) => {
+    if (!payload || typeof payload !== "object")
+      return;
+    await store2.ready;
+    const type = String(payload.type ?? "");
+    const incomingChatId = typeof payload.chatId === "string" ? payload.chatId : "";
+    const placeholder = type === "get_state" && !incomingChatId && !activeChatId;
+    const chatId = incomingChatId || activeChatId || (placeholder ? "__preview__" : "");
+    if (chatId && !placeholder)
+      activeChatId = chatId;
+    switch (type) {
+      case "get_state": {
+        const session = chatId === "__preview__" ? createChatSession("__preview__") : await store2.getSession(chatId);
+        await refreshPreset(chatId === "__preview__" ? "" : chatId);
+        pushUpdate(session, userId, "init_state");
+        return;
+      }
+      case "update_config": {
+        await store2.saveConfig(payload.config);
+        if (chatId) {
+          const session = await store2.getSession(chatId);
+          pushUpdate(session, userId);
+        }
+        return;
+      }
+      case "save_modules": {
+        await store2.saveModules(payload.modules);
+        if (chatId) {
+          const session = await store2.getSession(chatId);
+          pushUpdate(session, userId);
+        }
+        return;
+      }
+      case "set_preset_vars": {
+        const snap = await refreshPreset(chatId);
+        if (!snap.presetId || !Array.isArray(payload.changes))
+          return;
+        const result = await applyPresetVariableChanges(host, store2, snap.presetId, payload.changes, "Companion preset variable update");
+        if (result.snapshot)
+          presetCache.set(chatId || "__default__", result.snapshot);
+        host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? `Updated ${result.appliedCount} setting(s).` : result.error ?? "Update failed" }, userId);
+        const session = await store2.getSession(chatId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "merge_conflicts": {
+        const snap = await refreshPreset(chatId);
+        const report = detectPresetConflicts(snap, store2.getConfig());
+        const fixes = Array.isArray(payload.fixes) && payload.fixes.length > 0 ? payload.fixes : report.proposedFixes;
+        if (!snap.presetId || !fixes.length) {
+          host.sendToFrontend({ type: "toast", level: "info", text: "No automatic conflict changes needed." }, userId);
+          return;
+        }
+        const result = await applyPresetVariableChanges(host, store2, snap.presetId, fixes, "Merge & Fix Conflicts");
+        if (result.snapshot)
+          presetCache.set(chatId || "__default__", result.snapshot);
+        host.sendToFrontend({
+          type: "toast",
+          level: result.ok ? "ok" : "error",
+          text: result.ok ? `Merged ${result.appliedCount} change(s) with backup.` : result.error ?? "Merge failed"
+        }, userId);
+        const session = await store2.getSession(chatId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "restore_backup": {
+        const backupId = typeof payload.backupId === "string" ? payload.backupId : "";
+        const backup = store2.getBackupById(backupId);
+        if (!backup)
+          return;
+        if (backup.kind === "preset") {
+          const result = await restorePresetFromBackup(host, store2, backupId);
+          if (result.snapshot)
+            presetCache.set(chatId || "__default__", result.snapshot);
+          host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? "Preset backup restored." : result.error ?? "Restore failed" }, userId);
+        }
+        const session = await store2.getSession(chatId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "test_decision": {
+        if (!host.decisions?.evaluate) {
+          host.sendToFrontend({ type: "decision_test", ok: false, message: "Decisions API not available." }, userId);
+          return;
+        }
+        const cfg = store2.getConfig();
+        const started = Date.now();
+        try {
+          const res = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
+            connection_id: cfg.decisionConnectionId || undefined,
+            model: cfg.decisionModel || undefined,
+            state: "Health check: player waves hello at a quiet train station.",
+            questions: {
+              ping: {
+                type: "noul",
+                criteria: {
+                  true: "A friendly greeting occurred.",
+                  false: "No greeting occurred."
+                }
+              }
+            }
+          }, { timeoutMs: 8000 });
+          const ans = readNoulAnswer(res?.answers?.ping);
+          if (!ans)
+            throw new Error("Decision response missing valid noul score");
+          const session = chatId ? await store2.getSession(chatId) : createChatSession("__test__");
+          appendDecisionLog(session, {
+            id: `dec_${Date.now()}_test`,
+            at: new Date().toISOString(),
+            turn: session.story.turn,
+            phase: "test",
+            model: res?.model ?? null,
+            durationMs: Date.now() - started,
+            ok: true,
+            summary: `Health OK (noul=${ans.probability.toFixed(2)})`,
+            errorCode: null
+          });
+          if (chatId)
+            await store2.saveSession(session);
+          diagnostics.record("decisions", "connected", "HEALTH_OK");
+          host.sendToFrontend({
+            type: "decision_test",
+            ok: true,
+            message: `OK (${Date.now() - started}ms \xB7 ${res?.model ?? "default"} \xB7 p=${ans.probability.toFixed(2)})`
+          }, userId);
+          if (chatId)
+            pushUpdate(session, userId);
+        } catch (err) {
+          diagnostics.record("decisions", "degraded", "HEALTH_FAILED");
+          host.sendToFrontend({
+            type: "decision_test",
+            ok: false,
+            message: err instanceof Error ? err.message : "Decision health check failed"
+          }, userId);
+        }
+        return;
+      }
+      case "register_choice_tap": {
+        if (!chatId)
+          return;
+        const session = await store2.getSession(chatId);
+        if (typeof payload.actionId === "string" && typeof payload.kind === "string" && typeof payload.modifier === "number") {
+          session.meta.verifiedChoiceTap = {
+            actionId: payload.actionId,
+            text: typeof payload.text === "string" ? payload.text : "",
+            kind: payload.kind,
+            modifier: payload.modifier,
+            tappedAt: Date.now()
+          };
+          await store2.saveSession(session);
+        }
+        return;
+      }
+      case "recover_chat": {
+        if (!chatId || !host.chat?.getMessages) {
+          host.sendToFrontend({ type: "toast", level: "error", text: "Host chat history API unavailable." }, userId);
+          return;
+        }
+        const mode = payload.mode === "quick" || payload.mode === "recent" || payload.mode === "full" || payload.mode === "selective" ? payload.mode : "full";
+        const messages2 = await host.chat.getMessages(chatId);
+        const recovered = recoverStoryFromMessages(messages2, {
+          mode,
+          limit: typeof payload.limit === "number" ? payload.limit : undefined
+        });
+        const session = await store2.getSession(chatId);
+        await store2.createBackup("chat", `Before ${mode} recovery`, session);
+        session.story = recovered.story;
+        await store2.saveSession(session);
+        diagnostics.record("recovery", "ready", `RECOVERED_${recovered.appliedTurns}`);
+        host.sendToFrontend({
+          type: "toast",
+          level: "ok",
+          text: `Recovered ${recovered.appliedTurns} turn(s) from ${recovered.scannedMessages} message(s).`
+        }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "migrate_v3": {
+        if (!chatId)
+          return;
+        const legacy = await store2.readLegacyChatState(chatId);
+        const result = migrateV3ChatState(legacy);
+        if (!result.migrated) {
+          host.sendToFrontend({ type: "toast", level: "info", text: "No v3.2.0 chat state found for this chat." }, userId);
+          return;
+        }
+        const session = await store2.getSession(chatId);
+        await store2.createBackup("chat", "Before v3 migration", session);
+        session.story = result.story;
+        await store2.saveSession(session);
+        host.sendToFrontend({
+          type: "toast",
+          level: "ok",
+          text: `Migrated ${result.summary.npcs} cast, ${result.summary.lore} lore, ${result.summary.timers + result.summary.threads} trackers.`
+        }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "add_character": {
+        if (!chatId || typeof payload.name !== "string")
+          return;
+        const session = await store2.getSession(chatId);
+        try {
+          let nextCast = addManualCharacter(session.story.cast, payload.name);
+          const patch = payload.patch ?? null;
+          if (patch && Object.keys(patch).length > 0) {
+            const added = nextCast.characters[nextCast.characters.length - 1];
+            if (added)
+              nextCast = editManualCharacter(nextCast, added.id, patch);
+          }
+          session.story.cast = nextCast;
+          await store2.saveSession(session);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not add character" }, userId);
+        }
+        return;
+      }
+      case "edit_character": {
+        if (!chatId || typeof payload.id !== "string")
+          return;
+        const session = await store2.getSession(chatId);
+        try {
+          session.story.cast = editManualCharacter(session.story.cast, payload.id, payload.patch ?? {});
+          await store2.saveSession(session);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update character" }, userId);
+        }
+        return;
+      }
+      case "edit_world": {
+        if (!chatId)
+          return;
+        const session = await store2.getSession(chatId);
+        const rawPatch = payload.patch ?? {};
+        const patch = {};
+        if (typeof rawPatch.clock === "string")
+          patch.clock = parseStoryClock(rawPatch.clock);
+        if (typeof rawPatch.place === "string")
+          patch.place = parseLocation(rawPatch.place);
+        if (typeof rawPatch.weather === "string")
+          patch.weather = rawPatch.weather;
+        if (typeof rawPatch.arc === "string")
+          patch.arc = rawPatch.arc;
+        if (typeof rawPatch.phase === "string")
+          patch.phase = rawPatch.phase;
+        if (rawPatch.locks && typeof rawPatch.locks === "object") {
+          patch.locks = rawPatch.locks;
+        }
+        session.story.world = editManualWorld(session.story.world, patch);
+        await store2.saveSession(session);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "add_thread": {
+        if (!chatId || typeof payload.text !== "string")
+          return;
+        const session = await store2.getSession(chatId);
+        try {
+          session.story.world = addManualThread(session.story.world, payload.text);
+          await store2.saveSession(session);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Invalid thread" }, userId);
+        }
+        return;
+      }
+      case "set_thread_status": {
+        if (!chatId || typeof payload.id !== "string" || typeof payload.status !== "string")
+          return;
+        const session = await store2.getSession(chatId);
+        session.story.world = setThreadStatus(session.story.world, payload.id, payload.status);
+        await store2.saveSession(session);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "add_timer": {
+        if (!chatId || typeof payload.label !== "string")
+          return;
+        const session = await store2.getSession(chatId);
+        try {
+          session.story.world = addManualTimer(session.story.world, payload.label, typeof payload.detail === "string" ? payload.detail : null, typeof payload.remainingTurns === "number" ? payload.remainingTurns : null);
+          await store2.saveSession(session);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Invalid timer" }, userId);
+        }
+        return;
+      }
+      case "set_timer_status": {
+        if (!chatId || typeof payload.id !== "string" || typeof payload.status !== "string")
+          return;
+        const session = await store2.getSession(chatId);
+        session.story.world = setTimerStatus(session.story.world, payload.id, payload.status);
+        await store2.saveSession(session);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "edit_rpg": {
+        if (!chatId)
+          return;
+        const session = await store2.getSession(chatId);
+        session.story.rpg = editManualRpg(session.story.rpg, payload.patch ?? {});
+        await store2.saveSession(session);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "dismiss_flag": {
+        if (!chatId || typeof payload.id !== "string")
+          return;
+        const session = await store2.getSession(chatId);
+        const flag = session.auditFlags.find((f) => f.id === payload.id);
+        if (flag)
+          flag.dismissed = true;
+        await store2.saveSession(session);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "export_backup": {
+        if (!chatId)
+          return;
+        const session = await store2.getSession(chatId);
+        host.sendToFrontend({
+          type: "backup_export",
+          json: store2.exportSnapshot(session)
+        }, userId);
+        return;
+      }
+    }
+  });
+  store2.ready.then(() => {
+    host.log.info(`[Weft Companion v${COMPANION_VERSION}] Ready.`);
+  });
+  return { store: store2, diagnostics, lifecycle: lifecycle2 };
+}
+
+// src/backend.ts
+attachWeftV4Backend(spindle);

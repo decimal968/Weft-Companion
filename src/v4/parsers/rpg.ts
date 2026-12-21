@@ -199,6 +199,8 @@ export function parseEffect(
 
   const match =
     /^(.*?)\s*:\s*(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?)$/i
+      .exec(raw) ??
+    /^(.*?)\s*\(\s*(\d+)\s*(m|min|mins|minutes?|h|hrs?|hours?)\s*\)$/i
       .exec(raw);
 
   if (!match) {

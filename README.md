@@ -1,52 +1,32 @@
-# Weft Companion (Lumiverse Spindle Extension) v3.2.0
+# Weft Companion v4.0.0
 
-Decision-driven slow-burn director, cache-safe module router, deterministic guardrails and a theme-synced live codex for **Weft Slow Burn**.
+Native **Lumiverse Spindle** companion extension for **Weft Slow Burn v1.4.1** (and backward-compatible with `v1.3.x`).
 
-## What it does
-- **Pre-turn director** (`src/backend/preTurn.ts`): one batched `decisions.evaluate()` call per turn (15 s timeout, falls back to deterministic-only), one compact directive block appended at post-history so the cached prompt prefix is never touched.
-  - Module router (`defaults/modules.json`): texting, social, textual forms, props, intimacy register, only when the scene calls for it.
-  - Earned intimacy gate, `sex_pace` turn minimums, surprise roller, one-at-a-time world timers, 1-in-4 question-ending enforcer, `[Skip:]` landing clock.
-  - **Dice on tapped choices only** (`dice_mode = choices`): the drawer's CYOA buttons add `[roll:kind]`; the backend rolls 1d20 + kind modifier vs fixed DC 12, injects the outcome, and strips the tag from every message. Typed replies never roll. No LLM call.
-- **Post-turn engine** (`postTurn.ts`): scrapes tags, validates the clock, scores bond/spark/heat clamped by `fall_speed`, applied to the character the exchange was about. Audits godmode / omniscience / address slips / backbone folds. Swipes and regenerates of the same message are undone before re-processing.
-- **Deterministic polish** (`deterministic.ts`): clock + weekday validator, XML healer, anti-slop levels, length telemetry, ending detection.
-- **Drawer UI** (`src/frontend/drawer.ts`): HUD, Cast, World, Codex, Sync/Director/Modules; keeps your typing, focus and scroll when state updates arrive.
+## Architecture
 
-## Install
-1. Install from this folder / archive / GitHub in Lumiverse's Extensions panel. `dist/` is prebuilt; to rebuild: `bun run build`.
-2. Grant permissions (`decisions`, `interceptor`, `chat_mutation`, `presets`, `generation`) and pick a Decision connection (Director tab, or Lumiverse settings). Everything deterministic works without one.
-3. `bun run check` runs typecheck + tests.
+- **`src/v4/foundation/`** — Strict host-aligned adapters: snake_case `active.preset_id`, nested `metadata.promptVariables[blockId][varName]`, required `expected_cache_revision`, `evaluate(req, { signal })`, `.noul` readings, flagged history helpers, `Diagnostics`, and `StorageEnvelope`.
+- **`src/v4/parsers/`** — Pure deterministic extraction for scene/clock, cast/relations/chatter, world state, CYOA choices, RPG status/inventory/quests/dice/notices/timeskips, lore/documents/inert artifacts, Phone/Discord/Twitter, and unified turn extraction.
+- **`src/v4/engine/`** — Immutable persistent-ready story memory: character identity & presence (no fuzzy merging, no social-handle pollution), Bond/Spark/Heat caps & locks, world/clock/timeline/threads/seeds/timers (disappeared timers never auto-resolve), RPG `null`-vs-`[]` & explicit effect expiration, lore alternatives, inert prop archives, scoped comms quick replies, idempotent `reconcileStoryTurn`, and spoiler-safe `buildPublicStoryView`.
+- **`src/v4/storage/`** — Serialized per-chat write queues, checkpoints, backups/restore, v3.2.0 migration, deterministic existing-chat recovery (`quick`/`recent`/`full`/`selective`), and `GenerationLifecycleTracker`.
+- **`src/v4/bridge/`** — Two-way live preset bridge with automatic backup, `expected_cache_revision` safety, `v1.4.1` (`npc_lives`) detection, and previewable **Merge & Fix Conflicts**.
+- **`src/v4/director/`** — Cache-safe pre-turn interceptor (one batched Decision call max, one `post_history` director block, static prefix untouched), verified tap-only DC12 choice dice, and deterministic-first post-turn pipeline with adaptive Decision meter/audit pass.
+- **`src/v4/ui/`** — Mobile-first **Crimson Journal** UI (`320px+` & responsive desktop, 9 themes: `crimson`, `obsidian`, `amber`, `emerald`, `cobalt`, `violet`, `rose`, `slate`, `ivory`, persistent bottom nav: **Home, Cast, World, Codex, More**), incremental shell preserving focus/scroll/drafts, strict HTML escaping (props stored as inert data only), Extras input-bar shortcut, and Preset Editor Bridge tab.
 
-Optional macro: `{{weft_state}}` returns the compact cast/clock snapshot.
+## Development & Verification
 
-## Changelog
-### 3.2.0
-- UI overhaul: five bottom tabs (Now, Cast, World, Codex, Setup) instead of drill-down tiles; flat and lightweight (no blur or animation).
-- Decision model setup is now the first card in **Setup**, with a status pill and a **Test connection** button (reports latency/model or the actual error). A warning card appears on **Now** if the Decision model isn't working.
-- Settings use segmented controls (tap the value you want) instead of tap-to-cycle tiles; advanced sections are collapsible.
+```bash
+bun install
+bun run check
+bun tests/v4-foundation.mjs
+bun tests/v4-world.mjs
+bun tests/v4-rpg.mjs
+bun tests/v4-codex.mjs
+bun tests/v4-cast-memory.mjs
+bun tests/v4-world-memory.mjs
+bun tests/v4-codex-rpg-memory.mjs
+bun tests/v4-story-engine.mjs
+bun tests/v4-lifecycle-bridge.mjs
+bun run build
+```
 
-### 3.1.1
-- Fixed a blank drawer when the host reports no chat id at startup: the drawer now always requests state, shows "Connecting…" immediately, and keeps looking for the chat id.
-
-### 3.1.0
-**Fixed**
-- `npm test` crashed on import resolution; tests now run under Bun. `tsc` error in preset sync fixed. `package.json` / `spindle.json` versions aligned; unused, uninstallable devDependency removed.
-- CYOA `[roll:kind]` tag was never read by the backend, and dice were rolled by an LLM guess on any message, including ones you typed. Now deterministic and tap-only (see above). Roll and modifier are no longer shown on the drawer's choice buttons.
-- The "Fix / Merge" button switched off the preset's `tracker_mode` and `relations`, the very tags the cast is built from. Removed (with Restore Backup). The companion already defers to preset dice/surprise/tracker on its own; the Preset tab now just lists what it is deferring on.
-- "Reset" wrote the extension's built-in guesses into your preset. It now only restores values you saved with "Save Default".
-- Tiles could push Weft variables into a non-Weft preset; blocked. A failed preset write no longer silently snaps the tile back.
-- Bond/spark/heat shifts were applied to everyone in the scene; now to the focus character only.
-- Swipe / regenerate / continue re-applied meters and bumped the turn count each time.
-- Resolved threads reappeared whenever the model re-mentioned them; ids could collide after deletions.
-- Dated in-world letters could move the scene clock; the clock is now read only from `<scene>` / `<World_State>`. Weekday mismatches are checked for any date delta, not only same-month.
-- Telemetry counted `<item>`, `<lore>`, `<think>` etc. as prose words; `anti_slop` standard vs strict now differ; `interrupt_rate` rare/often now matter.
-- A hung Decision model could stall generation; now times out. Quiet / impersonate generations no longer count as turns.
-- Drawer lost focus on every keystroke in Codex search, and wiped typed text and scroll position whenever state updated.
-- Corrupt/partial config or state files, and junk from the frontend, are normalized instead of crashing handlers. State size is capped.
-
-**Added**
-- `[Skip:]` understands "an hour", "half an hour", "1 day 3 hours", "next afternoon", "overnight", "next Friday".
-- Question-ending enforcer works without a Decision model.
-- One-time warning in the log if the host's `GENERATION_ENDED` payload has no message text (state tracking would be idle).
-
-### 3.0.0
-Initial Gemini build.
+Built extension files: `dist/backend.js` and `dist/frontend.js`. Package `spindle.json`, `dist/`, and `defaults/` for Lumiverse installation (or download the artifact from GitHub Actions).

@@ -1,89 +1,140 @@
-import type { SpindleFrontendContext } from './shared/spindle';
-import { WeftDrawerController } from './frontend/drawer';
+import type { BackendStatePayload } from "./v4/backendApp";
+import type { SpindleFrontendHost } from "./v4/runtime/hostTypes";
+import { ICONS } from "./v4/ui/icons";
+import { WeftJournalShell } from "./v4/ui/shell";
 
-let cleanupFns: Array<() => void> = [];
+let cleanupFns: (() => void)[] = [];
 
-export function setup(ctx: SpindleFrontendContext): () => void {
+export function setup(ctx: SpindleFrontendHost): () => void {
   ctx.deferReady?.();
   cleanupFns = [];
 
-  // May be null if the host doesn't expose a chat id yet; we still ask the backend so the drawer always draws.
   let activeChatId: string | null = ctx.composer?.getState?.().chatId ?? null;
-  let controller: WeftDrawerController | null = null;
+  let shell: WeftJournalShell | null = null;
+  let presetTabRoot: HTMLElement | null = null;
 
-  const tab = ctx.ui?.registerDrawerTab?.({
-    id: 'weft_companion',
-    title: 'Weft Companion',
-    shortName: 'Weft',
-    description: 'Slow-burn director, live cast/relations, CYOA, codex, and Weft control deck.',
-    keywords: ['weft', 'slowburn', 'codex', 'relations', 'timeskip', 'decisions', 'cyoa']
+  const drawerTab = ctx.ui?.registerDrawerTab?.({
+    id: "weft_companion",
+    title: "Weft Companion",
+    shortName: "Weft",
+    description: "Crimson Journal: live cast, world clock, codex, actions, preset bridge and Decision Director.",
+    keywords: ["weft", "slowburn", "journal", "codex", "relations", "timeskip", "cyoa"],
+    iconSvg: ICONS.inputAction,
   });
 
-  const mountRoot = tab?.root ?? tab?.element ?? null;
+  const mountRoot = drawerTab?.root ?? drawerTab?.element ?? null;
   if (mountRoot) {
-    controller = new WeftDrawerController(ctx, mountRoot);
-    cleanupFns.push(() => controller?.destroy());
-    if (tab?.destroy) cleanupFns.push(() => tab.destroy?.());
+    shell = new WeftJournalShell(ctx, mountRoot);
+    cleanupFns.push(() => shell?.destroy());
+    if (drawerTab?.destroy) cleanupFns.push(() => drawerTab.destroy?.());
   }
 
-  const unsubBackend = ctx.onBackendMessage((payload: any) => {
-    if (!payload || typeof payload !== 'object') return;
-    if (payload.type === 'init_state' && payload.state) {
-      // A slow reply for a chat we've since left must not overwrite the current one.
-      if (payload.chatId && activeChatId && payload.chatId !== 'default' && payload.chatId !== activeChatId) return;
-      controller?.update(payload.state, payload.config, Boolean(payload.decisionsSupported), payload.modules);
-    } else if (payload.type === 'state_updated' && payload.state) {
-      if (!activeChatId && payload.chatId) {
-        // Host gave us no composer/chat id: adopt the chat the backend is talking about and fetch config + modules too.
-        activeChatId = payload.chatId;
-        ctx.sendToBackend({ type: 'get_state', chatId: activeChatId });
+  // Extras input-bar shortcut to open the companion drawer quickly
+  const inputAction = ctx.ui?.registerInputBarAction?.({
+    id: "weft_open",
+    label: "Weft Journal",
+    iconSvg: ICONS.inputAction,
+    enabled: true,
+  });
+  if (inputAction) {
+    const unsubClick = inputAction.onClick?.(() => {
+      drawerTab?.activate?.();
+    });
+    if (unsubClick) cleanupFns.push(unsubClick);
+    if (inputAction.destroy) cleanupFns.push(() => inputAction.destroy?.());
+  }
+
+  // Native Preset Editor tab showing Weft Bridge compatibility status
+  const presetTab = ctx.ui?.registerPresetEditorTab?.({
+    id: "weft_bridge",
+    title: "Weft Bridge",
+    guide: "Live compatibility summary and conflict status for Weft Companion.",
+  });
+  if (presetTab?.root) {
+    presetTabRoot = presetTab.root;
+    presetTabRoot.textContent = "Weft Companion Bridge ready — open the Weft drawer to inspect or merge conflicts.";
+    if (presetTab.destroy) cleanupFns.push(() => presetTab.destroy?.());
+  }
+
+  const updatePresetTabSummary = (payload: BackendStatePayload) => {
+    if (!presetTabRoot) return;
+    const conflicts = payload.conflicts.conflicts.filter(c => c.severity === "conflict").length;
+    const version = payload.preset.hasNpcLives ? "v1.4.1" : payload.preset.versionHint ?? (payload.preset.isWeft ? "Weft" : "non-Weft");
+    presetTabRoot.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "padding:14px;display:flex;flex-direction:column;gap:8px;font-size:14px;";
+    const title = document.createElement("strong");
+    title.textContent = `Weft Companion Bridge · ${version}`;
+    const info = document.createElement("div");
+    info.textContent = payload.preset.isWeft
+      ? `${payload.preset.variables.length} schema variables synced · ${conflicts} conflict(s).`
+      : "Active preset is not Weft Slow Burn (read-only mode).";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Open Weft Companion";
+    btn.style.cssText = "min-height:44px;padding:0 14px;border-radius:10px;border:1px solid currentColor;background:transparent;color:inherit;font-weight:600;cursor:pointer;align-self:flex-start;";
+    btn.addEventListener("click", () => drawerTab?.activate?.());
+    wrap.append(title, info, btn);
+    presetTabRoot.appendChild(wrap);
+  };
+
+  const unsubBackend = ctx.onBackendMessage(raw => {
+    if (!raw || typeof raw !== "object") return;
+    const payload = raw as Record<string, unknown>;
+    const type = payload.type;
+    if ((type === "init_state" || type === "state_updated") && payload.publicView) {
+      const statePayload = payload as unknown as BackendStatePayload;
+      if (type === "init_state" && statePayload.chatId && activeChatId && statePayload.chatId !== "__preview__" && statePayload.chatId !== activeChatId) {
+        return;
       }
-      if (!payload.chatId || payload.chatId === activeChatId) {
-        controller?.update(payload.state);
+      if (!activeChatId && statePayload.chatId && statePayload.chatId !== "__preview__") {
+        activeChatId = statePayload.chatId;
       }
-    } else if (payload.type === 'config_updated' && payload.config) {
-      controller?.updateConfig(payload.config);
-    } else if (payload.type === 'decision_test' && payload.result) {
-      controller?.setDecisionTest(payload.result);
-    } else if (payload.type === 'modules_updated' && payload.modules) {
-      controller?.updateModules(payload.modules);
+      shell?.update(statePayload);
+      updatePresetTabSummary(statePayload);
+      const flagCount = statePayload.auditFlags.filter(f => !f.dismissed).length;
+      drawerTab?.setBadge?.(flagCount > 0 ? String(flagCount) : null);
+    } else if (type === "toast") {
+      const level = payload.level === "ok" || payload.level === "error" ? payload.level : "info";
+      shell?.showToast(level, String(payload.text ?? ""));
+    } else if (type === "decision_test") {
+      shell?.setDecisionTest(Boolean(payload.ok), String(payload.message ?? ""));
+    } else if (type === "backup_export" && typeof payload.json === "string") {
+      shell?.exportBackupJson(payload.json);
     }
   });
   cleanupFns.push(unsubBackend);
 
-  if (ctx.composer?.onChange && (ctx.host?.capabilities?.['composer-v1'] ?? 1) >= 1) {
-    const unsubComposer = ctx.composer.onChange((st) => {
+  if (ctx.composer?.onChange && Number(ctx.host?.capabilities?.["composer-v1"] ?? 1) >= 1) {
+    const unsubComposer = ctx.composer.onChange(st => {
       if (st.chatId && st.chatId !== activeChatId) {
         activeChatId = st.chatId;
-        ctx.sendToBackend({ type: 'get_state', chatId: activeChatId });
+        ctx.sendToBackend({ type: "get_state", chatId: activeChatId });
       }
     });
     cleanupFns.push(unsubComposer);
   }
 
   ctx.ready?.();
-  ctx.sendToBackend({ type: 'get_state', chatId: activeChatId ?? undefined });
+  ctx.sendToBackend({ type: "get_state", chatId: activeChatId ?? undefined });
 
-  // Chat id often becomes known a moment after setup (or only once the composer mounts): keep looking briefly.
   if (!activeChatId && ctx.composer?.getState) {
     let tries = 0;
     const timer = setInterval(() => {
       const id = ctx.composer?.getState?.().chatId ?? null;
       if (id) {
         activeChatId = id;
-        ctx.sendToBackend({ type: 'get_state', chatId: id });
+        ctx.sendToBackend({ type: "get_state", chatId: id });
       }
       if (id || ++tries >= 40) clearInterval(timer);
     }, 1500);
     cleanupFns.push(() => clearInterval(timer));
   }
 
-  return () => {
-    teardown(ctx);
-  };
+  return () => teardown(ctx);
 }
 
-export function teardown(ctx?: SpindleFrontendContext): void {
+export function teardown(ctx?: SpindleFrontendHost): void {
   for (const fn of cleanupFns) {
     try {
       fn();

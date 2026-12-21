@@ -1,0 +1,432 @@
+/**
+ * Weft Companion v4
+ * Cache-safe pre-turn interceptor and batched Decision Director.
+ *
+ * - Never mutates prompt prefix or stored chat history.
+ * - Inserts at most ONE compact post_history director block right after
+ *   the last flagged history entry.
+ * - Issues at most ONE batched spindle.decisions.evaluate() call per turn
+ *   with AbortSignal passed as the second argument.
+ * - Fully usable with zero Decision calls in Deterministic mode.
+ */
+
+import {
+  evaluateWithBudget,
+  readChoiceAnswer,
+  readNoulAnswer,
+} from "../foundation/decisions";
+
+import {
+  collectStoryHistory,
+  extractMessageText,
+  findLatestUserInput,
+  insertDirectorBlock,
+  isStoryGeneration,
+} from "../foundation/messages";
+
+import {
+  effectiveDecisionBudgets,
+  SURPRISE_SOURCE_KEYS,
+  type CompanionConfig,
+  type DynamicModuleDefinition,
+  type SurpriseSourceKey,
+} from "../runtime/config";
+
+import type {
+  SpindleBackendHost,
+  SpindleDecisionQuestion,
+  SpindleInterceptorContext,
+  SpindleInterceptorResult,
+  SpindleLlmMessage,
+} from "../runtime/hostTypes";
+
+import {
+  appendDecisionLog,
+  type ChatSessionRecord,
+} from "../storage/store";
+
+import { rollVerifiedChoice, type ChoiceRollResult } from "./dice";
+
+export interface PreTurnOutcome {
+  result: SpindleInterceptorResult;
+  skippedReason: string | null;
+  isOoc: boolean;
+  sceneMode: string | null;
+  injectedModules: string[];
+  diceRoll: ChoiceRollResult | null;
+  surpriseSource: SurpriseSourceKey | null;
+}
+
+const SEX_PACE_MIN_TURNS: Record<string, number> = {
+  quick: 1,
+  normal: 4,
+  linger: 6,
+  drawn: 10,
+};
+
+function looksLikeOoc(text: string): boolean {
+  const trimmed = text.trim();
+  return /^(\(\(|ooc\s*:|\[ooc\b|out[- ]of[- ]character)/i.test(trimmed);
+}
+
+function buildCompactStateLine(session: ChatSessionRecord): string {
+  const world = session.story.world;
+  const parts: string[] = [];
+  if (world.clock) parts.push(`Time: ${world.clock.raw}`);
+  if (world.place) parts.push(`Place: ${world.place.raw}`);
+  if (world.arc || world.phase) {
+    parts.push(`Arc: ${world.arc ?? "?"} / ${world.phase ?? "?"}`);
+  }
+  const present = session.story.cast.characters
+    .filter(c => c.presence === "present")
+    .slice(0, 5)
+    .map(c => c.name);
+  if (present.length) parts.push(`Present: ${present.join(", ")}`);
+  const activeTimers = session.story.world.activeTimers
+    .slice(0, 3)
+    .map(t => `${t.label}${t.remainingTurns !== null ? ` (${t.remainingTurns}t)` : ""}`);
+  if (activeTimers.length) parts.push(`Timers: ${activeTimers.join("; ")}`);
+  return parts.join(" | ");
+}
+
+function pickSurpriseSource(
+  config: CompanionConfig,
+  random?: () => number,
+): SurpriseSourceKey | null {
+  const roll = random ? random() : Math.random();
+  if (roll > config.surpriseChance) return null;
+  const enabled = SURPRISE_SOURCE_KEYS.filter(key => config.surpriseSources[key]);
+  if (!enabled.length) return null;
+  const idx = Math.floor((random ? random() : Math.random()) * enabled.length);
+  return enabled[Math.min(idx, enabled.length - 1)];
+}
+
+export async function runPreTurnDirector(input: {
+  host: SpindleBackendHost;
+  session: ChatSessionRecord;
+  config: CompanionConfig;
+  modules: readonly DynamicModuleDefinition[];
+  presetVars: Record<string, string | number>;
+  messages: SpindleLlmMessage[];
+  context: SpindleInterceptorContext;
+  random?: () => number;
+}): Promise<PreTurnOutcome> {
+  const { host, session, config, modules, presetVars, messages, context } = input;
+
+  if (!config.enabled) {
+    return {
+      result: { messages },
+      skippedReason: "DISABLED",
+      isOoc: false,
+      sceneMode: null,
+      injectedModules: [],
+      diceRoll: null,
+      surpriseSource: null,
+    };
+  }
+
+  const genType = context.generationType ?? "normal";
+  if (!isStoryGeneration(genType)) {
+    return {
+      result: { messages },
+      skippedReason: "NON_STORY_GENERATION",
+      isOoc: false,
+      sceneMode: null,
+      injectedModules: [],
+      diceRoll: null,
+      surpriseSource: null,
+    };
+  }
+
+  const latestUser = findLatestUserInput(messages);
+  const userText = latestUser ? extractMessageText(latestUser.content) : "";
+
+  // Deterministic fast OOC bypass
+  if (userText && looksLikeOoc(userText)) {
+    return {
+      result: { messages },
+      skippedReason: "OOC_BYPASS",
+      isOoc: true,
+      sceneMode: null,
+      injectedModules: [],
+      diceRoll: null,
+      surpriseSource: null,
+    };
+  }
+
+  const directiveLines: string[] = [];
+  const injectedModules: string[] = [];
+  let isOoc = false;
+  let sceneMode: string | null = null;
+  let diceRoll: ChoiceRollResult | null = null;
+  let surpriseSource: SurpriseSourceKey | null = null;
+
+  // 1. Verified tap-only dice (never triggered by ordinary typed text)
+  const tap = session.meta.verifiedChoiceTap;
+  const freshTap = tap && Date.now() - tap.tappedAt < 60_000;
+  if (freshTap && config.ownership.dice !== "disabled") {
+    diceRoll = rollVerifiedChoice(tap.actionId, tap.kind);
+    if (diceRoll) {
+      directiveLines.push(diceRoll.directive);
+    }
+  }
+
+  // 2. Single batched Decision evaluation (optional, budgeted, AbortSignal safe)
+  const budgets = effectiveDecisionBudgets(config);
+  const canEvaluate =
+    budgets.enablePre &&
+    Boolean(host.decisions?.evaluate) &&
+    Boolean(userText.trim());
+
+  const turn = session.story.turn + 1;
+
+  if (canEvaluate && host.decisions?.evaluate) {
+    const history = collectStoryHistory(messages, 6, 4000);
+    const questions: Record<string, SpindleDecisionQuestion> = {
+      is_ooc: {
+        type: "noul",
+        criteria: {
+          true: "The player message is an out-of-character note or question about the system rather than story action.",
+          false: "The player message is in-character story action or dialogue.",
+        },
+      },
+    };
+
+    if (config.features.dynamicModuleRouter) {
+      questions.scene_mode = {
+        type: "choice",
+        criteria: {
+          dialogue: "In-person conversation or quiet scene",
+          action: "Physical movement, tension, conflict, or chase",
+          intimate: "Romantic or sexual escalation",
+          phone_text: "Text messages or phone screen exchange",
+          social_media: "Discord, Twitter, Instagram, Tumblr, or Twitch feed",
+          document: "Written record, letter, log, archive, or dossier",
+        },
+      };
+      questions.needs_prop = {
+        type: "noul",
+        criteria: {
+          true: "A tangible physical object or visual artifact should be highlighted this turn.",
+          false: "No special visual prop is needed this turn.",
+        },
+      };
+    }
+
+    if (config.features.slowBurnGatekeeper) {
+      questions.pushing_intimacy = {
+        type: "noul",
+        criteria: {
+          true: "The player is actively escalating toward physical intimacy.",
+          false: "The player is not escalating toward physical intimacy.",
+        },
+      };
+    }
+
+    if (session.story.world.activeTimers.length > 0 || session.story.world.activeSeeds.length > 0) {
+      questions.fire_timer_or_seed = {
+        type: "noul",
+        criteria: {
+          true: "This beat naturally supports paying off an active plot timer or narrative seed.",
+          false: "Hold timers and seeds for a later beat.",
+        },
+      };
+    }
+
+    const started = Date.now();
+    try {
+      const response = await evaluateWithBudget(
+        (req, opts) => host.decisions!.evaluate(req, opts),
+        {
+          connection_id: config.decisionConnectionId || undefined,
+          model: config.decisionModel || undefined,
+          state: {
+            latestUser: userText.slice(0, 1200),
+            recent: history.map(h => ({ role: h.role, text: h.text.slice(0, 600) })),
+            compactState: buildCompactStateLine(session),
+          },
+          questions,
+        },
+        {
+          timeoutMs: budgets.preTurnMs,
+          signal: context.signal,
+        },
+      );
+
+      const answers = response?.answers ?? {};
+      const oocAns = readNoulAnswer(answers.is_ooc);
+      if (oocAns && oocAns.probability >= config.thresholds.ooc) {
+        isOoc = true;
+        appendDecisionLog(session, {
+          id: `dec_${Date.now()}_pre`,
+          at: new Date().toISOString(),
+          turn,
+          phase: "pre",
+          model: response?.model ?? null,
+          durationMs: Date.now() - started,
+          ok: true,
+          summary: `OOC detected (${oocAns.probability.toFixed(2)})`,
+          errorCode: null,
+        });
+        return {
+          result: { messages },
+          skippedReason: "OOC_CLASSIFIED",
+          isOoc: true,
+          sceneMode: null,
+          injectedModules: [],
+          diceRoll,
+          surpriseSource: null,
+        };
+      }
+
+      const modeAns = readChoiceAnswer(answers.scene_mode, [
+        "dialogue",
+        "action",
+        "intimate",
+        "phone_text",
+        "social_media",
+        "document",
+      ]);
+      sceneMode = modeAns?.choice ?? null;
+
+      const propAns = readNoulAnswer(answers.needs_prop);
+      const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
+      const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
+
+      // Module routing with priority, cooldown & confidence gate
+      if (config.features.dynamicModuleRouter) {
+        const sorted = [...modules]
+          .filter(m => m.enabled && m.mode === "dynamic" && m.content.trim())
+          .sort((a, b) => b.priority - a.priority);
+
+        for (const mod of sorted) {
+          const lastUsed = session.meta.moduleCooldowns[mod.id] ?? -999;
+          if (turn - lastUsed < mod.cooldownTurns) continue;
+
+          let matched = false;
+          if (mod.trigger === "needs_prop") {
+            matched = Boolean(propAns && propAns.probability >= Math.max(config.thresholds.moduleRoute, mod.minConfidence));
+          } else if (sceneMode && mod.trigger === sceneMode) {
+            matched = !modeAns || modeAns.confidence >= Math.max(config.thresholds.moduleRoute, mod.minConfidence);
+          }
+
+          if (matched) {
+            directiveLines.push(mod.content.slice(0, mod.maxChars));
+            injectedModules.push(mod.id);
+            session.meta.moduleCooldowns[mod.id] = turn;
+            if (injectedModules.length >= 2) break;
+          }
+        }
+      }
+
+      // Slow-burn intimacy gatekeeper
+      if (
+        config.features.slowBurnGatekeeper &&
+        intimacyAns &&
+        intimacyAns.probability >= config.thresholds.intimacyGate &&
+        String(presetVars.intimacy_gate ?? "earned") === "earned"
+      ) {
+        const present = session.story.cast.characters.filter(c => c.presence === "present");
+        const bestBond = Math.max(0, ...present.map(c => c.meters.bond?.value ?? 0));
+        const bestSpark = Math.max(0, ...present.map(c => c.meters.spark?.value ?? 0));
+        const sexPace = String(presetVars.sex_pace ?? "normal");
+        const minTurns = SEX_PACE_MIN_TURNS[sexPace] ?? 4;
+
+        if (
+          present.length > 0 &&
+          (bestBond < config.intimacyThresholds.minBond || bestSpark < config.intimacyThresholds.minSpark)
+        ) {
+          directiveLines.push(
+            `[Slow-Burn Gate] Keep escalation earned: Bond/Spark thresholds (${config.intimacyThresholds.minBond}/${config.intimacyThresholds.minSpark}) are not met yet. Lean into tension, deflection, or emotional footing instead.`,
+          );
+        } else if (session.meta.intimacyTurnCount > 0 && session.meta.intimacyTurnCount < minTurns) {
+          directiveLines.push(
+            `[Slow-Burn Pacing] Active sex_pace is '${sexPace}'. Linger on the current stage without rushing ahead.`,
+          );
+        }
+      }
+
+      // Timer/seed nudge
+      if (timerAns && timerAns.probability >= config.thresholds.timerTrigger) {
+        const topTimer = session.story.world.activeTimers[0];
+        if (topTimer) {
+          directiveLines.push(
+            `[World Momentum] This beat can naturally advance the timer: "${topTimer.label}".`,
+          );
+        }
+      }
+
+      appendDecisionLog(session, {
+        id: `dec_${Date.now()}_pre`,
+        at: new Date().toISOString(),
+        turn,
+        phase: "pre",
+        model: response?.model ?? null,
+        durationMs: Date.now() - started,
+        ok: true,
+        summary: `mode=${sceneMode ?? "none"}, mods=[${injectedModules.join(",")}]`,
+        errorCode: null,
+      });
+    } catch (err) {
+      appendDecisionLog(session, {
+        id: `dec_${Date.now()}_pre_err`,
+        at: new Date().toISOString(),
+        turn,
+        phase: "pre",
+        model: null,
+        durationMs: Date.now() - started,
+        ok: false,
+        summary: "Pre-turn Decision skipped",
+        errorCode: err instanceof Error ? err.name || "ERROR" : "ERROR",
+      });
+    }
+  }
+
+  // 3. Optional surprise nudge (only when Companion manages surprise)
+  if (
+    config.features.surpriseRoller &&
+    config.ownership.surprise === "managed"
+  ) {
+    surpriseSource = pickSurpriseSource(config, input.random);
+    if (surpriseSource) {
+      directiveLines.push(
+        `[Surprise Beat] Weave one grounded, character-true surprise rooted in: ${surpriseSource}.`,
+      );
+    }
+  }
+
+  if (directiveLines.length === 0) {
+    return {
+      result: { messages },
+      skippedReason: null,
+      isOoc,
+      sceneMode,
+      injectedModules,
+      diceRoll,
+      surpriseSource,
+    };
+  }
+
+  const compactState = buildCompactStateLine(session);
+  const blockText = [
+    "[Weft Companion Director]",
+    ...(compactState ? [compactState] : []),
+    ...directiveLines,
+  ].join("\n");
+
+  const insertion = insertDirectorBlock(messages, blockText);
+  return {
+    result: {
+      messages: insertion.messages as SpindleLlmMessage[],
+      breakdown: insertion.inserted
+        ? insertion.breakdown.map(b => ({ messageIndex: b.messageIndex, name: "Weft Companion Director" }))
+        : undefined,
+    },
+    skippedReason: null,
+    isOoc,
+    sceneMode,
+    injectedModules,
+    diceRoll,
+    surpriseSource,
+  };
+}

@@ -91,6 +91,9 @@ jobs:
       - name: Weft v4 unified story engine tests
         run: bun tests/v4-story-engine.mjs
 
+      - name: Weft v4 lifecycle, bridge, director and UI tests
+        run: bun tests/v4-lifecycle-bridge.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

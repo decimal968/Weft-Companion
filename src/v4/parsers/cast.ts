@@ -174,14 +174,17 @@ export function parseOffscreenCharacter(
 
   for (const chunk of chunks) {
     const match =
-      /^(bond|spark|heat)\s*:?\s*(\d{1,3})(?:\s*\/\s*100)?$/i
+      /^(bond|spark|heat)\s*:?\s*(\d{1,3})(?:\s*\/\s*100)?(?:\s*\(([^)]+)\)|\s+([A-Za-z][A-Za-z ]*))?$/i
         .exec(chunk);
 
     if (match) {
       const key = match[1].toLowerCase() as
         keyof CharacterMeters;
 
-      meters[key] = parseMeter(match[2]);
+      const stage = (match[3] ?? match[4] ?? "").trim();
+      meters[key] = parseMeter(
+        stage ? `${match[2]} | ${stage}` : match[2],
+      );
 
       continue;
     }
