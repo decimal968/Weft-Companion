@@ -74,6 +74,7 @@ export interface SpindlePresetDTO {
 
 export interface SpindleDecisionQuestion {
   type: "choice" | "score" | "noul";
+  instructions: string;
   criteria?: Record<string, string | null> | string[] | { true?: string; false?: string };
   [key: string]: unknown;
 }

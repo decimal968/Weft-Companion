@@ -352,9 +352,18 @@ function readNoulAnswer(answer) {
   if (!isRecord(answer))
     return null;
   const value = probability(answer.noul);
-  const confidence = probability(answer.confidence);
-  if (value === null || confidence === null) {
+  if (value === null) {
     return null;
+  }
+  let confidence;
+  if (answer.confidence === undefined || answer.confidence === null) {
+    confidence = Math.max(value, 1 - value);
+  } else {
+    const parsedConfidence = probability(answer.confidence);
+    if (parsedConfidence === null) {
+      return null;
+    }
+    confidence = parsedConfidence;
   }
   return {
     probability: value,
@@ -6028,6 +6037,7 @@ async function runPreTurnDirector(input) {
     const questions = {
       is_ooc: {
         type: "noul",
+        instructions: "Is the latest player message an out-of-character note or system question rather than in-character story action?",
         criteria: {
           true: "The player message is an out-of-character note or question about the system rather than story action.",
           false: "The player message is in-character story action or dialogue."
@@ -6037,6 +6047,7 @@ async function runPreTurnDirector(input) {
     if (config.features.dynamicModuleRouter) {
       questions.scene_mode = {
         type: "choice",
+        instructions: "Select the primary scene mode that best fits the upcoming turn.",
         criteria: {
           dialogue: "In-person conversation or quiet scene",
           action: "Physical movement, tension, conflict, or chase",
@@ -6048,6 +6059,7 @@ async function runPreTurnDirector(input) {
       };
       questions.needs_prop = {
         type: "noul",
+        instructions: "Should a tangible physical object or visual artifact be highlighted in this turn?",
         criteria: {
           true: "A tangible physical object or visual artifact should be highlighted this turn.",
           false: "No special visual prop is needed this turn."
@@ -6057,6 +6069,7 @@ async function runPreTurnDirector(input) {
     if (config.features.slowBurnGatekeeper) {
       questions.pushing_intimacy = {
         type: "noul",
+        instructions: "Is the player actively escalating the scene toward physical intimacy?",
         criteria: {
           true: "The player is actively escalating toward physical intimacy.",
           false: "The player is not escalating toward physical intimacy."
@@ -6066,6 +6079,7 @@ async function runPreTurnDirector(input) {
     if (session.story.world.activeTimers.length > 0 || session.story.world.activeSeeds.length > 0) {
       questions.fire_timer_or_seed = {
         type: "noul",
+        instructions: "Does this beat naturally support paying off an active plot timer or narrative seed?",
         criteria: {
           true: "This beat naturally supports paying off an active plot timer or narrative seed.",
           false: "Hold timers and seeds for a later beat."
@@ -6355,23 +6369,27 @@ async function runPostTurnPipeline(input) {
       if (!observedKeys.has(`${primaryNpc.id}:bond`) && !primaryNpc.locks.bond) {
         questions.bond_shift = {
           type: "score",
+          instructions: "How did the trust and emotional bond between the player and focus NPC shift this turn?",
           criteria: ["Strong setback", "No real shift", "Small warmth", "Noticeable trust", "Deep connection"]
         };
       }
       if (!observedKeys.has(`${primaryNpc.id}:spark`) && !primaryNpc.locks.spark) {
         questions.spark_shift = {
           type: "score",
+          instructions: "How did the romantic chemistry or tension (Spark) shift this turn?",
           criteria: ["Cold", "No spark shift", "Slight tension", "Clear pull", "Charged"]
         };
       }
       if ((input.sceneMode === "intimate" || primaryNpc.meters.heat !== null) && !observedKeys.has(`${primaryNpc.id}:heat`) && !primaryNpc.locks.heat) {
         questions.heat_shift = {
           type: "score",
+          instructions: "How did the physical intensity (Heat) shift this turn?",
           criteria: ["Cooling off", "Steady", "Simmering", "Rising fast", "Boiling over"]
         };
       }
       questions.is_milestone = {
         type: "noul",
+        instructions: "Does this turn mark a major relationship turning point or milestone with the focus NPC?",
         criteria: {
           true: "This turn marks a major turning point or milestone between the player and the focus character.",
           false: "This is an ordinary incremental scene beat."
@@ -6381,6 +6399,7 @@ async function runPostTurnPipeline(input) {
     if (budgets.enableAudits) {
       questions.audit_godmode = {
         type: "noul",
+        instructions: "Did the assistant invent unprompted dialogue, choices, or internal decisions for the player?",
         criteria: {
           true: "The assistant invented unprompted dialogue, choices, or internal decisions for the player.",
           false: "The assistant respected player agency."
@@ -6388,6 +6407,7 @@ async function runPostTurnPipeline(input) {
       };
       questions.audit_omniscience = {
         type: "noul",
+        instructions: "Did an NPC speak or act on secret knowledge they could not plausibly have learned?",
         criteria: {
           true: "An NPC spoke or acted on secret knowledge they could not plausibly have learned.",
           false: "NPC knowledge stayed plausible."
@@ -6395,6 +6415,7 @@ async function runPostTurnPipeline(input) {
       };
       questions.audit_address_slip = {
         type: "noul",
+        instructions: "Did a character use an inconsistent or prematurely intimate name or honorific?",
         criteria: {
           true: "A character used an inconsistent or prematurely intimate name/honorific.",
           false: "Forms of address stayed consistent."
@@ -6402,6 +6423,7 @@ async function runPostTurnPipeline(input) {
       };
       questions.audit_backbone_fold = {
         type: "noul",
+        instructions: "Did a stubborn or guarded NPC fold unrealistically fast to please the player?",
         criteria: {
           true: "A stubborn or guarded NPC folded unrealistically fast to please the player.",
           false: "NPC temperament stayed grounded."
@@ -7262,6 +7284,7 @@ function attachWeftV4Backend(host) {
             questions: {
               ping: {
                 type: "noul",
+                instructions: "Did a friendly greeting occur in the state?",
                 criteria: {
                   true: "A friendly greeting occurred.",
                   false: "No greeting occurred."

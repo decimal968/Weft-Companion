@@ -219,12 +219,14 @@ export async function runPostTurnPipeline(
       if (!observedKeys.has(`${primaryNpc.id}:bond`) && !primaryNpc.locks.bond) {
         questions.bond_shift = {
           type: "score",
+          instructions: "How did the trust and emotional bond between the player and focus NPC shift this turn?",
           criteria: ["Strong setback", "No real shift", "Small warmth", "Noticeable trust", "Deep connection"],
         };
       }
       if (!observedKeys.has(`${primaryNpc.id}:spark`) && !primaryNpc.locks.spark) {
         questions.spark_shift = {
           type: "score",
+          instructions: "How did the romantic chemistry or tension (Spark) shift this turn?",
           criteria: ["Cold", "No spark shift", "Slight tension", "Clear pull", "Charged"],
         };
       }
@@ -235,11 +237,13 @@ export async function runPostTurnPipeline(
       ) {
         questions.heat_shift = {
           type: "score",
+          instructions: "How did the physical intensity (Heat) shift this turn?",
           criteria: ["Cooling off", "Steady", "Simmering", "Rising fast", "Boiling over"],
         };
       }
       questions.is_milestone = {
         type: "noul",
+        instructions: "Does this turn mark a major relationship turning point or milestone with the focus NPC?",
         criteria: {
           true: "This turn marks a major turning point or milestone between the player and the focus character.",
           false: "This is an ordinary incremental scene beat.",
@@ -250,6 +254,7 @@ export async function runPostTurnPipeline(
     if (budgets.enableAudits) {
       questions.audit_godmode = {
         type: "noul",
+        instructions: "Did the assistant invent unprompted dialogue, choices, or internal decisions for the player?",
         criteria: {
           true: "The assistant invented unprompted dialogue, choices, or internal decisions for the player.",
           false: "The assistant respected player agency.",
@@ -257,6 +262,7 @@ export async function runPostTurnPipeline(
       };
       questions.audit_omniscience = {
         type: "noul",
+        instructions: "Did an NPC speak or act on secret knowledge they could not plausibly have learned?",
         criteria: {
           true: "An NPC spoke or acted on secret knowledge they could not plausibly have learned.",
           false: "NPC knowledge stayed plausible.",
@@ -264,6 +270,7 @@ export async function runPostTurnPipeline(
       };
       questions.audit_address_slip = {
         type: "noul",
+        instructions: "Did a character use an inconsistent or prematurely intimate name or honorific?",
         criteria: {
           true: "A character used an inconsistent or prematurely intimate name/honorific.",
           false: "Forms of address stayed consistent.",
@@ -271,6 +278,7 @@ export async function runPostTurnPipeline(
       };
       questions.audit_backbone_fold = {
         type: "noul",
+        instructions: "Did a stubborn or guarded NPC fold unrealistically fast to please the player?",
         criteria: {
           true: "A stubborn or guarded NPC folded unrealistically fast to please the player.",
           false: "NPC temperament stayed grounded.",

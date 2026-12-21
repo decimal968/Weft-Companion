@@ -218,6 +218,7 @@ export async function runPreTurnDirector(input: {
     const questions: Record<string, SpindleDecisionQuestion> = {
       is_ooc: {
         type: "noul",
+        instructions: "Is the latest player message an out-of-character note or system question rather than in-character story action?",
         criteria: {
           true: "The player message is an out-of-character note or question about the system rather than story action.",
           false: "The player message is in-character story action or dialogue.",
@@ -228,6 +229,7 @@ export async function runPreTurnDirector(input: {
     if (config.features.dynamicModuleRouter) {
       questions.scene_mode = {
         type: "choice",
+        instructions: "Select the primary scene mode that best fits the upcoming turn.",
         criteria: {
           dialogue: "In-person conversation or quiet scene",
           action: "Physical movement, tension, conflict, or chase",
@@ -239,6 +241,7 @@ export async function runPreTurnDirector(input: {
       };
       questions.needs_prop = {
         type: "noul",
+        instructions: "Should a tangible physical object or visual artifact be highlighted in this turn?",
         criteria: {
           true: "A tangible physical object or visual artifact should be highlighted this turn.",
           false: "No special visual prop is needed this turn.",
@@ -249,6 +252,7 @@ export async function runPreTurnDirector(input: {
     if (config.features.slowBurnGatekeeper) {
       questions.pushing_intimacy = {
         type: "noul",
+        instructions: "Is the player actively escalating the scene toward physical intimacy?",
         criteria: {
           true: "The player is actively escalating toward physical intimacy.",
           false: "The player is not escalating toward physical intimacy.",
@@ -259,6 +263,7 @@ export async function runPreTurnDirector(input: {
     if (session.story.world.activeTimers.length > 0 || session.story.world.activeSeeds.length > 0) {
       questions.fire_timer_or_seed = {
         type: "noul",
+        instructions: "Does this beat naturally support paying off an active plot timer or narrative seed?",
         criteria: {
           true: "This beat naturally supports paying off an active plot timer or narrative seed.",
           false: "Hold timers and seeds for a later beat.",

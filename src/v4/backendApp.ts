@@ -1069,6 +1069,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
               questions: {
                 ping: {
                   type: "noul" as const,
+                  instructions: "Did a friendly greeting occur in the state?",
                   criteria: {
                     true: "A friendly greeting occurred.",
                     false: "No greeting occurred.",

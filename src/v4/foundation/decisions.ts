@@ -32,10 +32,20 @@ export function readNoulAnswer(
   if (!isRecord(answer)) return null;
 
   const value = probability(answer.noul);
-  const confidence = probability(answer.confidence);
-
-  if (value === null || confidence === null) {
+  if (value === null) {
     return null;
+  }
+
+  let confidence: number;
+  if (answer.confidence === undefined || answer.confidence === null) {
+    // Per Lumiverse/TypeSafe Decision API, noul returns probability without a separate confidence field.
+    confidence = Math.max(value, 1 - value);
+  } else {
+    const parsedConfidence = probability(answer.confidence);
+    if (parsedConfidence === null) {
+      return null;
+    }
+    confidence = parsedConfidence;
   }
 
   return {

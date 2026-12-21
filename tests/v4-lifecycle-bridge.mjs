@@ -226,8 +226,14 @@ function createMockHost(presetDTO = createMockPresetDTO()) {
       async evaluate(req, opts) {
         decisionCalls++;
         assert.ok(opts && typeof opts === "object", "evaluate expects options object as 2nd arg");
+        for (const [qKey, qDef] of Object.entries(req.questions ?? {})) {
+          assert.ok(
+            typeof qDef?.instructions === "string" && qDef.instructions.trim().length > 0,
+            `Question ${qKey} requires valid instructions`,
+          );
+        }
         const answers = {};
-        if (req.questions.ping) answers.ping = { noul: 0.92, confidence: 0.95 };
+        if (req.questions.ping) answers.ping = { noul: 0.92 };
         if (req.questions.is_ooc) answers.is_ooc = { noul: 0.04, confidence: 0.96 };
         if (req.questions.scene_mode) answers.scene_mode = { choice: "phone_text", confidence: 0.89 };
         if (req.questions.needs_prop) answers.needs_prop = { noul: 0.12, confidence: 0.85 };

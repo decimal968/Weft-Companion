@@ -445,6 +445,18 @@ await check("Numeric noul is interpreted correctly", () => {
   );
 });
 
+await check("Noul without separate confidence derives binary certainty", () => {
+  const high = readNoulAnswer({ noul: 0.92 });
+  assert.equal(high.probability, 0.92);
+  assert.equal(high.confidence, 0.92);
+
+  const low = readNoulAnswer({ noul: 0.05 });
+  assert.equal(low.probability, 0.05);
+  assert.ok(Math.abs(low.confidence - 0.95) < 1e-9);
+
+  assert.equal(readNoulAnswer({ noul: 0.8, confidence: 1.5 }), null);
+});
+
 await check("Zero-valued noul is valid", () => {
   assert.equal(
     readNoulAnswer({
