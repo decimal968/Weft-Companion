@@ -2,14 +2,14 @@ export function buildV4Styles(): string {
   return `
 /* === Weft Companion v4.1 — Crimson Journal (Mobile-First, Zero-Lag) === */
 .wc-shell{
-  --wc-shell-h: calc(100dvh - 108px);
+  --wc-shell-h: calc(var(--app-scaled-viewport-height, 100dvh) - 124px);
   position:relative;
   display:flex;
   flex-direction:column;
   width:100%;
   height:var(--wc-shell-h);
   min-height:360px;
-  max-height:100dvh;
+  max-height:var(--app-scaled-viewport-height, 100dvh);
   background:
     radial-gradient(120% 42% at 50% 0%, var(--wc-bg-glow), transparent 72%),
     var(--wc-bg);

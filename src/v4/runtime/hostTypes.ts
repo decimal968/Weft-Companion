@@ -79,6 +79,7 @@ export interface SpindleDecisionQuestion {
 }
 
 export interface SpindleDecisionRequest {
+  userId?: string;
   connection_id?: string;
   model?: string;
   state: unknown;

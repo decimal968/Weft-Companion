@@ -139,9 +139,16 @@ export class WeftJournalShell {
     document.head.appendChild(style);
   }
 
+  private readUiScale(): number {
+    if (typeof window === "undefined") return 1;
+    const raw = window.getComputedStyle(document.documentElement).getPropertyValue("--lumiverse-ui-scale");
+    const parsed = Number.parseFloat(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  }
+
   /**
-   * Measures exact distance from top of our shell to bottom of the live viewport
-   * so Lumiverse's content-sized drawer panel fills flush to the bottom edge.
+   * Measures exact layout-space height inside Lumiverse's zoomed body so the
+   * panel fills flush to the bottom of .panelContent at every UI scale (50–150%).
    */
   public readonly scheduleMeasure = (): void => {
     if (typeof window === "undefined") return;
@@ -150,6 +157,7 @@ export class WeftJournalShell {
       this.measureRaf = null;
       const rect = this.shellEl.getBoundingClientRect();
       if (rect.top < 0 && rect.height === 0) return;
+      const uiScale = this.readUiScale();
       const activeTag = document.activeElement?.tagName ?? "";
       const isEditing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
       const ih = window.innerHeight || 0;
@@ -157,20 +165,31 @@ export class WeftJournalShell {
       const vpTop = isEditing ? (window.visualViewport?.offsetTop ?? 0) : 0;
       // Non-editing Android WebViews can briefly under-report visualViewport.height
       const vpHeight = isEditing ? vvh : Math.max(ih, vvh);
-      let available = Math.max(320, Math.floor(vpTop + vpHeight - Math.max(0, rect.top)));
+      // getBoundingClientRect() and viewport heights are rendered px; divide by UI scale for layout px.
+      const vpLayoutH = Math.max(320, Math.floor((vpTop + vpHeight - Math.max(0, rect.top)) / uiScale));
+
+      let available = vpLayoutH;
       const parent = this.root.parentElement;
+      let padTop = 0;
+      let padBot = 0;
+      let pOv = "?";
       if (parent) {
         const parentStyle = window.getComputedStyle(parent);
-        const clips = parentStyle.overflowY === "hidden" || parentStyle.overflowY === "clip";
-        if (clips && parent.clientHeight >= 320 && parent.clientHeight < available) {
-          available = parent.clientHeight;
+        pOv = parentStyle.overflowY;
+        padTop = Number.parseFloat(parentStyle.paddingTop) || 0;
+        padBot = Number.parseFloat(parentStyle.paddingBottom) || 0;
+        const innerParentH = Math.floor(parent.clientHeight - padTop - padBot);
+        const constrainsHeight = pOv === "auto" || pOv === "scroll" || pOv === "hidden" || pOv === "clip";
+        if (constrainsHeight && innerParentH >= 320) {
+          // clientHeight and computed padding are already layout px (immune to CSS zoom differences).
+          available = isEditing ? Math.min(innerParentH, vpLayoutH) : innerParentH;
         }
       }
+
       this.shellEl.style.setProperty("--wc-shell-h", `${available}px`);
       const diagEl = this.bodyEl.querySelector<HTMLElement>("[data-layout-diag]");
       if (diagEl) {
-        const pStyle = parent ? window.getComputedStyle(parent) : null;
-        diagEl.textContent = `Layout: shell=${Math.round(this.shellEl.getBoundingClientRect().height)} top=${Math.round(rect.top)} ih=${ih} vv=${Math.round(vvh)} ph=${parent?.clientHeight ?? 0} pov=${pStyle?.overflowY ?? "?"}`;
+        diagEl.textContent = `Layout: shell=${Math.round(this.shellEl.getBoundingClientRect().height)} lay=${available} top=${Math.round(rect.top)} ih=${ih} vv=${Math.round(vvh)} ph=${parent?.clientHeight ?? 0} pad=${Math.round(padTop)}/${Math.round(padBot)} s=${uiScale.toFixed(2)} pov=${pOv}`;
       }
     });
   };
@@ -707,8 +726,11 @@ export class WeftJournalShell {
         const sr = this.shellEl.getBoundingClientRect();
         const pr = this.root.parentElement;
         const pStyle = pr && typeof window !== "undefined" ? window.getComputedStyle(pr) : null;
+        const padTop = pStyle ? Math.round(Number.parseFloat(pStyle.paddingTop) || 0) : 0;
+        const padBot = pStyle ? Math.round(Number.parseFloat(pStyle.paddingBottom) || 0) : 0;
+        const uiScale = this.readUiScale();
         const layoutLine = typeof window !== "undefined"
-          ? `Layout: shell=${Math.round(sr.height)} top=${Math.round(sr.top)} ih=${window.innerHeight} vv=${Math.round(window.visualViewport?.height ?? 0)} ph=${pr?.clientHeight ?? 0} pov=${pStyle?.overflowY ?? "?"}`
+          ? `Layout: shell=${Math.round(sr.height)} top=${Math.round(sr.top)} ih=${window.innerHeight} vv=${Math.round(window.visualViewport?.height ?? 0)} ph=${pr?.clientHeight ?? 0} pad=${padTop}/${padBot} s=${uiScale.toFixed(2)} pov=${pStyle?.overflowY ?? "?"}`
           : "Layout: n/a";
         const report = [
           `Weft Companion v${this.state.version}`,

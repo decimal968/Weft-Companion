@@ -470,7 +470,7 @@ export function renderCastList(state: BackendStatePayload, ui: UiLocalState): st
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || (a.presence === "present" ? -1 : 1) - (b.presence === "present" ? -1 : 1));
 
   if (list.length === 0) {
-    return `<div class="wc-card wc-empty"><div>No characters match this filter yet.</div><div class="wc-mute">Add one manually above or recover an existing chat.</div></div>`;
+    return `<div class="wc-card wc-empty"><div>No characters match this filter yet.</div><div class="wc-mute">Needs Weft <code>tracker_mode="compact"</code> or <code>relations="hidden"</code>, Recover Chat, or add one manually above.</div></div>`;
   }
 
   return list

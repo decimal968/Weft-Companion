@@ -50,6 +50,7 @@ export interface PostTurnInput {
   userMessage: string;
   sceneMode?: string | null;
   proposedCooldowns?: Record<string, number>;
+  userId?: string;
   onImmediateUpdate?: () => void;
 }
 
@@ -280,9 +281,11 @@ export async function runPostTurnPipeline(
     if (Object.keys(questions).length > 0) {
       const started = Date.now();
       try {
+        const effectiveUserId = input.userId?.trim() || undefined;
         const response = await evaluateWithBudget(
           (req, opts) => host.decisions!.evaluate(req, opts),
           {
+            ...(effectiveUserId ? { userId: effectiveUserId } : {}),
             connection_id: config.decisionConnectionId || undefined,
             model: config.decisionModel || undefined,
             state: {

@@ -110,9 +110,13 @@ export async function runPreTurnDirector(input: {
   presetVars: Record<string, string | number>;
   messages: SpindleLlmMessage[];
   context: SpindleInterceptorContext;
+  userId?: string;
   random?: () => number;
 }): Promise<PreTurnOutcome> {
   const { host, session, config, modules, presetVars, messages, context } = input;
+  const effectiveUserId =
+    input.userId?.trim() ||
+    (typeof context.userId === "string" && context.userId.trim() ? context.userId.trim() : undefined);
 
   if (!config.enabled) {
     return {
@@ -267,6 +271,7 @@ export async function runPreTurnDirector(input: {
       const response = await evaluateWithBudget(
         (req, opts) => host.decisions!.evaluate(req, opts),
         {
+          ...(effectiveUserId ? { userId: effectiveUserId } : {}),
           connection_id: config.decisionConnectionId || undefined,
           model: config.decisionModel || undefined,
           state: {

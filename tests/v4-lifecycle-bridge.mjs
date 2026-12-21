@@ -886,6 +886,67 @@ await test("Audit regression: exiting a chat clears stale CYOA/story state while
   assert.ok(formatted.includes("&lt;img"));
 });
 
+await test("Audit regression: operator-scoped decisions.evaluate receives userId in request payload", async () => {
+  const base = createMockHost();
+  let decisionCalls = 0;
+  let lastDecisionUserId = null;
+  const requireDecisionUser = (req) => {
+    decisionCalls++;
+    if (!req || typeof req.userId !== "string" || !req.userId.trim()) {
+      throw new Error("userId is required for operator-scoped extensions");
+    }
+    lastDecisionUserId = req.userId;
+  };
+  const opHost = {
+    ...base,
+    decisions: {
+      async evaluate(req, opts) {
+        requireDecisionUser(req);
+        return base.decisions.evaluate(req, opts);
+      },
+    },
+    onFrontendMessage(fn) {
+      base.onFrontendMessage(fn);
+      opHost._handler = fn;
+    },
+    async sendFrontendAs(payload, uid) {
+      await opHost._handler(payload, uid);
+    },
+  };
+
+  attachWeftV4Backend(opHost);
+
+  // 1. Health check button passes userId inside request.input.userId
+  await opHost.sendFrontendAs({ type: "get_state", chatId: "chat-dec-op" }, "op-dec-99");
+  await opHost.sendFrontendAs({ type: "test_decision", chatId: "chat-dec-op" }, "op-dec-99");
+  const testRes = [...base.sent].reverse().find(m => m.type === "decision_test");
+  assert.ok(testRes && testRes.ok === true, `Expected test_decision ok, got: ${testRes?.message}`);
+  assert.equal(lastDecisionUserId, "op-dec-99");
+
+  // 2. Pre-turn interceptor reuses remembered userId even if context.userId is omitted
+  const beforePre = decisionCalls;
+  await base.runInterceptor(
+    [{ role: "user", content: "I step closer and ask about the key.", __isChatHistory: true }],
+    { chatId: "chat-dec-op", generationType: "normal", presetId: "preset-weft-141" },
+  );
+  assert.ok(decisionCalls > beforePre, "Expected pre-turn Decision evaluation to run");
+  assert.equal(lastDecisionUserId, "op-dec-99");
+
+  // 3. Post-turn pipeline reuses remembered userId even if event payload.userId is omitted
+  const beforePost = decisionCalls;
+  await base.emit("GENERATION_ENDED", {
+    generationId: "g-dec-op",
+    chatId: "chat-dec-op",
+    messageId: "m-dec-op",
+    content: `<World_State><clock>Monday, 23 Nov, 22:10</clock><place>Hallway | Manor</place><arc>Setup</arc><phase>Early Simmer</phase><npc name="Meera" here="1" mood="Wary"/></World_State>
+Meera pauses near the lantern.`,
+  });
+  // Allow async post-turn evaluation to settle
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(decisionCalls > beforePost, "Expected post-turn Decision evaluation to run");
+  assert.equal(lastDecisionUserId, "op-dec-99");
+});
+
 console.log(`\n============================================`);
 console.log(`WEFT V4 LIFECYCLE & BRIDGE: ${passed} TESTS PASSED`);
 console.log(`============================================`);

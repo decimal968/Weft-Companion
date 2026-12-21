@@ -392,6 +392,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         : null,
     });
 
+    const resolvedUserId = resolveUserId(chatId, context.userId);
     const outcome = await runPreTurnDirector({
       host,
       session,
@@ -400,6 +401,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       presetVars: preset.byName,
       messages,
       context,
+      userId: resolvedUserId,
     });
 
     lifecycle.attachDirectorOutcome(tx, {
@@ -511,6 +513,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       genId ?? `turn-${Date.now()}`,
     );
 
+    const resolvedUserId = resolveUserId(chatId, payload.userId);
     const outcome = await runPostTurnDirectorSafe({
       host,
       session,
@@ -522,6 +525,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       userMessage: tx?.userMessage || lastPostUserMsg.get(chatId) || "",
       sceneMode: tx?.sceneMode ?? null,
       proposedCooldowns: tx?.proposedCooldowns,
+      userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
         pushUpdate(session);
@@ -552,6 +556,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId)) return;
+    rememberUserId(chatId, payload.userId);
     const action = String(payload.action ?? "");
     if (action === "navigated" || action === "deleted") {
       await rebuildChatQuick(chatId);
@@ -562,6 +567,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId)) return;
+    rememberUserId(chatId, payload.userId);
     await rebuildChatQuick(chatId);
   });
 
@@ -569,6 +575,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     await store.ready;
     const chatId = typeof payload.chatId === "string" ? payload.chatId : activeChatId;
     if (!isRealChatId(chatId)) return;
+    rememberUserId(chatId, payload.userId);
     await rebuildChatQuick(chatId);
   });
 
@@ -800,6 +807,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           const res = await evaluateWithBudget(
             (req, opts) => host.decisions!.evaluate(req, opts),
             {
+              ...(effectiveUserId ? { userId: effectiveUserId } : {}),
               connection_id: cfg.decisionConnectionId || undefined,
               model: cfg.decisionModel || undefined,
               state: "Health check: player waves hello at a quiet train station.",
