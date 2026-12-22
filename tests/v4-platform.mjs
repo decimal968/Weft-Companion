@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import {
   CoalescedWork,
+  runQuietGeneration,
   withDeadline,
 } from "../src/v4/foundation/async.ts";
 import {
@@ -492,6 +493,28 @@ await test("recover_chat forwards userId and clears stale turn metadata", async 
   const after = [...sent].reverse().find(m => m.type === "state_updated");
   assert.equal(after.lastWorldTick, null);
   assert.equal(after.publicView.world.arc, "Complication");
+});
+
+await test("runQuietGeneration supports official spindle.generate.quiet with userId", async () => {
+  let seenReq = null;
+  const host = {
+    generate: {
+      async quiet(req) {
+        seenReq = req;
+        return { content: "Sample paragraph ready." };
+      },
+    },
+  };
+  const res = await runQuietGeneration(host, {
+    system: "sys",
+    user: "usr",
+    userId: "u_gen_1",
+    chatId: "chat_gen",
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.text, "Sample paragraph ready.");
+  assert.equal(seenReq.userId, "u_gen_1");
+  assert.equal(seenReq.chatId, "chat_gen");
 });
 
 console.log(`v4-platform: ${passed} passed`);

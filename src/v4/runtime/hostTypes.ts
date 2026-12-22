@@ -274,6 +274,27 @@ export interface SpindleBackendHost {
       | { data?: SpindleActivatedWorldBookEntry[]; entries?: SpindleActivatedWorldBookEntry[] }
     >;
   };
+  generate?: {
+    quiet?(
+      request: {
+        messages: SpindleLlmMessage[];
+        parameters?: Record<string, unknown>;
+        userId?: string;
+        chatId?: string;
+      },
+      opts?: { signal?: AbortSignal },
+    ): Promise<unknown>;
+    raw?(
+      request: {
+        provider?: string;
+        model?: string;
+        messages: SpindleLlmMessage[];
+        parameters?: Record<string, unknown>;
+        userId?: string;
+      },
+      opts?: { signal?: AbortSignal },
+    ): Promise<unknown>;
+  };
   generation?: {
     generate?(
       request: {

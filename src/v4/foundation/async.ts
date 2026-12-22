@@ -127,6 +127,17 @@ export interface QuietGenerationResult {
 }
 
 interface QuietGenHostLike {
+  generate?: {
+    quiet?(
+      request: {
+        messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+        parameters?: Record<string, unknown>;
+        userId?: string;
+        chatId?: string;
+      },
+      opts?: { signal?: AbortSignal },
+    ): Promise<unknown>;
+  };
   generation?: {
     generate?(
       request: {
@@ -182,8 +193,12 @@ export async function runQuietGeneration(
     extraParameters?: Record<string, unknown>;
   },
 ): Promise<QuietGenerationResult> {
+  const officialQuiet = host.generate?.quiet;
   const gen = host.generation;
-  if (!gen || (typeof gen.generate !== "function" && typeof gen.generateQuiet !== "function")) {
+  if (
+    typeof officialQuiet !== "function" &&
+    (!gen || (typeof gen.generate !== "function" && typeof gen.generateQuiet !== "function"))
+  ) {
     return { ok: false, text: "", error: "GENERATION_UNAVAILABLE" };
   }
 
@@ -200,7 +215,18 @@ export async function runQuietGeneration(
   try {
     const raw = await withDeadline(
       signal => {
-        if (typeof gen.generate === "function") {
+        if (typeof officialQuiet === "function") {
+          return officialQuiet(
+            {
+              messages,
+              parameters,
+              ...(opts.userId ? { userId: opts.userId } : {}),
+              ...(opts.chatId ? { chatId: opts.chatId } : {}),
+            },
+            { signal },
+          );
+        }
+        if (typeof gen?.generate === "function") {
           return gen.generate(
             {
               type: "quiet",
@@ -212,7 +238,7 @@ export async function runQuietGeneration(
             { signal },
           );
         }
-        return gen.generateQuiet!(
+        return gen!.generateQuiet!(
           {
             messages,
             parameters,

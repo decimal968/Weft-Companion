@@ -147,8 +147,9 @@ function extractGenText(raw) {
   return "";
 }
 async function runQuietGeneration(host, opts) {
+  const officialQuiet = host.generate?.quiet;
   const gen = host.generation;
-  if (!gen || typeof gen.generate !== "function" && typeof gen.generateQuiet !== "function") {
+  if (typeof officialQuiet !== "function" && (!gen || typeof gen.generate !== "function" && typeof gen.generateQuiet !== "function")) {
     return { ok: false, text: "", error: "GENERATION_UNAVAILABLE" };
   }
   const messages = [
@@ -162,7 +163,15 @@ async function runQuietGeneration(host, opts) {
   };
   try {
     const raw = await withDeadline((signal) => {
-      if (typeof gen.generate === "function") {
+      if (typeof officialQuiet === "function") {
+        return officialQuiet({
+          messages,
+          parameters,
+          ...opts.userId ? { userId: opts.userId } : {},
+          ...opts.chatId ? { chatId: opts.chatId } : {}
+        }, { signal });
+      }
+      if (typeof gen?.generate === "function") {
         return gen.generate({
           type: "quiet",
           messages,
@@ -11166,7 +11175,7 @@ function attachWeftV4Backend(host) {
         decisions: Boolean(host.decisions?.evaluate),
         presets: Boolean(host.presets?.getActive),
         chat: Boolean(host.chat?.getMessages),
-        generation: Boolean(host.generation?.generate || host.generation?.generateQuiet),
+        generation: Boolean(host.generate?.quiet || host.generation?.generate || host.generation?.generateQuiet),
         decisionsV1: caps.decisions,
         worldBooks: Boolean(host.world_books?.list && host.world_books?.entries?.list),
         cortex: Boolean(host.memories?.cortex?.query || host.memories?.cortex?.getCached)

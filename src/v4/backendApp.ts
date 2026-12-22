@@ -823,7 +823,11 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         decisions: Boolean(host.decisions?.evaluate),
         presets: Boolean(host.presets?.getActive),
         chat: Boolean(host.chat?.getMessages),
-        generation: Boolean(host.generation?.generate || host.generation?.generateQuiet),
+        generation: Boolean(
+          host.generate?.quiet ||
+          host.generation?.generate ||
+          host.generation?.generateQuiet,
+        ),
         decisionsV1: caps.decisions,
         worldBooks: Boolean(host.world_books?.list && host.world_books?.entries?.list),
         cortex: Boolean(host.memories?.cortex?.query || host.memories?.cortex?.getCached),
