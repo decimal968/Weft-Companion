@@ -1012,9 +1012,10 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
 
     let content = typeof payload.content === "string" ? payload.content : "";
     // Continuation payloads may contain only the appended delta; re-read full stored message when available
+    const resolvedUserId = resolveUserId(chatId, payload.userId);
     if (kind === "continue" && host.chat?.getMessages) {
       try {
-        const list = await host.chat.getMessages(chatId);
+        const list = await host.chat.getMessages(chatId, resolvedUserId);
         const match =
           (messageId ? list.find(m => m.id === messageId) : undefined) ??
           [...list].reverse().find(m => m.role === "assistant");
@@ -1054,7 +1055,6 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     );
 
     const prevPostError = session.meta.lastError ?? null;
-    const resolvedUserId = resolveUserId(chatId, payload.userId);
     const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
     const postQuery = `${postUserMsg}\n${content.slice(-800)}`;
     const [wbPostCtx, cortexPostCtx] = await Promise.all([
@@ -1079,7 +1079,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
-        pushUpdate(session);
+        pushUpdate(session, resolvedUserId);
       },
     });
 
@@ -1089,22 +1089,49 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       notifyDecisionFailure(session.meta.lastError, latest?.errorCode ?? "ERROR", resolvedUserId);
     }
     if (outcome.applied) {
-      pushUpdate(session);
+      pushUpdate(session, resolvedUserId);
     }
   });
+
+  function rebaseMetaAfterRecovery(session: ChatSessionRecord, mode: RecoveryMode): void {
+    const t = session.story.turn;
+    const full = mode === "full";
+    if (full || (session.meta.lastWorldTick && session.meta.lastWorldTick.turn !== t && session.meta.lastWorldTick.turn > t) || (session.meta.lastWorldTick && Math.abs(t - session.meta.lastWorldTick.turn) > 25)) {
+      session.meta.lastWorldTick = null;
+    }
+    if (full || (session.meta.lastRecall && (session.meta.lastRecall.turn > t + 1 || Math.abs(t - session.meta.lastRecall.turn) > 25))) {
+      session.meta.lastRecall = null;
+    }
+    if (full) {
+      session.meta.worldTickCooldowns = {};
+      session.meta.moduleCooldowns = {};
+    } else {
+      const wt = session.meta.worldTickCooldowns;
+      if (wt) {
+        for (const [k, v] of Object.entries(wt)) {
+          if (typeof v === "number" && v > t) delete wt[k];
+        }
+      }
+      for (const [k, v] of Object.entries(session.meta.moduleCooldowns ?? {})) {
+        if (typeof v === "number" && v > t) delete session.meta.moduleCooldowns[k];
+      }
+    }
+  }
 
   // Safe active-swipe rebuild helper for edit/delete/swipe navigation
   async function rebuildChatQuick(chatId: string, messages?: SpindleChatMessage[]) {
     if (!isRealChatId(chatId)) return;
     if (!messages && !host.chat?.getMessages) return;
-    const list = messages ?? (await host.chat!.getMessages(chatId));
+    const uid = resolveUserId(chatId, undefined);
+    const list = messages ?? (await host.chat!.getMessages(chatId, uid));
     const session = await store.getSession(chatId);
     const recovered = recoverStoryFromMessages(list, { mode: "full" });
     session.story = preserveManualState(session.story, recovered.story);
+    rebaseMetaAfterRecovery(session, "full");
     clearCheckpoints(session);
-    await safeSaveSession(session);
+    await safeSaveSession(session, uid);
     diagnostics.record("recovery", "ready", `REBUILT_${recovered.appliedTurns}`);
-    pushUpdate(session);
+    pushUpdate(session, uid);
   }
 
   subscribe("MESSAGE_SWIPED", async payload => {
@@ -1965,7 +1992,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           const mode = (payload.mode === "quick" || payload.mode === "recent" || payload.mode === "full" || payload.mode === "selective"
             ? payload.mode
             : "full") as RecoveryMode;
-          const messages = await host.chat.getMessages(realId);
+          const messages = await host.chat.getMessages(realId, effectiveUserId);
           const recovered = recoverStoryFromMessages(messages, {
             mode,
             limit: typeof payload.limit === "number" ? payload.limit : undefined,
@@ -1973,6 +2000,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           const session = await store.getSession(realId);
           await store.createBackup("chat", `Before ${mode} recovery`, session);
           session.story = preserveManualState(session.story, recovered.story);
+          rebaseMetaAfterRecovery(session, mode);
           clearCheckpoints(session);
           await safeSaveSession(session, userId);
           diagnostics.record("recovery", "ready", `RECOVERED_${recovered.appliedTurns}`);

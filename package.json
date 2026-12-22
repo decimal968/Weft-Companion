@@ -1,6 +1,6 @@
 {
   "name": "weft-companion",
-  "version": "4.5.0",
+  "version": "4.6.0",
   "private": true,
   "type": "module",
   "description": "Lumiverse Spindle extension v4 for Weft Slow Burn v1.4.1: deterministic story engine, Decision Director, two-way preset bridge, and Crimson Journal UI.",

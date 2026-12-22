@@ -440,4 +440,58 @@ await test("reset_settings creates backup, preserves optional AI connection, and
   assert.equal(afterFull.config.decisionModel, "");
 });
 
+await test("recover_chat forwards userId and clears stale turn metadata", async () => {
+  const storageMap = new Map();
+  const sent = [];
+  let onMsg = null;
+  let seenUid = null;
+  const host = {
+    log: { info() {}, warn() {}, error() {} },
+    storage: {
+      async getJson(k, o) {
+        return storageMap.has(k) ? storageMap.get(k) : o?.fallback;
+      },
+      async setJson(k, v) {
+        storageMap.set(k, structuredClone(v));
+      },
+    },
+    chat: {
+      async getMessages(_chatId, uid) {
+        seenUid = uid ?? null;
+        return [
+          {
+            id: "m1",
+            role: "assistant",
+            content: `<World_State><clock>Tuesday, 24 Nov, 10:39</clock><place>Suite</place><arc>Complication</arc><phase>Midpoint Tension</phase></World_State>`,
+          },
+        ];
+      },
+    },
+    registerInterceptor() {},
+    sendToFrontend(p) {
+      sent.push(p);
+    },
+    onFrontendMessage(fn) {
+      onMsg = fn;
+    },
+  };
+
+  attachWeftV4Backend(host);
+  await onMsg({ type: "get_state", chatId: "chat_rec" }, "op_user_7");
+  // Save session once via recover_chat, then inject stale meta and verify full recovery clears it
+  await onMsg({ type: "recover_chat", chatId: "chat_rec", mode: "quick" }, "op_user_7");
+  const key = [...storageMap.keys()].find(k => k.includes("chat_rec"));
+  assert.ok(key);
+  const seeded = storageMap.get(key);
+  seeded.data.meta.lastWorldTick = { turn: 46, npcLivesActive: false, timeskipTriggered: false, items: [] };
+  seeded.data.meta.worldTickCooldowns = { npc_a: 99 };
+  storageMap.set(key, seeded);
+
+  await onMsg({ type: "recover_chat", chatId: "chat_rec", mode: "full" }, "op_user_7");
+  assert.equal(seenUid, "op_user_7");
+  const after = [...sent].reverse().find(m => m.type === "state_updated");
+  assert.equal(after.lastWorldTick, null);
+  assert.equal(after.publicView.world.arc, "Complication");
+});
+
 console.log(`v4-platform: ${passed} passed`);

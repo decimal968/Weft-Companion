@@ -4072,7 +4072,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.5.0";
+var COMPANION_VERSION = "4.6.0";
 var COMPANION_THEMES = [
   "nocturne",
   "aurora",
@@ -10960,9 +10960,10 @@ function attachWeftV4Backend(host) {
     const messageId = typeof payload.messageId === "string" ? payload.messageId : tx?.targetMessageId ?? undefined;
     const kind = String(tx?.generationType ?? "normal").toLowerCase();
     let content = typeof payload.content === "string" ? payload.content : "";
+    const resolvedUserId = resolveUserId(chatId, payload.userId);
     if (kind === "continue" && host.chat?.getMessages) {
       try {
-        const list = await host.chat.getMessages(chatId);
+        const list = await host.chat.getMessages(chatId, resolvedUserId);
         const match = (messageId ? list.find((m) => m.id === messageId) : undefined) ?? [...list].reverse().find((m) => m.role === "assistant");
         if (match) {
           const full = getActiveMessageContent(match);
@@ -10986,7 +10987,6 @@ function attachWeftV4Backend(host) {
     const preset = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, payload.userId)) ? await refreshPreset(chatId, undefined, payload.userId) : cachedPreset;
     const sourceId = buildSourceId(messageId, tx?.targetSwipeId ?? null, genId ?? `turn-${Date.now()}`);
     const prevPostError = session.meta.lastError ?? null;
-    const resolvedUserId = resolveUserId(chatId, payload.userId);
     const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
     const postQuery = `${postUserMsg}
 ${content.slice(-800)}`;
@@ -11012,7 +11012,7 @@ ${content.slice(-800)}`;
       userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
-        pushUpdate(session);
+        pushUpdate(session, resolvedUserId);
       }
     });
     await safeSaveSession(session);
@@ -11021,22 +11021,50 @@ ${content.slice(-800)}`;
       notifyDecisionFailure(session.meta.lastError, latest?.errorCode ?? "ERROR", resolvedUserId);
     }
     if (outcome.applied) {
-      pushUpdate(session);
+      pushUpdate(session, resolvedUserId);
     }
   });
+  function rebaseMetaAfterRecovery(session, mode) {
+    const t = session.story.turn;
+    const full = mode === "full";
+    if (full || session.meta.lastWorldTick && session.meta.lastWorldTick.turn !== t && session.meta.lastWorldTick.turn > t || session.meta.lastWorldTick && Math.abs(t - session.meta.lastWorldTick.turn) > 25) {
+      session.meta.lastWorldTick = null;
+    }
+    if (full || session.meta.lastRecall && (session.meta.lastRecall.turn > t + 1 || Math.abs(t - session.meta.lastRecall.turn) > 25)) {
+      session.meta.lastRecall = null;
+    }
+    if (full) {
+      session.meta.worldTickCooldowns = {};
+      session.meta.moduleCooldowns = {};
+    } else {
+      const wt = session.meta.worldTickCooldowns;
+      if (wt) {
+        for (const [k, v] of Object.entries(wt)) {
+          if (typeof v === "number" && v > t)
+            delete wt[k];
+        }
+      }
+      for (const [k, v] of Object.entries(session.meta.moduleCooldowns ?? {})) {
+        if (typeof v === "number" && v > t)
+          delete session.meta.moduleCooldowns[k];
+      }
+    }
+  }
   async function rebuildChatQuick(chatId, messages) {
     if (!isRealChatId(chatId))
       return;
     if (!messages && !host.chat?.getMessages)
       return;
-    const list = messages ?? await host.chat.getMessages(chatId);
+    const uid = resolveUserId(chatId, undefined);
+    const list = messages ?? await host.chat.getMessages(chatId, uid);
     const session = await store.getSession(chatId);
     const recovered = recoverStoryFromMessages(list, { mode: "full" });
     session.story = preserveManualState(session.story, recovered.story);
+    rebaseMetaAfterRecovery(session, "full");
     clearCheckpoints(session);
-    await safeSaveSession(session);
+    await safeSaveSession(session, uid);
     diagnostics.record("recovery", "ready", `REBUILT_${recovered.appliedTurns}`);
-    pushUpdate(session);
+    pushUpdate(session, uid);
   }
   subscribe("MESSAGE_SWIPED", async (payload) => {
     await store.ready;
@@ -11780,7 +11808,7 @@ ${content.slice(-800)}`;
         }
         try {
           const mode = payload.mode === "quick" || payload.mode === "recent" || payload.mode === "full" || payload.mode === "selective" ? payload.mode : "full";
-          const messages = await host.chat.getMessages(realId);
+          const messages = await host.chat.getMessages(realId, effectiveUserId);
           const recovered = recoverStoryFromMessages(messages, {
             mode,
             limit: typeof payload.limit === "number" ? payload.limit : undefined
@@ -11788,6 +11816,7 @@ ${content.slice(-800)}`;
           const session = await store.getSession(realId);
           await store.createBackup("chat", `Before ${mode} recovery`, session);
           session.story = preserveManualState(session.story, recovered.story);
+          rebaseMetaAfterRecovery(session, mode);
           clearCheckpoints(session);
           await safeSaveSession(session, userId);
           diagnostics.record("recovery", "ready", `RECOVERED_${recovered.appliedTurns}`);

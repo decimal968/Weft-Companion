@@ -789,7 +789,7 @@ export class WeftJournalShell {
       case "toggle_char_presence": {
         const current = target.dataset.presence;
         const next = current === "present" ? "offscreen" : "present";
-        this.send({ type: "edit_character", id: target.dataset.id, patch: { presence: next, locks: { presence: true } } });
+        this.send({ type: "edit_character", id: target.dataset.id, patch: { presence: next, locks: { presence: false } } });
         return;
       }
 

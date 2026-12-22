@@ -3796,6 +3796,7 @@ function renderCastList(state, ui) {
             <button class="wc-btn xs${c.locks.bond ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="bond" data-locked="${c.locks.bond ? "1" : "0"}" type="button">${c.locks.bond ? ICONS.lock : ICONS.unlock} Bond</button>
             <button class="wc-btn xs${c.locks.spark ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="spark" data-locked="${c.locks.spark ? "1" : "0"}" type="button">${c.locks.spark ? ICONS.lock : ICONS.unlock} Spark</button>
             <button class="wc-btn xs${c.locks.heat ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="heat" data-locked="${c.locks.heat ? "1" : "0"}" type="button">${c.locks.heat ? ICONS.lock : ICONS.unlock} Heat</button>
+            ${c.locks.presence ? `<button class="wc-btn xs active" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="presence" data-locked="1" type="button" title="Presence is locked — tap to let Weft update it">${ICONS.lock} Presence</button>` : ""}
           </div>
           ${c.mood || c.outfit || c.activity || c.want || c.addresses.length ? `<div class="wc-stack" style="gap:3px">
                    ${c.want ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Wants:</strong> ${esc(c.want)}</div>` : ""}
@@ -5792,7 +5793,7 @@ ${text}` : text, { at: "end" });
       case "toggle_char_presence": {
         const current = target.dataset.presence;
         const next = current === "present" ? "offscreen" : "present";
-        this.send({ type: "edit_character", id: target.dataset.id, patch: { presence: next, locks: { presence: true } } });
+        this.send({ type: "edit_character", id: target.dataset.id, patch: { presence: next, locks: { presence: false } } });
         return;
       }
       case "toggle_pin":
