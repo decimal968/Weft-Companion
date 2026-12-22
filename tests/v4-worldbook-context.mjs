@@ -231,6 +231,8 @@ await test("backend refresh_world_books, toggle_world_book, and AI UI render cle
   const storageMap = new Map();
   const sent = [];
   let onMsg = null;
+  let seenListUid = null;
+  let seenEntriesUid = null;
   const host = {
     log: { info() {}, warn() {}, error() {} },
     storage: {
@@ -242,11 +244,13 @@ await test("backend refresh_world_books, toggle_world_book, and AI UI render cle
       },
     },
     world_books: {
-      async list() {
+      async list(opts) {
+        seenListUid = opts?.userId ?? null;
         return { data: [{ id: "wb_lumi", name: "LumiBooks Codex", entry_count: 5 }] };
       },
       entries: {
-        async list() {
+        async list(_id, opts) {
+          seenEntriesUid = opts?.userId ?? null;
           return {
             data: [{ id: "e1", comment: "Arc 1", keys: ["Devangi"], content: "Met in Indore.", enabled: true }],
           };
@@ -263,8 +267,10 @@ await test("backend refresh_world_books, toggle_world_book, and AI UI render cle
   };
 
   attachWeftV4Backend(host);
-  await onMsg({ type: "get_state", chatId: "wb_ui" });
-  await onMsg({ type: "toggle_world_book", chatId: "wb_ui", bookId: "wb_lumi" });
+  await onMsg({ type: "get_state", chatId: "wb_ui" }, "user_42");
+  await onMsg({ type: "toggle_world_book", chatId: "wb_ui", bookId: "wb_lumi" }, "user_42");
+  assert.equal(seenListUid, "user_42");
+  assert.equal(seenEntriesUid, "user_42");
 
   const latest = [...sent].reverse().find(m => m.type === "state_updated");
   assert.equal(latest.config.worldBookContext.enabled, true);

@@ -213,15 +213,15 @@ export interface SpindleBackendHost {
     updateMessage?(chatId: string, messageId: string, patch: Partial<SpindleChatMessage>, userId?: string): Promise<unknown>;
   };
   world_books?: {
-    list?(opts?: { limit?: number; offset?: number }): Promise<
+    list?(opts?: { limit?: number; offset?: number; userId?: string }): Promise<
       | SpindleWorldBook[]
       | { data?: SpindleWorldBook[]; world_books?: SpindleWorldBook[]; total?: number }
     >;
-    get?(id: string): Promise<SpindleWorldBook | null>;
+    get?(id: string, userId?: string): Promise<SpindleWorldBook | null>;
     entries?: {
       list?(
         worldBookId: string,
-        opts?: { limit?: number; offset?: number },
+        opts?: { limit?: number; offset?: number; userId?: string },
       ): Promise<
         | SpindleWorldBookEntry[]
         | { data?: SpindleWorldBookEntry[]; entries?: SpindleWorldBookEntry[]; total?: number }

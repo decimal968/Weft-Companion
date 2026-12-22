@@ -99,13 +99,19 @@ function compactText(raw: string, maxLen: number): string {
 
 export async function listHostWorldBooks(
   host: SpindleBackendHost,
+  userId?: string,
 ): Promise<{ supported: boolean; books: WorldBookSummary[]; error: string | null }> {
   const listFn = host.world_books?.list;
   if (typeof listFn !== "function") {
     return { supported: false, books: [], error: null };
   }
   try {
-    const raw = await listFn({ limit: 100, offset: 0 });
+    const cleanUid = userId?.trim() || undefined;
+    const raw = await listFn({
+      limit: 100,
+      offset: 0,
+      ...(cleanUid ? { userId: cleanUid } : {}),
+    });
     const rows = unwrapArray<SpindleWorldBook>(raw, ["world_books", "books"]);
     const books: WorldBookSummary[] = rows
       .filter(b => b && typeof b.id === "string" && b.id.trim())
@@ -141,12 +147,14 @@ export async function fetchWorldBookEntries(
   host: SpindleBackendHost,
   bookIds: readonly string[],
   knownNames: ReadonlyMap<string, string>,
+  userId?: string,
 ): Promise<{ entries: WorldBookEntrySnapshot[]; errors: string[] }> {
   const listEntriesFn = host.world_books?.entries?.list;
   if (typeof listEntriesFn !== "function" || bookIds.length === 0) {
     return { entries: [], errors: [] };
   }
 
+  const cleanUid = userId?.trim() || undefined;
   const entries: WorldBookEntrySnapshot[] = [];
   const errors: string[] = [];
 
@@ -154,11 +162,15 @@ export async function fetchWorldBookEntries(
     try {
       let bookName = knownNames.get(bookId) ?? bookId;
       if (!knownNames.has(bookId) && typeof host.world_books?.get === "function") {
-        const book = await host.world_books.get(bookId);
+        const book = await host.world_books.get(bookId, cleanUid);
         if (book?.name) bookName = book.name;
       }
 
-      const raw = await listEntriesFn(bookId, { limit: 200, offset: 0 });
+      const raw = await listEntriesFn(bookId, {
+        limit: 200,
+        offset: 0,
+        ...(cleanUid ? { userId: cleanUid } : {}),
+      });
       const rows = unwrapArray<SpindleWorldBookEntry>(raw, ["entries"]);
       for (const row of rows) {
         if (!row || row.enabled === false) continue;

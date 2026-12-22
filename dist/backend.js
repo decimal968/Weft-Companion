@@ -9685,13 +9685,18 @@ function compactText(raw, maxLen) {
     return cleaned;
   return `${cleaned.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
 }
-async function listHostWorldBooks(host) {
+async function listHostWorldBooks(host, userId) {
   const listFn = host.world_books?.list;
   if (typeof listFn !== "function") {
     return { supported: false, books: [], error: null };
   }
   try {
-    const raw = await listFn({ limit: 100, offset: 0 });
+    const cleanUid = userId?.trim() || undefined;
+    const raw = await listFn({
+      limit: 100,
+      offset: 0,
+      ...cleanUid ? { userId: cleanUid } : {}
+    });
     const rows = unwrapArray(raw, ["world_books", "books"]);
     const books = rows.filter((b) => b && typeof b.id === "string" && b.id.trim()).map((b) => {
       const name = typeof b.name === "string" && b.name.trim() ? b.name.trim() : b.id;
@@ -9714,22 +9719,27 @@ async function listHostWorldBooks(host) {
     };
   }
 }
-async function fetchWorldBookEntries(host, bookIds, knownNames) {
+async function fetchWorldBookEntries(host, bookIds, knownNames, userId) {
   const listEntriesFn = host.world_books?.entries?.list;
   if (typeof listEntriesFn !== "function" || bookIds.length === 0) {
     return { entries: [], errors: [] };
   }
+  const cleanUid = userId?.trim() || undefined;
   const entries = [];
   const errors = [];
   for (const bookId of bookIds) {
     try {
       let bookName = knownNames.get(bookId) ?? bookId;
       if (!knownNames.has(bookId) && typeof host.world_books?.get === "function") {
-        const book = await host.world_books.get(bookId);
+        const book = await host.world_books.get(bookId, cleanUid);
         if (book?.name)
           bookName = book.name;
       }
-      const raw = await listEntriesFn(bookId, { limit: 200, offset: 0 });
+      const raw = await listEntriesFn(bookId, {
+        limit: 200,
+        offset: 0,
+        ...cleanUid ? { userId: cleanUid } : {}
+      });
       const rows = unwrapArray(raw, ["entries"]);
       for (const row of rows) {
         if (!row || row.enabled === false)
@@ -9969,8 +9979,8 @@ function attachWeftV4Backend(host) {
   };
   let worldBookEntryCache = null;
   const lastPostUserMsg = new Map;
-  async function refreshWorldBookCatalog() {
-    const res = await listHostWorldBooks(host);
+  async function refreshWorldBookCatalog(userId) {
+    const res = await listHostWorldBooks(host, userId);
     worldBookCatalog.supported = res.supported;
     worldBookCatalog.books = res.books;
     worldBookCatalog.lastError = res.error;
@@ -9978,33 +9988,34 @@ function attachWeftV4Backend(host) {
     worldBookEntryCache = null;
     const cfg = store.getConfig();
     if (cfg.worldBookContext.bookIds.length > 0 && res.supported && !res.error) {
-      await getLinkedWorldBookEntries(cfg.worldBookContext.bookIds, true);
+      await getLinkedWorldBookEntries(cfg.worldBookContext.bookIds, userId, true);
     }
     return worldBookCatalog;
   }
-  async function getLinkedWorldBookEntries(bookIds, force = false) {
+  async function getLinkedWorldBookEntries(bookIds, userId, force = false) {
     if (!bookIds.length || typeof host.world_books?.entries?.list !== "function") {
       worldBookCatalog.entryCount = 0;
       return [];
     }
-    const key = [...bookIds].sort().join(",");
+    const cleanUid = userId?.trim() || "";
+    const key = `${cleanUid}:${[...bookIds].sort().join(",")}`;
     const now = Date.now();
     if (!force && worldBookEntryCache && worldBookEntryCache.key === key && now - worldBookEntryCache.at < 15000) {
       return worldBookEntryCache.entries;
     }
     const knownNames = new Map(worldBookCatalog.books.map((b) => [b.id, b.name]));
-    const loaded = await fetchWorldBookEntries(host, bookIds, knownNames);
+    const loaded = await fetchWorldBookEntries(host, bookIds, knownNames, userId);
     worldBookEntryCache = { key, at: now, entries: loaded.entries };
     worldBookCatalog.entryCount = loaded.entries.length;
     worldBookCatalog.loadedAt = new Date().toISOString();
     worldBookCatalog.lastError = loaded.errors.length > 0 ? loaded.errors.join(" | ") : null;
     return loaded.entries;
   }
-  async function resolveWorldBookContextForTurn(session, queryText) {
+  async function resolveWorldBookContextForTurn(session, queryText, userId) {
     const cfg = store.getConfig().worldBookContext;
     if (!cfg.enabled || cfg.bookIds.length === 0)
       return null;
-    const entries = await getLinkedWorldBookEntries(cfg.bookIds);
+    const entries = await getLinkedWorldBookEntries(cfg.bookIds, userId);
     if (entries.length === 0) {
       worldBookCatalog.lastMatchedCount = 0;
       return null;
@@ -10319,7 +10330,7 @@ function attachWeftV4Backend(host) {
       } : null
     });
     const resolvedUserId = resolveUserId(chatId, context.userId);
-    const wbCtx = await resolveWorldBookContextForTurn(session, userText);
+    const wbCtx = await resolveWorldBookContextForTurn(session, userText, resolvedUserId);
     const outcome = await runPreTurnDirector({
       host,
       session,
@@ -10412,7 +10423,7 @@ function attachWeftV4Backend(host) {
     const resolvedUserId = resolveUserId(chatId, payload.userId);
     const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
     const wbPostCtx = await resolveWorldBookContextForTurn(session, `${postUserMsg}
-${content.slice(-800)}`);
+${content.slice(-800)}`, resolvedUserId);
     const outcome = await runPostTurnDirectorSafe({
       host,
       session,
@@ -10538,13 +10549,13 @@ ${content.slice(-800)}`);
         await Promise.all([
           refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
           refreshDecisionCatalog(effectiveUserId),
-          worldBookCatalog.supported && !worldBookCatalog.loadedAt ? refreshWorldBookCatalog() : Promise.resolve(worldBookCatalog)
+          worldBookCatalog.supported && (!worldBookCatalog.loadedAt || worldBookCatalog.lastError && Boolean(effectiveUserId)) ? refreshWorldBookCatalog(effectiveUserId) : Promise.resolve(worldBookCatalog)
         ]);
         pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
         return;
       }
       case "refresh_world_books": {
-        const res = await refreshWorldBookCatalog();
+        const res = await refreshWorldBookCatalog(effectiveUserId);
         host.sendToFrontend({
           type: "toast",
           level: res.lastError ? "error" : "ok",
@@ -10572,7 +10583,7 @@ ${content.slice(-800)}`);
         });
         worldBookEntryCache = null;
         if (nextIds.length > 0 && nextEnabled) {
-          await getLinkedWorldBookEntries(nextIds, true);
+          await getLinkedWorldBookEntries(nextIds, effectiveUserId, true);
         } else {
           worldBookCatalog.entryCount = 0;
           worldBookCatalog.lastMatchedCount = 0;

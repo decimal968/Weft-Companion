@@ -338,8 +338,8 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
   let worldBookEntryCache: { key: string; at: number; entries: WorldBookEntrySnapshot[] } | null = null;
   const lastPostUserMsg = new Map<string, string>();
 
-  async function refreshWorldBookCatalog(): Promise<WorldBookCatalogState> {
-    const res = await listHostWorldBooks(host);
+  async function refreshWorldBookCatalog(userId?: string): Promise<WorldBookCatalogState> {
+    const res = await listHostWorldBooks(host, userId);
     worldBookCatalog.supported = res.supported;
     worldBookCatalog.books = res.books;
     worldBookCatalog.lastError = res.error;
@@ -347,26 +347,28 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     worldBookEntryCache = null;
     const cfg = store.getConfig();
     if (cfg.worldBookContext.bookIds.length > 0 && res.supported && !res.error) {
-      await getLinkedWorldBookEntries(cfg.worldBookContext.bookIds, true);
+      await getLinkedWorldBookEntries(cfg.worldBookContext.bookIds, userId, true);
     }
     return worldBookCatalog;
   }
 
   async function getLinkedWorldBookEntries(
     bookIds: readonly string[],
+    userId?: string,
     force = false,
   ): Promise<WorldBookEntrySnapshot[]> {
     if (!bookIds.length || typeof host.world_books?.entries?.list !== "function") {
       worldBookCatalog.entryCount = 0;
       return [];
     }
-    const key = [...bookIds].sort().join(",");
+    const cleanUid = userId?.trim() || "";
+    const key = `${cleanUid}:${[...bookIds].sort().join(",")}`;
     const now = Date.now();
     if (!force && worldBookEntryCache && worldBookEntryCache.key === key && now - worldBookEntryCache.at < 15_000) {
       return worldBookEntryCache.entries;
     }
     const knownNames = new Map(worldBookCatalog.books.map(b => [b.id, b.name]));
-    const loaded = await fetchWorldBookEntries(host, bookIds, knownNames);
+    const loaded = await fetchWorldBookEntries(host, bookIds, knownNames, userId);
     worldBookEntryCache = { key, at: now, entries: loaded.entries };
     worldBookCatalog.entryCount = loaded.entries.length;
     worldBookCatalog.loadedAt = new Date().toISOString();
@@ -377,10 +379,11 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
   async function resolveWorldBookContextForTurn(
     session: ChatSessionRecord,
     queryText: string,
+    userId?: string,
   ): Promise<{ summaryText: string; dedupeText: string } | null> {
     const cfg = store.getConfig().worldBookContext;
     if (!cfg.enabled || cfg.bookIds.length === 0) return null;
-    const entries = await getLinkedWorldBookEntries(cfg.bookIds);
+    const entries = await getLinkedWorldBookEntries(cfg.bookIds, userId);
     if (entries.length === 0) {
       worldBookCatalog.lastMatchedCount = 0;
       return null;
@@ -762,7 +765,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     });
 
     const resolvedUserId = resolveUserId(chatId, context.userId);
-    const wbCtx = await resolveWorldBookContextForTurn(session, userText);
+    const wbCtx = await resolveWorldBookContextForTurn(session, userText, resolvedUserId);
     const outcome = await runPreTurnDirector({
       host,
       session,
@@ -905,6 +908,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const wbPostCtx = await resolveWorldBookContextForTurn(
       session,
       `${postUserMsg}\n${content.slice(-800)}`,
+      resolvedUserId,
     );
     const outcome = await runPostTurnDirectorSafe({
       host,
@@ -1043,8 +1047,8 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         await Promise.all([
           refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
           refreshDecisionCatalog(effectiveUserId),
-          worldBookCatalog.supported && !worldBookCatalog.loadedAt
-            ? refreshWorldBookCatalog()
+          worldBookCatalog.supported && (!worldBookCatalog.loadedAt || (worldBookCatalog.lastError && Boolean(effectiveUserId)))
+            ? refreshWorldBookCatalog(effectiveUserId)
             : Promise.resolve(worldBookCatalog),
         ]);
         pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
@@ -1052,7 +1056,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       }
 
       case "refresh_world_books": {
-        const res = await refreshWorldBookCatalog();
+        const res = await refreshWorldBookCatalog(effectiveUserId);
         host.sendToFrontend(
           {
             type: "toast",
@@ -1087,7 +1091,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         });
         worldBookEntryCache = null;
         if (nextIds.length > 0 && nextEnabled) {
-          await getLinkedWorldBookEntries(nextIds, true);
+          await getLinkedWorldBookEntries(nextIds, effectiveUserId, true);
         } else {
           worldBookCatalog.entryCount = 0;
           worldBookCatalog.lastMatchedCount = 0;
