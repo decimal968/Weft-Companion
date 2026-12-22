@@ -90,6 +90,7 @@ import {
   fetchWorldBookEntries,
   findLaggingItems,
   listHostWorldBooks,
+  pickLatestChapterSummary,
   repairTurnStateBlock,
   runPreTurnDirector,
   runThreadCatchup,
@@ -99,7 +100,9 @@ import {
   type MeterDeltaEntry,
   type PreviouslyOnRecap,
   type RecallLogEntry,
+  type WorldBookChapterSummary,
   type WorldBookEntrySnapshot,
+  type WorldBookMatchedPreview,
   type WorldBookSummary,
   type WorldPulseItem,
 } from "./director";
@@ -112,6 +115,8 @@ export interface WorldBookCatalogState {
   detectedChatId: string;
   entryCount: number;
   lastMatchedCount: number;
+  lastMatched: WorldBookMatchedPreview[];
+  latestChapter: WorldBookChapterSummary | null;
   lastError: string | null;
   loadedAt: string | null;
 }
@@ -341,6 +346,8 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     detectedChatId: "",
     entryCount: 0,
     lastMatchedCount: 0,
+    lastMatched: [],
+    latestChapter: null,
     lastError: null,
     loadedAt: null,
   };
@@ -418,6 +425,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const loaded = await fetchWorldBookEntries(host, bookIds, knownNames, userId);
     worldBookEntryCache = { key, at: now, entries: loaded.entries };
     worldBookCatalog.entryCount = loaded.entries.length;
+    worldBookCatalog.latestChapter = pickLatestChapterSummary(loaded.entries);
     worldBookCatalog.loadedAt = new Date().toISOString();
     worldBookCatalog.lastError = loaded.errors.length > 0 ? loaded.errors.join(" | ") : null;
     return loaded.entries;
@@ -468,6 +476,13 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       maxItems: 6,
     });
     worldBookCatalog.lastMatchedCount = selected.items.length;
+    worldBookCatalog.lastMatched = selected.items.map(item => ({
+      bookName: item.bookName,
+      label: item.label,
+      score: Number(item.score.toFixed(1)),
+      excerpt: item.text,
+      constant: item.constant,
+    }));
     return { summaryText: selected.summaryText, dedupeText: selected.dedupeText };
   }
   const userIdByChat = new Map<string, string>();
@@ -687,13 +702,18 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       }),
       lastWorldTick: session.meta.lastWorldTick ?? null,
       meterHistory: session.meta.meterHistory ?? [],
-      previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, { deadlines }),
+      previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, {
+        deadlines,
+        chapterSummary:
+          store.getConfig().worldBookContext.enabled ? worldBookCatalog.latestChapter : null,
+      }),
       decisionCatalog: getCachedDecisionCatalog(effectiveUid),
       worldBookCatalog: {
         ...worldBookCatalog,
         books: [...worldBookCatalog.books],
         autoDetectedIds: [...worldBookCatalog.autoDetectedIds],
         detectedSources: { ...worldBookCatalog.detectedSources },
+        lastMatched: [...worldBookCatalog.lastMatched],
       },
       preset: {
         presetId: preset.presetId,

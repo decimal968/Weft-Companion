@@ -6880,12 +6880,15 @@ function buildPreviouslyOnRecap(story, meterHistory, opts) {
   for (const thread of w.threads.filter((t) => t.status === "active").slice(0, 2)) {
     openHooks.push(`Thread: ${thread.text}`);
   }
+  const chapterSummary = opts?.chapterSummary && opts.chapterSummary.text.trim() ? { label: opts.chapterSummary.label, text: opts.chapterSummary.text.trim() } : null;
   const lines = [
     `Previously on\u2026 (${headline})`,
     `Scene: ${settingLine}`
   ];
   if (presentNames.length > 0)
     lines.push(`Present: ${presentNames.join(", ")}`);
+  if (chapterSummary)
+    lines.push(`Latest (${chapterSummary.label}): ${chapterSummary.text}`);
   if (meterShifts.length > 0) {
     lines.push("Relationship shifts:");
     for (const s of meterShifts)
@@ -6906,6 +6909,7 @@ function buildPreviouslyOnRecap(story, meterHistory, opts) {
     headline,
     settingLine,
     presentNames,
+    chapterSummary,
     recentBeats,
     meterShifts,
     openHooks,
@@ -9815,11 +9819,47 @@ async function detectActiveChatWorldBooks(host, chatId, allBooks, options) {
     error: errors.length > 0 && bookIds.length === 0 ? errors.join(" | ") : null
   };
 }
-async function fetchWorldBookEntries(host, bookIds, knownNames, userId) {
+var CHAPTER_LABEL_RE = /\b(chapter|ch\.?\s*\d|arc\s*\d|arc\s+summar|summary|recap|chronicle)\b/i;
+var SPOILER_ENTRY_RE = /\b(secret|spoil(?:er)?|private|hidden|gm\s*only|unrevealed|dm\s*notes?)\b/i;
+function pickLatestChapterSummary(entries, maxLen = 320) {
+  if (entries.length === 0)
+    return null;
+  const safe = entries.filter((e) => !SPOILER_ENTRY_RE.test(e.label));
+  if (safe.length === 0)
+    return null;
+  const chapters = safe.filter((e) => CHAPTER_LABEL_RE.test(e.label));
+  const pool = chapters.length > 0 ? chapters : safe;
+  const ranked = [...pool].sort((a, b) => {
+    const aNum = parseChapterNumber(a.label);
+    const bNum = parseChapterNumber(b.label);
+    if (aNum !== null && bNum !== null && aNum !== bNum)
+      return bNum - aNum;
+    if (a.order !== b.order)
+      return b.order - a.order;
+    return 0;
+  });
+  const best = ranked[0];
+  if (!best)
+    return null;
+  const text = compactText(best.content, maxLen);
+  if (!text)
+    return null;
+  return { label: best.label, text, bookName: best.bookName };
+}
+function parseChapterNumber(label) {
+  const m = label.match(/\b(?:chapter|ch\.?|arc)\s*(\d+)\b/i);
+  if (!m)
+    return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : null;
+}
+async function fetchWorldBookEntries(host, bookIds, knownNames, userId, options) {
   const listEntriesFn = host.world_books?.entries?.list;
   if (typeof listEntriesFn !== "function" || bookIds.length === 0) {
     return { entries: [], errors: [] };
   }
+  const pageSize = Math.max(10, Math.min(200, options?.pageSize ?? 200));
+  const maxEntriesPerBook = Math.max(pageSize, Math.min(2000, options?.maxEntriesPerBook ?? 1000));
   const cleanUid = userId?.trim() || undefined;
   const entries = [];
   const errors = [];
@@ -9831,31 +9871,55 @@ async function fetchWorldBookEntries(host, bookIds, knownNames, userId) {
         if (book?.name)
           bookName = book.name;
       }
-      const raw = await listEntriesFn(bookId, {
-        limit: 200,
-        offset: 0,
-        ...cleanUid ? { userId: cleanUid } : {}
-      });
-      const rows = unwrapArray(raw, ["entries"]);
-      for (const row of rows) {
-        if (!row || row.enabled === false)
-          continue;
-        const content = typeof row.content === "string" ? row.content.trim() : "";
-        if (!content)
-          continue;
-        const keys = Array.isArray(row.keys) ? row.keys.filter((k) => typeof k === "string" && k.trim().length > 0).map((k) => k.trim()) : [];
-        const comment = typeof row.comment === "string" ? row.comment.trim() : "";
-        const label = comment || keys[0] || "Entry";
-        entries.push({
-          id: typeof row.id === "string" && row.id ? row.id : `${bookId}:${entries.length}`,
-          bookId,
-          bookName,
-          label,
-          keys,
-          content,
-          constant: row.constant === true,
-          order: typeof row.order === "number" && Number.isFinite(row.order) ? row.order : 0
+      const seenIds = new Set;
+      let offset = 0;
+      let loadedForBook = 0;
+      while (loadedForBook < maxEntriesPerBook) {
+        const raw = await listEntriesFn(bookId, {
+          limit: pageSize,
+          offset,
+          ...cleanUid ? { userId: cleanUid } : {}
         });
+        const rows = unwrapArray(raw, ["entries"]);
+        if (rows.length === 0)
+          break;
+        let newInPage = 0;
+        for (const row of rows) {
+          if (!row)
+            continue;
+          const rawId = typeof row.id === "string" && row.id ? row.id : `${bookId}:${offset + loadedForBook}:${newInPage}`;
+          if (seenIds.has(rawId))
+            continue;
+          seenIds.add(rawId);
+          newInPage++;
+          loadedForBook++;
+          if (row.enabled === false)
+            continue;
+          const content = typeof row.content === "string" ? row.content.trim() : "";
+          if (!content)
+            continue;
+          const keys = Array.isArray(row.keys) ? row.keys.filter((k) => typeof k === "string" && k.trim().length > 0).map((k) => k.trim()) : [];
+          const comment = typeof row.comment === "string" ? row.comment.trim() : "";
+          const label = comment || keys[0] || "Entry";
+          entries.push({
+            id: rawId,
+            bookId,
+            bookName,
+            label,
+            keys,
+            content,
+            constant: row.constant === true,
+            order: typeof row.order === "number" && Number.isFinite(row.order) ? row.order : 0
+          });
+        }
+        const total = isRecord(raw) && typeof raw.total === "number" && Number.isFinite(raw.total) ? raw.total : null;
+        offset += rows.length;
+        if (newInPage === 0)
+          break;
+        if (rows.length < pageSize)
+          break;
+        if (total !== null && offset >= total)
+          break;
       }
     } catch (err) {
       errors.push(`${knownNames.get(bookId) ?? bookId}: ${sanitizeErrorMessage(err)}`);
@@ -10073,6 +10137,8 @@ function attachWeftV4Backend(host) {
     detectedChatId: "",
     entryCount: 0,
     lastMatchedCount: 0,
+    lastMatched: [],
+    latestChapter: null,
     lastError: null,
     loadedAt: null
   };
@@ -10138,6 +10204,7 @@ function attachWeftV4Backend(host) {
     const loaded = await fetchWorldBookEntries(host, bookIds, knownNames, userId);
     worldBookEntryCache = { key, at: now, entries: loaded.entries };
     worldBookCatalog.entryCount = loaded.entries.length;
+    worldBookCatalog.latestChapter = pickLatestChapterSummary(loaded.entries);
     worldBookCatalog.loadedAt = new Date().toISOString();
     worldBookCatalog.lastError = loaded.errors.length > 0 ? loaded.errors.join(" | ") : null;
     return loaded.entries;
@@ -10175,6 +10242,13 @@ function attachWeftV4Backend(host) {
       maxItems: 6
     });
     worldBookCatalog.lastMatchedCount = selected.items.length;
+    worldBookCatalog.lastMatched = selected.items.map((item) => ({
+      bookName: item.bookName,
+      label: item.label,
+      score: Number(item.score.toFixed(1)),
+      excerpt: item.text,
+      constant: item.constant
+    }));
     return { summaryText: selected.summaryText, dedupeText: selected.dedupeText };
   }
   const userIdByChat = new Map;
@@ -10339,13 +10413,17 @@ function attachWeftV4Backend(host) {
       }),
       lastWorldTick: session.meta.lastWorldTick ?? null,
       meterHistory: session.meta.meterHistory ?? [],
-      previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, { deadlines }),
+      previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, {
+        deadlines,
+        chapterSummary: store.getConfig().worldBookContext.enabled ? worldBookCatalog.latestChapter : null
+      }),
       decisionCatalog: getCachedDecisionCatalog(effectiveUid),
       worldBookCatalog: {
         ...worldBookCatalog,
         books: [...worldBookCatalog.books],
         autoDetectedIds: [...worldBookCatalog.autoDetectedIds],
-        detectedSources: { ...worldBookCatalog.detectedSources }
+        detectedSources: { ...worldBookCatalog.detectedSources },
+        lastMatched: [...worldBookCatalog.lastMatched]
       },
       preset: {
         presetId: preset.presetId,

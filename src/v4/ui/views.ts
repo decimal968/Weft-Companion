@@ -771,6 +771,11 @@ export function renderHome(state: BackendStatePayload): string {
              <div style="font-weight:600;font-size:0.84rem">${esc(recap.headline)}</div>
              <div class="wc-mute">${esc(recap.settingLine)}</div>
              ${recap.presentNames.length ? `<div class="wc-row">${recap.presentNames.map(n => `<span class="wc-tag ok">${esc(n)}</span>`).join("")}</div>` : ""}
+             ${
+               recap.chapterSummary
+                 ? `<div class="wc-stack" style="gap:2px"><div class="wc-eyebrow" style="margin-top:3px">${esc(recap.chapterSummary.label)}</div><div class="wc-subtle">${esc(recap.chapterSummary.text)}</div></div>`
+                 : ""
+             }
              ${recap.meterShifts.length ? `<div class="wc-stack" style="gap:2px"><div class="wc-eyebrow" style="margin-top:3px">Relationship Shifts</div>${recap.meterShifts.map(s => `<div class="wc-mono wc-mute">${esc(s)}</div>`).join("")}</div>` : ""}
              ${recap.openHooks.length ? `<div class="wc-stack" style="gap:2px"><div class="wc-eyebrow" style="margin-top:3px">Open Hooks</div>${recap.openHooks.map(h => `<div class="wc-mute">${esc(h)}</div>`).join("")}</div>` : ""}
              <div class="wc-row" style="justify-content:flex-end;padding-top:2px">
@@ -2201,6 +2206,8 @@ export function renderWorldBookList(state: BackendStatePayload, ui: UiLocalState
     detectedChatId: "",
     entryCount: 0,
     lastMatchedCount: 0,
+    lastMatched: [],
+    latestChapter: null,
     lastError: null,
     loadedAt: null,
   };
@@ -2258,11 +2265,14 @@ function renderWorldBookSettings(state: BackendStatePayload, ui: UiLocalState): 
     detectedChatId: "",
     entryCount: 0,
     lastMatchedCount: 0,
+    lastMatched: [],
+    latestChapter: null,
     lastError: null,
     loadedAt: null,
   };
   const open = ui.openSections.has("more_world_books") ? " open" : "";
   const browseOpen = ui.openSections.has("more_world_books_browse") ? " open" : "";
+  const matchedOpen = ui.openSections.has("more_world_books_matched") ? " open" : "";
   const busy = ui.busyActions.has("refresh_world_books") ? ` disabled aria-busy="true"` : "";
   const bookById = new Map(cat.books.map(b => [b.id, b]));
   const activeIds = mode === "auto" ? cat.autoDetectedIds : cfg.bookIds;
@@ -2350,6 +2360,29 @@ function renderWorldBookSettings(state: BackendStatePayload, ui: UiLocalState): 
             <button class="wc-btn ghost xs" data-action="refresh_world_books" type="button"${busy}${!cat.supported ? " disabled" : ""}>${ICONS.refresh} Refresh</button>
           </div>
           ${activeListHtml}
+          ${
+            (cat.lastMatched ?? []).length > 0
+              ? `<details class="wc-recall-run" data-section="more_world_books_matched"${matchedOpen}>
+                   <summary>
+                     <span class="wc-mono" style="color:var(--wc-text-dim)">Last matched entries</span>
+                     <span class="wc-tag ok">${esc(cat.lastMatched.length)}</span>
+                   </summary>
+                   <div class="wc-ledger" style="margin-top:6px">
+                     ${cat.lastMatched
+                       .map(
+                         m => `<div class="wc-ledger-row">
+                           <div class="wc-ledger-main">
+                             <span class="wc-ledger-title">${esc(m.label)}</span>
+                             <span class="wc-mute">${esc(m.excerpt)}</span>
+                           </div>
+                           <span class="wc-tag${m.constant ? " ok" : ""}">${m.constant ? "const" : `s${esc(m.score)}`}</span>
+                         </div>`,
+                       )
+                       .join("")}
+                   </div>
+                 </details>`
+              : ""
+          }
           <details class="wc-recall-run" data-section="more_world_books_browse"${browseOpen}>
             <summary>
               <span class="wc-mono" style="color:var(--wc-text-dim)">Browse all books</span>

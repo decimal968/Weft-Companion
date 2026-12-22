@@ -6,8 +6,10 @@ import {
   isLikelyMemoryBook,
   isLumiBookShelf,
   listHostWorldBooks,
+  pickLatestChapterSummary,
   selectRelevantWorldBookContext,
 } from "../src/v4/director/worldBookContext.ts";
+import { buildPreviouslyOnRecap } from "../src/v4/director/chronicle.ts";
 import { runPreTurnDirector } from "../src/v4/director/interceptor.ts";
 import { runPostTurnPipeline } from "../src/v4/director/postTurn.ts";
 import {
@@ -364,6 +366,139 @@ await test("backend refresh_world_books, toggle_world_book, and AI UI render cle
   assert.ok(html.includes("Auto (this chat)"));
   assert.ok(html.includes("Browse all books"));
   assert.ok(html.includes('data-list="worldBook"'));
+});
+
+await test("fetchWorldBookEntries paginates past 200 entries and stops on repeated pages", async () => {
+  const all = Array.from({ length: 245 }, (_, i) => ({
+    id: `entry_${i + 1}`,
+    comment: `Chapter ${i + 1}`,
+    keys: [`k${i + 1}`],
+    content: `Summary for chapter ${i + 1}.`,
+    enabled: true,
+    order: i + 1,
+  }));
+  const offsets = [];
+  const host = {
+    log: { info() {}, warn() {}, error() {} },
+    world_books: {
+      entries: {
+        async list(_id, opts) {
+          const offset = opts?.offset ?? 0;
+          const limit = opts?.limit ?? 200;
+          offsets.push(offset);
+          return { data: all.slice(offset, offset + limit), total: all.length };
+        },
+      },
+    },
+  };
+  const loaded = await fetchWorldBookEntries(host, ["wb_big"], new Map([["wb_big", "LumiBooks"]]), "u1");
+  assert.equal(loaded.entries.length, 245);
+  assert.deepEqual(offsets, [0, 200]);
+
+  // Guard against providers that ignore offset and return the exact same page
+  let calls = 0;
+  const loopingHost = {
+    log: { info() {}, warn() {}, error() {} },
+    world_books: {
+      entries: {
+        async list() {
+          calls++;
+          return { data: all.slice(0, 200) };
+        },
+      },
+    },
+  };
+  const loopRes = await fetchWorldBookEntries(loopingHost, ["wb_loop"], new Map([["wb_loop", "Loop"]]));
+  assert.equal(loopRes.entries.length, 200);
+  assert.equal(calls, 2);
+});
+
+await test("pickLatestChapterSummary skips secrets and powers spoiler-safe Previously On recap", () => {
+  const entries = [
+    { id: "1", bookId: "b", bookName: "LumiBooks", label: "Chapter 2: The Train", keys: [], content: "They left Indore.", constant: false, order: 2 },
+    { id: "2", bookId: "b", bookName: "LumiBooks", label: "Chapter 10: Rooftop", keys: [], content: "Devangi told the truth.", constant: false, order: 1 },
+    { id: "3", bookId: "b", bookName: "LumiBooks", label: "Chapter 99 Secret Twist", keys: [], content: "Hidden betrayal!", constant: false, order: 99 },
+  ];
+  const latest = pickLatestChapterSummary(entries);
+  assert.equal(latest.label, "Chapter 10: Rooftop");
+  assert.ok(!latest.text.includes("betrayal"));
+
+  const session = createChatSession("recap_wb");
+  session.story.turn = 12;
+  const recap = buildPreviouslyOnRecap(session.story, [], { chapterSummary: latest });
+  assert.equal(recap.chapterSummary.label, "Chapter 10: Rooftop");
+  assert.ok(recap.plainText.includes("Latest (Chapter 10: Rooftop): Devangi told the truth."));
+});
+
+await test("World Book Memory UI renders escaped Last matched entries preview", () => {
+  const html = renderMore(
+    {
+      chatId: "__preview__",
+      config: createDefaultConfig(),
+      capabilities: { decisions: true, worldBooks: true },
+      publicView: { turn: 10, world: { place: "", timeLabel: "", weather: "" }, present: [], offscreen: [], choices: [], flags: [] },
+      preset: { presetId: null, isWeft: false, versionHint: null, hasNpcLives: false, variables: [] },
+      conflicts: { compatible: true, isWeft: false, versionHint: null, hasNpcLives: false, conflicts: [], proposedFixes: [] },
+      lastError: null,
+      rawCast: { characters: [] },
+      modules: [],
+      backups: [],
+      diagnostics: { recent: [] },
+      recallLog: [],
+      worldBookCatalog: {
+        supported: true,
+        books: [{ id: "wb1", name: "LumiBooks - Devangi", description: "", entryCount: 167, likelyMemory: true, isLumiBook: true }],
+        autoDetectedIds: ["wb1"],
+        detectedSources: { wb1: "chat" },
+        detectedChatId: "c1",
+        entryCount: 167,
+        lastMatchedCount: 1,
+        lastMatched: [
+          { bookName: "LumiBooks", label: "Chapter 12 <script>x</script>", score: 11.5, excerpt: "Promised to call at 9pm.", constant: false },
+        ],
+        latestChapter: { label: "Chapter 12", text: "Promised to call at 9pm.", bookName: "LumiBooks" },
+        lastError: null,
+        loadedAt: new Date().toISOString(),
+      },
+      connections: [],
+      models: [],
+      decisionLog: [],
+      turnDeltas: [],
+      worldTick: { items: [] },
+      recap: { text: "", lines: [] },
+      meterHistory: [],
+      queue: [],
+      guardrails: [],
+      auditFlags: [],
+      laggingCount: 0,
+    },
+    {
+      tab: "more",
+      castFilter: "all",
+      castSearch: "",
+      codexTab: "inventory",
+      codexSearch: "",
+      settingsTab: "ai",
+      presetSearch: "",
+      worldBookSearch: "",
+      revealedSpoilers: new Set(),
+      openSections: new Set(["more_world_books", "more_world_books_matched"]),
+      decisionTestMessage: null,
+      decisionTestOk: null,
+      promptPreview: null,
+      samplePreviewText: null,
+      samplePreviewError: null,
+      showProvisional: false,
+      timeskipSpan: "",
+      timeskipActivity: "",
+      pendingDeleteId: null,
+      busyActions: new Set(),
+    },
+  );
+  assert.ok(html.includes("Last matched entries"));
+  assert.ok(html.includes("Promised to call at 9pm."));
+  assert.ok(html.includes("s11.5"));
+  assert.ok(!html.includes("<script>x</script>"));
 });
 
 console.log(`v4-worldbook-context: ${passed} passed`);

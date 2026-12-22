@@ -49,6 +49,7 @@ export interface PreviouslyOnRecap {
   headline: string;
   settingLine: string;
   presentNames: string[];
+  chapterSummary?: { label: string; text: string } | null;
   recentBeats: string[];
   meterShifts: string[];
   openHooks: string[];
@@ -169,7 +170,10 @@ export function formatTurnBeat(change: TurnChangeSummary): string {
 export function buildPreviouslyOnRecap(
   story: StoryMemory,
   meterHistory: MeterDeltaEntry[] | undefined,
-  opts?: { deadlines?: { questTitle: string; objectiveText: string; deadline: string; minutesRemaining: number | null }[] },
+  opts?: {
+    deadlines?: { questTitle: string; objectiveText: string; deadline: string; minutesRemaining: number | null }[];
+    chapterSummary?: { label: string; text: string } | null;
+  },
 ): PreviouslyOnRecap | null {
   if (story.turn <= 0) return null;
 
@@ -213,11 +217,16 @@ export function buildPreviouslyOnRecap(
     openHooks.push(`Thread: ${thread.text}`);
   }
 
+  const chapterSummary = opts?.chapterSummary && opts.chapterSummary.text.trim()
+    ? { label: opts.chapterSummary.label, text: opts.chapterSummary.text.trim() }
+    : null;
+
   const lines: string[] = [
     `Previously on… (${headline})`,
     `Scene: ${settingLine}`,
   ];
   if (presentNames.length > 0) lines.push(`Present: ${presentNames.join(", ")}`);
+  if (chapterSummary) lines.push(`Latest (${chapterSummary.label}): ${chapterSummary.text}`);
   if (meterShifts.length > 0) {
     lines.push("Relationship shifts:");
     for (const s of meterShifts) lines.push(`- ${s}`);
@@ -236,6 +245,7 @@ export function buildPreviouslyOnRecap(
     headline,
     settingLine,
     presentNames,
+    chapterSummary,
     recentBeats,
     meterShifts,
     openHooks,
