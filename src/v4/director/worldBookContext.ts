@@ -10,6 +10,7 @@
 
 import { isRecord, sanitizeErrorMessage } from "../foundation/common";
 import type {
+  SpindleActivatedWorldBookEntry,
   SpindleBackendHost,
   SpindleWorldBook,
   SpindleWorldBookEntry,
@@ -21,6 +22,13 @@ export interface WorldBookSummary {
   description: string;
   entryCount: number | null;
   likelyMemory: boolean;
+  isLumiBook: boolean;
+}
+
+export interface DetectedWorldBooksResult {
+  bookIds: string[];
+  sources: Record<string, string>;
+  error: string | null;
 }
 
 export interface WorldBookEntrySnapshot {
@@ -50,7 +58,8 @@ export interface WorldBookContextResult {
   totalEntries: number;
 }
 
-const LIKELY_MEMORY_RE = /lumibook|lumi\s*book|codex|memor(y|ies)|chapter|arc\s*summar|chronicle|summary|lore/i;
+const LUMIBOOK_RE = /lumibook|lumi\s*book|memoria'?s?\s+shelf|chapters\s+and\s+arcs/i;
+const LIKELY_MEMORY_RE = /lumibook|lumi\s*book|memoria'?s?\s+shelf|codex|memor(y|ies)|chapters?\s+and\s+arcs|arc\s*summar|chronicle/i;
 
 const STOPWORDS = new Set([
   "the", "and", "for", "with", "that", "this", "from", "into", "your", "have",
@@ -62,6 +71,10 @@ const STOPWORDS = new Set([
   "said", "walk", "check", "take", "give", "make", "know", "think", "feel",
   "want", "still", "like", "dont", "cant", "wont", "didnt", "does", "did",
 ]);
+
+export function isLumiBookShelf(name: string, description?: string): boolean {
+  return LUMIBOOK_RE.test(`${name} ${description ?? ""}`);
+}
 
 export function isLikelyMemoryBook(name: string, description?: string): boolean {
   return LIKELY_MEMORY_RE.test(`${name} ${description ?? ""}`);
@@ -130,9 +143,15 @@ export async function listHostWorldBooks(
           description,
           entryCount,
           likelyMemory: isLikelyMemoryBook(name, description),
+          isLumiBook: isLumiBookShelf(name, description),
         };
       })
-      .sort((a, b) => Number(b.likelyMemory) - Number(a.likelyMemory) || a.name.localeCompare(b.name));
+      .sort(
+        (a, b) =>
+          Number(b.isLumiBook) - Number(a.isLumiBook) ||
+          Number(b.likelyMemory) - Number(a.likelyMemory) ||
+          a.name.localeCompare(b.name),
+      );
     return { supported: true, books, error: null };
   } catch (err) {
     return {
@@ -141,6 +160,92 @@ export async function listHostWorldBooks(
       error: `World Book list failed: ${sanitizeErrorMessage(err)}`,
     };
   }
+}
+
+export async function detectActiveChatWorldBooks(
+  host: SpindleBackendHost,
+  chatId: string,
+  allBooks: readonly WorldBookSummary[],
+  options?: { userId?: string; activatedWorldInfo?: readonly unknown[] },
+): Promise<DetectedWorldBooksResult> {
+  const cleanChatId = chatId?.trim();
+  const cleanUid = options?.userId?.trim() || undefined;
+  const bookById = new Map(allBooks.map(b => [b.id, b]));
+  const sources: Record<string, string> = {};
+  const errors: string[] = [];
+
+  const register = (id: unknown, source: string, requireMemoryIfNonChat = false) => {
+    if (typeof id !== "string") return;
+    const trimmed = id.trim();
+    if (!trimmed) return;
+    const summary = bookById.get(trimmed);
+    if (requireMemoryIfNonChat && source !== "chat") {
+      if (!summary || (!summary.isLumiBook && !summary.likelyMemory)) return;
+    }
+    if (!sources[trimmed] || source === "chat") {
+      sources[trimmed] = source;
+    }
+  };
+
+  // 1. Direct chat-attached World Books (chat.metadata.chat_world_book_ids) — exact LumiBooks shelf!
+  if (cleanChatId && typeof host.chats?.get === "function") {
+    try {
+      const chat = await host.chats.get(cleanChatId, cleanUid);
+      const meta = isRecord(chat?.metadata) ? chat.metadata : null;
+      const attached = meta?.chat_world_book_ids;
+      if (Array.isArray(attached)) {
+        for (const id of attached) register(id, "chat", false);
+      }
+      // Some hosts also store a singular chat_world_book_id or world_book_id
+      if (typeof meta?.chat_world_book_id === "string") register(meta.chat_world_book_id, "chat", false);
+      if (typeof meta?.world_book_id === "string") register(meta.world_book_id, "chat", false);
+    } catch (err) {
+      errors.push(`Chat metadata lookup failed: ${sanitizeErrorMessage(err)}`);
+    }
+  }
+
+  // 2. Host activation pipeline for this chat (bookId + bookSource)
+  if (cleanChatId && typeof host.world_books?.getActivated === "function") {
+    try {
+      const raw = await host.world_books.getActivated(cleanChatId, cleanUid);
+      const rows = unwrapArray<SpindleActivatedWorldBookEntry>(raw, ["entries", "activated"]);
+      for (const row of rows) {
+        if (!row) continue;
+        const src = typeof row.bookSource === "string" && row.bookSource ? row.bookSource : "active";
+        register(row.bookId ?? row.world_book_id, src, true);
+      }
+    } catch (err) {
+      errors.push(`Activated books lookup failed: ${sanitizeErrorMessage(err)}`);
+    }
+  }
+
+  // 3. Live interceptor context.activatedWorldInfo fallback
+  if (Array.isArray(options?.activatedWorldInfo)) {
+    for (const raw of options.activatedWorldInfo) {
+      if (!isRecord(raw)) continue;
+      const src = typeof raw.bookSource === "string" && raw.bookSource ? raw.bookSource : "active";
+      register(raw.bookId ?? raw.world_book_id, src, true);
+    }
+  }
+
+  const bookIds = Object.keys(sources).sort((a, b) => {
+    const ba = bookById.get(a);
+    const bb = bookById.get(b);
+    const aChat = sources[a] === "chat" ? 1 : 0;
+    const bChat = sources[b] === "chat" ? 1 : 0;
+    return (
+      bChat - aChat ||
+      Number(bb?.isLumiBook ?? false) - Number(ba?.isLumiBook ?? false) ||
+      Number(bb?.likelyMemory ?? false) - Number(ba?.likelyMemory ?? false) ||
+      (ba?.name ?? a).localeCompare(bb?.name ?? b)
+    );
+  });
+
+  return {
+    bookIds,
+    sources,
+    error: errors.length > 0 && bookIds.length === 0 ? errors.join(" | ") : null,
+  };
 }
 
 export async function fetchWorldBookEntries(

@@ -13,7 +13,8 @@
     "presets",
     "generation",
     "ui_panels",
-    "world_books"
+    "world_books",
+    "chats"
   ],
   "entry_backend": "dist/backend.js",
   "entry_frontend": "dist/frontend.js",

@@ -139,10 +139,20 @@ export interface SpindleWorldBookEntry {
 
 export interface SpindleActivatedWorldBookEntry {
   id?: string;
+  bookId?: string;
   world_book_id?: string;
+  bookSource?: "character" | "persona" | "chat" | "global" | string;
   comment?: string;
   keys?: string[];
   content?: string;
+  [key: string]: unknown;
+}
+
+export interface SpindleChatDTO {
+  id: string;
+  name?: string;
+  character_id?: string;
+  metadata?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -211,6 +221,9 @@ export interface SpindleBackendHost {
   chat?: {
     getMessages(chatId: string, userId?: string): Promise<SpindleChatMessage[]>;
     updateMessage?(chatId: string, messageId: string, patch: Partial<SpindleChatMessage>, userId?: string): Promise<unknown>;
+  };
+  chats?: {
+    get?(chatId: string, userId?: string): Promise<SpindleChatDTO | null>;
   };
   world_books?: {
     list?(opts?: { limit?: number; offset?: number; userId?: string }): Promise<

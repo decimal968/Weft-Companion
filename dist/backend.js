@@ -4059,8 +4059,10 @@ function normalizeWorldBookContext(raw) {
     }
   }
   const maxRaw = typeof rec.maxChars === "number" && Number.isFinite(rec.maxChars) ? rec.maxChars : 900;
+  const mode = rec.mode === "manual" ? "manual" : "auto";
   return {
-    enabled: typeof rec.enabled === "boolean" ? rec.enabled : false,
+    enabled: typeof rec.enabled === "boolean" ? rec.enabled : true,
+    mode,
     bookIds,
     maxChars: clamp(Math.round(maxRaw), 200, 2400),
     feedPreTurn: typeof rec.feedPreTurn === "boolean" ? rec.feedPreTurn : true,
@@ -4139,7 +4141,8 @@ function createDefaultConfig() {
       }
     },
     worldBookContext: {
-      enabled: false,
+      enabled: true,
+      mode: "auto",
       bookIds: [],
       maxChars: 900,
       feedPreTurn: true,
@@ -9573,7 +9576,8 @@ async function runThreadCatchup(opts) {
   return { ok: true, story: next.story, applied: next.applied, error: null };
 }
 // src/v4/director/worldBookContext.ts
-var LIKELY_MEMORY_RE = /lumibook|lumi\s*book|codex|memor(y|ies)|chapter|arc\s*summar|chronicle|summary|lore/i;
+var LUMIBOOK_RE = /lumibook|lumi\s*book|memoria'?s?\s+shelf|chapters\s+and\s+arcs/i;
+var LIKELY_MEMORY_RE = /lumibook|lumi\s*book|memoria'?s?\s+shelf|codex|memor(y|ies)|chapters?\s+and\s+arcs|arc\s*summar|chronicle/i;
 var STOPWORDS2 = new Set([
   "the",
   "and",
@@ -9653,6 +9657,9 @@ var STOPWORDS2 = new Set([
   "does",
   "did"
 ]);
+function isLumiBookShelf(name, description) {
+  return LUMIBOOK_RE.test(`${name} ${description ?? ""}`);
+}
 function isLikelyMemoryBook(name, description) {
   return LIKELY_MEMORY_RE.test(`${name} ${description ?? ""}`);
 }
@@ -9707,9 +9714,10 @@ async function listHostWorldBooks(host, userId) {
         name,
         description,
         entryCount,
-        likelyMemory: isLikelyMemoryBook(name, description)
+        likelyMemory: isLikelyMemoryBook(name, description),
+        isLumiBook: isLumiBookShelf(name, description)
       };
-    }).sort((a, b) => Number(b.likelyMemory) - Number(a.likelyMemory) || a.name.localeCompare(b.name));
+    }).sort((a, b) => Number(b.isLumiBook) - Number(a.isLumiBook) || Number(b.likelyMemory) - Number(a.likelyMemory) || a.name.localeCompare(b.name));
     return { supported: true, books, error: null };
   } catch (err) {
     return {
@@ -9718,6 +9726,79 @@ async function listHostWorldBooks(host, userId) {
       error: `World Book list failed: ${sanitizeErrorMessage(err)}`
     };
   }
+}
+async function detectActiveChatWorldBooks(host, chatId, allBooks, options) {
+  const cleanChatId = chatId?.trim();
+  const cleanUid = options?.userId?.trim() || undefined;
+  const bookById = new Map(allBooks.map((b) => [b.id, b]));
+  const sources = {};
+  const errors = [];
+  const register = (id, source, requireMemoryIfNonChat = false) => {
+    if (typeof id !== "string")
+      return;
+    const trimmed = id.trim();
+    if (!trimmed)
+      return;
+    const summary = bookById.get(trimmed);
+    if (requireMemoryIfNonChat && source !== "chat") {
+      if (!summary || !summary.isLumiBook && !summary.likelyMemory)
+        return;
+    }
+    if (!sources[trimmed] || source === "chat") {
+      sources[trimmed] = source;
+    }
+  };
+  if (cleanChatId && typeof host.chats?.get === "function") {
+    try {
+      const chat = await host.chats.get(cleanChatId, cleanUid);
+      const meta = isRecord(chat?.metadata) ? chat.metadata : null;
+      const attached = meta?.chat_world_book_ids;
+      if (Array.isArray(attached)) {
+        for (const id of attached)
+          register(id, "chat", false);
+      }
+      if (typeof meta?.chat_world_book_id === "string")
+        register(meta.chat_world_book_id, "chat", false);
+      if (typeof meta?.world_book_id === "string")
+        register(meta.world_book_id, "chat", false);
+    } catch (err) {
+      errors.push(`Chat metadata lookup failed: ${sanitizeErrorMessage(err)}`);
+    }
+  }
+  if (cleanChatId && typeof host.world_books?.getActivated === "function") {
+    try {
+      const raw = await host.world_books.getActivated(cleanChatId, cleanUid);
+      const rows = unwrapArray(raw, ["entries", "activated"]);
+      for (const row of rows) {
+        if (!row)
+          continue;
+        const src = typeof row.bookSource === "string" && row.bookSource ? row.bookSource : "active";
+        register(row.bookId ?? row.world_book_id, src, true);
+      }
+    } catch (err) {
+      errors.push(`Activated books lookup failed: ${sanitizeErrorMessage(err)}`);
+    }
+  }
+  if (Array.isArray(options?.activatedWorldInfo)) {
+    for (const raw of options.activatedWorldInfo) {
+      if (!isRecord(raw))
+        continue;
+      const src = typeof raw.bookSource === "string" && raw.bookSource ? raw.bookSource : "active";
+      register(raw.bookId ?? raw.world_book_id, src, true);
+    }
+  }
+  const bookIds = Object.keys(sources).sort((a, b) => {
+    const ba = bookById.get(a);
+    const bb = bookById.get(b);
+    const aChat = sources[a] === "chat" ? 1 : 0;
+    const bChat = sources[b] === "chat" ? 1 : 0;
+    return bChat - aChat || Number(bb?.isLumiBook ?? false) - Number(ba?.isLumiBook ?? false) || Number(bb?.likelyMemory ?? false) - Number(ba?.likelyMemory ?? false) || (ba?.name ?? a).localeCompare(bb?.name ?? b);
+  });
+  return {
+    bookIds,
+    sources,
+    error: errors.length > 0 && bookIds.length === 0 ? errors.join(" | ") : null
+  };
 }
 async function fetchWorldBookEntries(host, bookIds, knownNames, userId) {
   const listEntriesFn = host.world_books?.entries?.list;
@@ -9972,6 +10053,9 @@ function attachWeftV4Backend(host) {
   const worldBookCatalog = {
     supported: Boolean(host.world_books?.list),
     books: [],
+    autoDetectedIds: [],
+    detectedSources: {},
+    detectedChatId: "",
     entryCount: 0,
     lastMatchedCount: 0,
     lastError: null,
@@ -9979,16 +10063,48 @@ function attachWeftV4Backend(host) {
   };
   let worldBookEntryCache = null;
   const lastPostUserMsg = new Map;
-  async function refreshWorldBookCatalog(userId) {
+  function getEffectiveWorldBookIds() {
+    const cfg = store.getConfig().worldBookContext;
+    if (cfg.mode === "manual")
+      return cfg.bookIds;
+    return worldBookCatalog.autoDetectedIds;
+  }
+  async function detectForChat(chatId, userId, activatedWorldInfo) {
+    if (!isRealChatId(chatId)) {
+      worldBookCatalog.autoDetectedIds = [];
+      worldBookCatalog.detectedSources = {};
+      worldBookCatalog.detectedChatId = "";
+      return [];
+    }
+    const detected = await detectActiveChatWorldBooks(host, chatId, worldBookCatalog.books, {
+      userId,
+      activatedWorldInfo
+    });
+    worldBookCatalog.autoDetectedIds = detected.bookIds;
+    worldBookCatalog.detectedSources = detected.sources;
+    worldBookCatalog.detectedChatId = chatId;
+    if (detected.error && !worldBookCatalog.lastError) {
+      worldBookCatalog.lastError = detected.error;
+    }
+    return detected.bookIds;
+  }
+  async function refreshWorldBookCatalog(userId, chatId) {
     const res = await listHostWorldBooks(host, userId);
     worldBookCatalog.supported = res.supported;
     worldBookCatalog.books = res.books;
     worldBookCatalog.lastError = res.error;
     worldBookCatalog.loadedAt = new Date().toISOString();
     worldBookEntryCache = null;
-    const cfg = store.getConfig();
-    if (cfg.worldBookContext.bookIds.length > 0 && res.supported && !res.error) {
-      await getLinkedWorldBookEntries(cfg.worldBookContext.bookIds, userId, true);
+    if (res.supported && !res.error) {
+      const targetChat = chatId && isRealChatId(chatId) ? chatId : activeChatId;
+      await detectForChat(targetChat, userId);
+      const effectiveIds = getEffectiveWorldBookIds();
+      if (effectiveIds.length > 0) {
+        await getLinkedWorldBookEntries(effectiveIds, userId, true);
+      } else {
+        worldBookCatalog.entryCount = 0;
+        worldBookCatalog.lastMatchedCount = 0;
+      }
     }
     return worldBookCatalog;
   }
@@ -10011,11 +10127,23 @@ function attachWeftV4Backend(host) {
     worldBookCatalog.lastError = loaded.errors.length > 0 ? loaded.errors.join(" | ") : null;
     return loaded.entries;
   }
-  async function resolveWorldBookContextForTurn(session, queryText, userId) {
+  async function resolveWorldBookContextForTurn(session, queryText, userId, activatedWorldInfo) {
     const cfg = store.getConfig().worldBookContext;
-    if (!cfg.enabled || cfg.bookIds.length === 0)
+    if (!cfg.enabled)
       return null;
-    const entries = await getLinkedWorldBookEntries(cfg.bookIds, userId);
+    if (cfg.mode === "auto") {
+      if (worldBookCatalog.supported && (!worldBookCatalog.loadedAt || worldBookCatalog.lastError && Boolean(userId))) {
+        await refreshWorldBookCatalog(userId, session.chatId);
+      } else if (worldBookCatalog.detectedChatId !== session.chatId || worldBookCatalog.autoDetectedIds.length === 0 && Array.isArray(activatedWorldInfo) && activatedWorldInfo.length > 0) {
+        await detectForChat(session.chatId, userId, activatedWorldInfo);
+      }
+    }
+    const effectiveIds = getEffectiveWorldBookIds();
+    if (effectiveIds.length === 0) {
+      worldBookCatalog.lastMatchedCount = 0;
+      return null;
+    }
+    const entries = await getLinkedWorldBookEntries(effectiveIds, userId);
     if (entries.length === 0) {
       worldBookCatalog.lastMatchedCount = 0;
       return null;
@@ -10198,7 +10326,12 @@ function attachWeftV4Backend(host) {
       meterHistory: session.meta.meterHistory ?? [],
       previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, { deadlines }),
       decisionCatalog: getCachedDecisionCatalog(effectiveUid),
-      worldBookCatalog: { ...worldBookCatalog, books: [...worldBookCatalog.books] },
+      worldBookCatalog: {
+        ...worldBookCatalog,
+        books: [...worldBookCatalog.books],
+        autoDetectedIds: [...worldBookCatalog.autoDetectedIds],
+        detectedSources: { ...worldBookCatalog.detectedSources }
+      },
       preset: {
         presetId: preset.presetId,
         presetName: preset.presetName,
@@ -10330,7 +10463,7 @@ function attachWeftV4Backend(host) {
       } : null
     });
     const resolvedUserId = resolveUserId(chatId, context.userId);
-    const wbCtx = await resolveWorldBookContextForTurn(session, userText, resolvedUserId);
+    const wbCtx = await resolveWorldBookContextForTurn(session, userText, resolvedUserId, context.activatedWorldInfo);
     const outcome = await runPreTurnDirector({
       host,
       session,
@@ -10549,18 +10682,64 @@ ${content.slice(-800)}`, resolvedUserId);
         await Promise.all([
           refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
           refreshDecisionCatalog(effectiveUserId),
-          worldBookCatalog.supported && (!worldBookCatalog.loadedAt || worldBookCatalog.lastError && Boolean(effectiveUserId)) ? refreshWorldBookCatalog(effectiveUserId) : Promise.resolve(worldBookCatalog)
+          worldBookCatalog.supported && (!worldBookCatalog.loadedAt || worldBookCatalog.lastError && Boolean(effectiveUserId)) ? refreshWorldBookCatalog(effectiveUserId, chatId) : worldBookCatalog.supported && isRealChatId(chatId) && worldBookCatalog.detectedChatId !== chatId ? detectForChat(chatId, effectiveUserId).then(async (ids) => {
+            if (store.getConfig().worldBookContext.mode === "auto") {
+              if (ids.length > 0)
+                await getLinkedWorldBookEntries(ids, effectiveUserId, true);
+              else {
+                worldBookCatalog.entryCount = 0;
+                worldBookCatalog.lastMatchedCount = 0;
+              }
+            }
+            return worldBookCatalog;
+          }) : Promise.resolve(worldBookCatalog)
         ]);
         pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
         return;
       }
       case "refresh_world_books": {
-        const res = await refreshWorldBookCatalog(effectiveUserId);
+        const res = await refreshWorldBookCatalog(effectiveUserId, chatId);
+        const activeCount = getEffectiveWorldBookIds().length;
         host.sendToFrontend({
           type: "toast",
           level: res.lastError ? "error" : "ok",
-          text: res.lastError ? res.lastError : res.supported ? `Found ${res.books.length} World Book(s).` : "Host does not expose World Books API."
+          text: res.lastError ? res.lastError : res.supported ? store.getConfig().worldBookContext.mode === "auto" ? `Detected ${res.autoDetectedIds.length} active book(s) for this chat (${res.books.length} total).` : `${activeCount} manual book(s) active (${res.books.length} total).` : "Host does not expose World Books API."
         }, userId);
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+      case "set_world_book_mode": {
+        const mode = payload.mode === "manual" ? "manual" : "auto";
+        const cfg = store.getConfig();
+        await store.saveConfig({
+          ...cfg,
+          worldBookContext: {
+            ...cfg.worldBookContext,
+            mode
+          }
+        });
+        worldBookEntryCache = null;
+        if (mode === "auto" && worldBookCatalog.supported) {
+          if (!worldBookCatalog.loadedAt) {
+            await refreshWorldBookCatalog(effectiveUserId, chatId);
+          } else {
+            const ids = await detectForChat(chatId, effectiveUserId);
+            if (ids.length > 0)
+              await getLinkedWorldBookEntries(ids, effectiveUserId, true);
+            else {
+              worldBookCatalog.entryCount = 0;
+              worldBookCatalog.lastMatchedCount = 0;
+            }
+          }
+        } else {
+          const manualIds = cfg.worldBookContext.bookIds;
+          if (manualIds.length > 0)
+            await getLinkedWorldBookEntries(manualIds, effectiveUserId, true);
+          else {
+            worldBookCatalog.entryCount = 0;
+            worldBookCatalog.lastMatchedCount = 0;
+          }
+        }
         pushUpdate(await getSessionOrPreview(chatId), userId);
         return;
       }
@@ -10572,17 +10751,17 @@ ${content.slice(-800)}`, resolvedUserId);
         const prev = cfg.worldBookContext.bookIds;
         const exists = prev.includes(bookId);
         const nextIds = exists ? prev.filter((id) => id !== bookId) : [...prev, bookId];
-        const nextEnabled = nextIds.length === 0 ? false : exists ? cfg.worldBookContext.enabled : true;
         await store.saveConfig({
           ...cfg,
           worldBookContext: {
             ...cfg.worldBookContext,
-            enabled: nextEnabled,
+            enabled: nextIds.length > 0 ? true : cfg.worldBookContext.enabled,
+            mode: "manual",
             bookIds: nextIds
           }
         });
         worldBookEntryCache = null;
-        if (nextIds.length > 0 && nextEnabled) {
+        if (nextIds.length > 0) {
           await getLinkedWorldBookEntries(nextIds, effectiveUserId, true);
         } else {
           worldBookCatalog.entryCount = 0;

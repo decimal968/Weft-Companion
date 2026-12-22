@@ -97,8 +97,11 @@ export interface PromptDeliveryConfig {
   placement: DirectorPromptPlacement;
 }
 
+export type WorldBookSelectionMode = "auto" | "manual";
+
 export interface WorldBookContextConfig {
   enabled: boolean;
+  mode: WorldBookSelectionMode;
   bookIds: string[];
   maxChars: number;
   feedPreTurn: boolean;
@@ -121,8 +124,10 @@ export function normalizeWorldBookContext(raw: unknown): WorldBookContextConfig 
     }
   }
   const maxRaw = typeof rec.maxChars === "number" && Number.isFinite(rec.maxChars) ? rec.maxChars : 900;
+  const mode: WorldBookSelectionMode = rec.mode === "manual" ? "manual" : "auto";
   return {
-    enabled: typeof rec.enabled === "boolean" ? rec.enabled : false,
+    enabled: typeof rec.enabled === "boolean" ? rec.enabled : true,
+    mode,
     bookIds,
     maxChars: clamp(Math.round(maxRaw), 200, 2400),
     feedPreTurn: typeof rec.feedPreTurn === "boolean" ? rec.feedPreTurn : true,
@@ -317,7 +322,8 @@ export function createDefaultConfig(): CompanionConfig {
       },
     },
     worldBookContext: {
-      enabled: false,
+      enabled: true,
+      mode: "auto",
       bookIds: [],
       maxChars: 900,
       feedPreTurn: true,

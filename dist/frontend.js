@@ -4763,7 +4763,7 @@ function renderGuide(ui) {
           <div class="wc-guide-item">
             <div class="wc-guide-copy">
               <strong>Using LumiBooks?</strong>
-              <span class="wc-mute">Link your LumiBooks World Book in <strong>AI &rarr; World Book Memory</strong> (read-only) so the Decision AI sees old chapters &amp; codex facts and skips duplicate recall. Keep LumiBooks Codex <strong>off</strong> for Full recall mode, or switch Recall mode to <strong>State only</strong> if Codex is on.</span>
+              <span class="wc-mute">Auto-detects the active LumiBooks / chat-attached World Book for the current chat in <strong>AI &rarr; World Book Memory</strong> (read-only), with a collapsible Manual override if needed. Keep LumiBooks Codex <strong>off</strong> for Full recall mode, or switch Recall mode to <strong>State only</strong> if Codex is on.</span>
             </div>
           </div>
           <div class="wc-guide-item">
@@ -4786,9 +4786,10 @@ function renderGuide(ui) {
     </details>
   `;
 }
-function renderWorldBookSettings(state, ui) {
+function renderWorldBookList(state, ui) {
   const cfg = state.config.worldBookContext ?? {
-    enabled: false,
+    enabled: true,
+    mode: "auto",
     bookIds: [],
     maxChars: 900,
     feedPreTurn: true,
@@ -4798,47 +4799,113 @@ function renderWorldBookSettings(state, ui) {
   const cat = state.worldBookCatalog ?? {
     supported: false,
     books: [],
+    autoDetectedIds: [],
+    detectedSources: {},
+    detectedChatId: "",
+    entryCount: 0,
+    lastMatchedCount: 0,
+    lastError: null,
+    loadedAt: null
+  };
+  const manualSet = new Set(cfg.bookIds);
+  const search = (ui.worldBookSearch ?? "").trim().toLowerCase();
+  const filteredBooks = search ? cat.books.filter((b) => b.name.toLowerCase().includes(search) || b.description.toLowerCase().includes(search) || b.id.toLowerCase().includes(search)) : cat.books;
+  const browseRows = filteredBooks.slice(0, 60);
+  const moreCount = Math.max(0, filteredBooks.length - browseRows.length);
+  return `${browseRows.length ? `<div class="wc-group">${browseRows.map((b) => {
+    const checked = manualSet.has(b.id);
+    return `<label class="wc-group-row" style="cursor:pointer">
+              <div class="wc-group-row-main">
+                <span class="wc-row" style="gap:5px;flex-wrap:wrap">
+                  <span class="wc-group-row-title">${esc(b.name)}</span>
+                  ${b.isLumiBook ? `<span class="wc-tag ok">LumiBooks</span>` : b.likelyMemory ? `<span class="wc-tag">memory</span>` : ""}
+                </span>
+                <span class="wc-group-row-sub">${b.entryCount !== null ? `${esc(b.entryCount)} entries` : esc(b.description || b.id)}</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_world_book" data-id="${esc(b.id)}"${checked ? " checked" : ""} aria-label="Link ${esc(b.name)}" />
+            </label>`;
+  }).join("")}</div>` : `<div class="wc-mute">${search ? "No books match your search." : "No World Books found."}</div>`}${moreCount > 0 ? `<div class="wc-mute">Showing first ${browseRows.length}. Type to filter ${moreCount} more.</div>` : ""}`;
+}
+function renderWorldBookSettings(state, ui) {
+  const cfg = state.config.worldBookContext ?? {
+    enabled: true,
+    mode: "auto",
+    bookIds: [],
+    maxChars: 900,
+    feedPreTurn: true,
+    feedPostTurn: true,
+    dedupeRecall: true
+  };
+  const mode = cfg.mode === "manual" ? "manual" : "auto";
+  const cat = state.worldBookCatalog ?? {
+    supported: false,
+    books: [],
+    autoDetectedIds: [],
+    detectedSources: {},
+    detectedChatId: "",
     entryCount: 0,
     lastMatchedCount: 0,
     lastError: null,
     loadedAt: null
   };
   const open = ui.openSections.has("more_world_books") ? " open" : "";
+  const browseOpen = ui.openSections.has("more_world_books_browse") ? " open" : "";
   const busy = ui.busyActions.has("refresh_world_books") ? ` disabled aria-busy="true"` : "";
-  const selected = new Set(cfg.bookIds);
-  const badge = cat.lastError ? `<span class="wc-tag danger">err</span>` : cfg.enabled && cfg.bookIds.length > 0 ? `<span class="wc-tag ok">${esc(cfg.bookIds.length)} on</span>` : `<span class="wc-mono wc-mute">off</span>`;
+  const bookById = new Map(cat.books.map((b) => [b.id, b]));
+  const activeIds = mode === "auto" ? cat.autoDetectedIds : cfg.bookIds;
+  const sourceLabel = (src) => src === "chat" ? "this chat" : src === "character" ? "character" : src === "persona" ? "persona" : src === "global" ? "global" : "active";
+  const badge = cat.lastError ? `<span class="wc-tag danger">err</span>` : !cfg.enabled ? `<span class="wc-mono wc-mute">off</span>` : activeIds.length > 0 ? `<span class="wc-tag ok">${mode === "auto" ? "auto · " : ""}${esc(activeIds.length)}</span>` : `<span class="wc-mono wc-mute">${mode === "auto" ? "auto · 0" : "0 on"}</span>`;
+  const activeListHtml = activeIds.length ? `<div class="wc-group">${activeIds.map((id) => {
+    const b = bookById.get(id);
+    const name = b?.name ?? id;
+    const desc = b?.entryCount !== null && b?.entryCount !== undefined ? `${b.entryCount} entries` : b?.description || id;
+    const src = mode === "auto" ? sourceLabel(cat.detectedSources[id]) : "manual";
+    return `<div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-row" style="gap:5px;flex-wrap:wrap">
+                <span class="wc-group-row-title">${esc(name)}</span>
+                ${b?.isLumiBook ? `<span class="wc-tag ok">LumiBooks</span>` : ""}
+                <span class="wc-tag">${esc(src)}</span>
+              </span>
+              <span class="wc-group-row-sub">${esc(desc)}</span>
+            </div>
+            ${mode === "manual" ? `<button class="wc-btn ghost xs" data-action="remove_world_book" data-id="${esc(id)}" type="button" aria-label="Unlink ${esc(name)}">Remove</button>` : ""}
+          </div>`;
+  }).join("")}</div>` : `<div class="wc-mute">${!cat.supported ? "Requires Lumiverse World Books permission." : mode === "auto" ? "No active LumiBooks or chat-attached book detected for this chat yet." : "No books selected yet. Open Browse All below to pick one."}</div>`;
   return `
       <details class="wc-fold" data-section="more_world_books"${open}>
         <summary><span>World Book Memory</span><span class="wc-row" style="gap:6px">${badge}<span class="wc-chev">${ICONS.chevDown}</span></span></summary>
         <div class="wc-fold-body" style="padding-top:8px">
           <div class="wc-subtle">
-            Read-only link to your <strong>LumiBooks</strong> or Codex World Book. Feeds relevant history to the Decision AI and skips duplicate recall &mdash; never edits your book or double-injects prose.
+            Read-only link to this chat&rsquo;s <strong>LumiBooks</strong> or Codex World Book. Feeds relevant history to the Decision AI and skips duplicate recall &mdash; never edits your book or double-injects prose.
           </div>
           <div class="wc-group-row" style="padding:6px 0">
             <div class="wc-group-row-main">
-              <span class="wc-group-row-title">Use linked World Books</span>
-              <span class="wc-group-row-sub">${!cat.supported ? "Host does not expose World Books API." : cfg.bookIds.length > 0 ? `${esc(cat.entryCount)} active entr${cat.entryCount === 1 ? "y" : "ies"} loaded${cat.lastMatchedCount ? ` · ${esc(cat.lastMatchedCount)} matched last turn` : ""}` : "Pick your memory or codex book below."}</span>
+              <span class="wc-group-row-title">Use World Book Memory</span>
+              <span class="wc-group-row-sub">${!cat.supported ? "Host does not expose World Books API." : activeIds.length > 0 ? `${esc(cat.entryCount)} active entr${cat.entryCount === 1 ? "y" : "ies"} loaded${cat.lastMatchedCount ? ` · ${esc(cat.lastMatchedCount)} matched last turn` : ""}` : "Auto-detects books attached to this chat."}</span>
             </div>
-            <input class="wc-switch" type="checkbox" data-action="toggle_world_book_enabled"${cfg.enabled ? " checked" : ""}${!cat.supported ? " disabled" : ""} aria-label="Use linked World Books" />
+            <input class="wc-switch" type="checkbox" data-action="toggle_world_book_enabled"${cfg.enabled ? " checked" : ""}${!cat.supported ? " disabled" : ""} aria-label="Use World Book Memory" />
+          </div>
+          <div class="wc-seg-pills" role="group" aria-label="World Book selection mode">
+            <button class="wc-seg-pill${mode === "auto" ? " active" : ""}" data-action="set_world_book_mode" data-value="auto" type="button" aria-pressed="${mode === "auto" ? "true" : "false"}">Auto (this chat)</button>
+            <button class="wc-seg-pill${mode === "manual" ? " active" : ""}" data-action="set_world_book_mode" data-value="manual" type="button" aria-pressed="${mode === "manual" ? "true" : "false"}">Manual override</button>
           </div>
           ${cat.lastError ? `<div class="wc-error-banner" style="margin:2px 0"><div class="wc-error-banner-msg">${esc(cat.lastError)}</div></div>` : ""}
           <div class="wc-row-between">
-            <span class="wc-eyebrow">Available Books (${esc(cat.books.length)})</span>
+            <span class="wc-eyebrow">${mode === "auto" ? `Active for this chat (${esc(activeIds.length)})` : `Pinned books (${esc(activeIds.length)})`}</span>
             <button class="wc-btn ghost xs" data-action="refresh_world_books" type="button"${busy}${!cat.supported ? " disabled" : ""}>${ICONS.refresh} Refresh</button>
           </div>
-          ${cat.books.length ? `<div class="wc-group">${cat.books.map((b) => {
-    const checked = selected.has(b.id);
-    return `<label class="wc-group-row" style="cursor:pointer">
-                      <div class="wc-group-row-main">
-                        <span class="wc-row" style="gap:6px;flex-wrap:wrap">
-                          <span class="wc-group-row-title">${esc(b.name)}</span>
-                          ${b.likelyMemory ? `<span class="wc-tag ok">match</span>` : ""}
-                        </span>
-                        <span class="wc-group-row-sub">${b.entryCount !== null ? `${esc(b.entryCount)} entries` : esc(b.description || b.id)}</span>
-                      </div>
-                      <input class="wc-switch" type="checkbox" data-action="toggle_world_book" data-id="${esc(b.id)}"${checked ? " checked" : ""} aria-label="Link ${esc(b.name)}" />
-                    </label>`;
-  }).join("")}</div>` : `<div class="wc-mute">${cat.supported ? "No World Books found yet. Tap Refresh after installing or creating a book." : "Requires Lumiverse World Books permission."}</div>`}
+          ${activeListHtml}
+          <details class="wc-recall-run" data-section="more_world_books_browse"${browseOpen}>
+            <summary>
+              <span class="wc-mono" style="color:var(--wc-text-dim)">Browse all books</span>
+              <span class="wc-mono wc-mute">${esc(cat.books.length)}</span>
+            </summary>
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+              <input class="wc-input" type="search" data-bind="worldBookSearch" value="${esc(ui.worldBookSearch ?? "")}" placeholder="Search books…" aria-label="Search World Books" />
+              <div data-list="worldBook">${renderWorldBookList(state, ui)}</div>
+            </div>
+          </details>
           <div class="wc-seg-pills" role="group" aria-label="World Book Context options" style="margin-top:4px">
             <button class="wc-seg-pill${cfg.feedPreTurn ? " active" : ""}" data-action="toggle_world_book_opt" data-key="feedPreTurn" type="button" aria-pressed="${cfg.feedPreTurn ? "true" : "false"}" title="Send relevant entries to pre-turn Decision AI">Pre-turn</button>
             <button class="wc-seg-pill${cfg.feedPostTurn ? " active" : ""}" data-action="toggle_world_book_opt" data-key="feedPostTurn" type="button" aria-pressed="${cfg.feedPostTurn ? "true" : "false"}" title="Send relevant entries to post-turn Decision audits">Post-turn</button>
@@ -4895,6 +4962,7 @@ class WeftJournalShell {
     codexSearch: "",
     settingsTab: "ai",
     presetSearch: "",
+    worldBookSearch: "",
     revealedSpoilers: new Set,
     openSections: new Set(["more_intelligence", "guide_setup"]),
     decisionTestMessage: null,
@@ -5225,6 +5293,8 @@ class WeftJournalShell {
       container.innerHTML = renderCastList(this.state, this.ui);
     } else if (kind === "codex") {
       container.innerHTML = renderCodexList(this.state, this.ui);
+    } else if (kind === "worldBook") {
+      container.innerHTML = renderWorldBookList(this.state, this.ui);
     } else {
       container.innerHTML = renderPresetVarList(this.state, this.ui);
     }
@@ -5365,6 +5435,18 @@ ${text}` : text, { at: "end" });
           return;
         this.send({ type: "refresh_world_books" });
         return;
+      case "set_world_book_mode": {
+        const mode = target.dataset.value === "manual" ? "manual" : "auto";
+        this.send({ type: "set_world_book_mode", mode });
+        return;
+      }
+      case "remove_world_book": {
+        const bookId = target.dataset.id;
+        if (!bookId)
+          return;
+        this.send({ type: "toggle_world_book", bookId });
+        return;
+      }
       case "toggle_world_book_opt": {
         const key = target.dataset.key;
         if (key !== "feedPreTurn" && key !== "feedPostTurn" && key !== "dedupeRecall")
@@ -6032,6 +6114,9 @@ ${text}` : text, { at: "end" });
     } else if (bind === "presetSearch") {
       this.ui.presetSearch = el.value;
       listKind = "preset";
+    } else if (bind === "worldBookSearch") {
+      this.ui.worldBookSearch = el.value;
+      listKind = "worldBook";
     }
     if (listKind) {
       if (this.searchRaf !== null && typeof window !== "undefined") {

@@ -56,7 +56,7 @@ If you want the tightest integration, import [`presets/Weft-Slow-Burn-v1.4.2-com
 3. Open **Settings → AI**, pick your **Connection** and **Model** for the Decision director, and tap **Test Decision Connection**.
 4. *(Optional)* In **Settings → Preset**, run **Merge & Fix Conflicts** to check that your preset settings line up cleanly with the extension.
 
-> **Using LumiBooks?** Link your LumiBooks World Book in **Settings → AI → World Book Memory** (read-only) so the Decision AI can see older chapters & codex facts and skip duplicate recall—without modifying your book or double-injecting prose. Keep LumiBooks Codex **off** to use the default **Full** recall mode, or switch Weft Companion to **State only** if you keep Codex on.
+> **Using LumiBooks?** Weft Companion automatically detects the active LumiBooks / chat-attached World Book for the current chat in **Settings → AI → World Book Memory** (read-only)—so you don't have to scroll through all your lorebooks. It feeds relevant history to the Decision AI and skips duplicate recall without modifying your book or double-injecting prose. Keep LumiBooks Codex **off** for the default **Full** recall mode, or switch Weft Companion to **State only** if you keep Codex on.
 
 ---
 

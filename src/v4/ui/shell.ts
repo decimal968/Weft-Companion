@@ -28,6 +28,7 @@ import {
   renderNav,
   renderPresetVarList,
   renderWorld,
+  renderWorldBookList,
   type CastFilter,
   type CodexSubTab,
   type NavTab,
@@ -63,6 +64,7 @@ export class WeftJournalShell {
     codexSearch: "",
     settingsTab: "ai",
     presetSearch: "",
+    worldBookSearch: "",
     revealedSpoilers: new Set(),
     openSections: new Set(["more_intelligence", "guide_setup"]),
     decisionTestMessage: null,
@@ -416,7 +418,7 @@ export class WeftJournalShell {
     }
   }
 
-  private updateListOnly(kind: "cast" | "codex" | "preset"): void {
+  private updateListOnly(kind: "cast" | "codex" | "preset" | "worldBook"): void {
     if (!this.state) return;
     const container = this.bodyEl.querySelector<HTMLElement>(`[data-list="${kind}"]`);
     if (!container) return;
@@ -424,6 +426,8 @@ export class WeftJournalShell {
       container.innerHTML = renderCastList(this.state, this.ui);
     } else if (kind === "codex") {
       container.innerHTML = renderCodexList(this.state, this.ui);
+    } else if (kind === "worldBook") {
+      container.innerHTML = renderWorldBookList(this.state, this.ui);
     } else {
       container.innerHTML = renderPresetVarList(this.state, this.ui);
     }
@@ -566,6 +570,19 @@ export class WeftJournalShell {
         if (!this.markBusy("refresh_world_books")) return;
         this.send({ type: "refresh_world_books" });
         return;
+
+      case "set_world_book_mode": {
+        const mode = target.dataset.value === "manual" ? "manual" : "auto";
+        this.send({ type: "set_world_book_mode", mode });
+        return;
+      }
+
+      case "remove_world_book": {
+        const bookId = target.dataset.id;
+        if (!bookId) return;
+        this.send({ type: "toggle_world_book", bookId });
+        return;
+      }
 
       case "toggle_world_book_opt": {
         const key = target.dataset.key;
@@ -1241,7 +1258,7 @@ export class WeftJournalShell {
       return;
     }
 
-    let listKind: "cast" | "codex" | "preset" | null = null;
+    let listKind: "cast" | "codex" | "preset" | "worldBook" | null = null;
     if (bind === "castSearch") {
       this.ui.castSearch = el.value;
       listKind = "cast";
@@ -1251,6 +1268,9 @@ export class WeftJournalShell {
     } else if (bind === "presetSearch") {
       this.ui.presetSearch = el.value;
       listKind = "preset";
+    } else if (bind === "worldBookSearch") {
+      this.ui.worldBookSearch = el.value;
+      listKind = "worldBook";
     }
 
     if (listKind) {
