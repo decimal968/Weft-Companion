@@ -449,6 +449,8 @@ var FAB_SIZE = 48;
 var EDGE_MARGIN = 14;
 var DRAG_THRESHOLD = 6;
 var MOBILE_BREAKPOINT = 640;
+var MIN_WIN_W = 300;
+var MIN_WIN_H = 300;
 function readUiScale() {
   if (typeof window === "undefined")
     return 1;
@@ -496,9 +498,10 @@ class WeftFloatingLauncher {
   enabled = true;
   theme = "nocturne";
   fabPos = { side: "right", topRatio: 0.72 };
-  winPos = null;
+  winRect = {};
   fabDrag = null;
   winDrag = null;
+  winResize = null;
   suppressNextClick = false;
   destroyed = false;
   constructor(opts) {
@@ -514,8 +517,14 @@ class WeftFloatingLauncher {
       this.fabPos = { side: savedFab.side, topRatio: clamp(savedFab.topRatio, 0.08, 0.9) };
     }
     const savedWin = loadJson(WIN_STORAGE_KEY);
-    if (savedWin && Number.isFinite(savedWin.left) && Number.isFinite(savedWin.top)) {
-      this.winPos = { left: savedWin.left, top: savedWin.top };
+    if (savedWin && typeof savedWin === "object") {
+      this.winRect = {
+        left: typeof savedWin.left === "number" && Number.isFinite(savedWin.left) ? savedWin.left : undefined,
+        top: typeof savedWin.top === "number" && Number.isFinite(savedWin.top) ? savedWin.top : undefined,
+        width: typeof savedWin.width === "number" && Number.isFinite(savedWin.width) ? savedWin.width : undefined,
+        height: typeof savedWin.height === "number" && Number.isFinite(savedWin.height) ? savedWin.height : undefined,
+        mobileHeight: typeof savedWin.mobileHeight === "number" && Number.isFinite(savedWin.mobileHeight) ? savedWin.mobileHeight : undefined
+      };
     }
     document.getElementById(FLOAT_ROOT_ID)?.remove();
     const rootEl = document.createElement("div");
@@ -552,7 +561,28 @@ class WeftFloatingLauncher {
     winHeadEl.addEventListener("pointercancel", this.handleWinPointerUp);
     const winBodyEl = document.createElement("div");
     winBodyEl.className = "wc-float-body";
+    const handlesHtml = [
+      { dir: "t", cls: "wc-resize wc-resize-t", label: "Resize height" },
+      { dir: "l", cls: "wc-resize wc-resize-l", label: "Resize width" },
+      { dir: "r", cls: "wc-resize wc-resize-r", label: "Resize width" },
+      { dir: "b", cls: "wc-resize wc-resize-b", label: "Resize height" },
+      { dir: "bl", cls: "wc-resize wc-resize-bl", label: "Resize window" },
+      { dir: "br", cls: "wc-resize wc-resize-br", label: "Resize window" }
+    ];
     winEl.append(winHeadEl, winBodyEl);
+    for (const h of handlesHtml) {
+      const handle = document.createElement("div");
+      handle.className = h.cls;
+      handle.dataset.resize = h.dir;
+      handle.setAttribute("aria-label", h.label);
+      handle.title = "Drag to resize (double-click to reset)";
+      winEl.appendChild(handle);
+    }
+    winEl.addEventListener("pointerdown", this.handleResizePointerDown);
+    winEl.addEventListener("pointermove", this.handleResizePointerMove);
+    winEl.addEventListener("pointerup", this.handleResizePointerUp);
+    winEl.addEventListener("pointercancel", this.handleResizePointerUp);
+    winEl.addEventListener("dblclick", this.handleResizeReset);
     const fabEl = document.createElement("button");
     fabEl.type = "button";
     fabEl.className = "wc-fab";
@@ -627,15 +657,25 @@ class WeftFloatingLauncher {
       this.winEl.style.left = "";
       this.winEl.style.top = "";
       this.winEl.style.width = "";
-      this.winEl.style.height = "";
+      if (this.winRect.mobileHeight) {
+        const maxH = Math.max(MIN_WIN_H, vp.height - 96);
+        const h = clamp(Math.round(this.winRect.mobileHeight), MIN_WIN_H, maxH);
+        this.winEl.style.height = `${h}px`;
+      } else {
+        this.winEl.style.height = "";
+      }
       return;
     }
     this.winEl.classList.remove("mobile");
     this.winEl.classList.add("desktop");
-    const width = Math.min(404, vp.width - EDGE_MARGIN * 2);
-    const height = Math.min(680, Math.max(420, vp.height - 96));
-    let left = this.winPos?.left ?? (this.fabPos.side === "left" ? EDGE_MARGIN : vp.width - width - EDGE_MARGIN);
-    let top = this.winPos?.top ?? Math.max(56, vp.height - height - 76);
+    const maxW = Math.max(MIN_WIN_W, vp.width - EDGE_MARGIN * 2);
+    const maxH = Math.max(MIN_WIN_H, vp.height - EDGE_MARGIN * 2);
+    const defaultW = Math.min(404, maxW);
+    const defaultH = Math.min(680, Math.max(420, vp.height - 96));
+    const width = clamp(Math.round(this.winRect.width ?? defaultW), MIN_WIN_W, maxW);
+    const height = clamp(Math.round(this.winRect.height ?? defaultH), MIN_WIN_H, maxH);
+    let left = this.winRect.left ?? (this.fabPos.side === "left" ? EDGE_MARGIN : vp.width - width - EDGE_MARGIN);
+    let top = this.winRect.top ?? Math.max(56, vp.height - height - 76);
     left = clamp(Math.round(left), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.width - width - EDGE_MARGIN));
     top = clamp(Math.round(top), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.height - height - EDGE_MARGIN));
     this.winEl.style.width = `${width}px`;
@@ -731,6 +771,11 @@ class WeftFloatingLauncher {
     this.winHeadEl?.removeEventListener("pointermove", this.handleWinPointerMove);
     this.winHeadEl?.removeEventListener("pointerup", this.handleWinPointerUp);
     this.winHeadEl?.removeEventListener("pointercancel", this.handleWinPointerUp);
+    this.winEl?.removeEventListener("pointerdown", this.handleResizePointerDown);
+    this.winEl?.removeEventListener("pointermove", this.handleResizePointerMove);
+    this.winEl?.removeEventListener("pointerup", this.handleResizePointerUp);
+    this.winEl?.removeEventListener("pointercancel", this.handleResizePointerUp);
+    this.winEl?.removeEventListener("dblclick", this.handleResizeReset);
     this.fabEl?.removeEventListener("click", this.handleFabClick);
     this.fabEl?.removeEventListener("pointerdown", this.handleFabPointerDown);
     this.fabEl?.removeEventListener("pointermove", this.handleFabPointerMove);
@@ -863,7 +908,7 @@ class WeftFloatingLauncher {
     const top = clamp(Math.round(this.winDrag.originTop + dy), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.height - h - EDGE_MARGIN));
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
-    this.winPos = { left, top };
+    this.winRect = { ...this.winRect, left, top };
   };
   handleWinPointerUp = (event) => {
     if (!this.winEl || !this.winHeadEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
@@ -871,9 +916,103 @@ class WeftFloatingLauncher {
     this.winDrag = null;
     this.winHeadEl.releasePointerCapture?.(event.pointerId);
     this.winEl.classList.remove("dragging");
-    if (this.winPos) {
-      saveJson(WIN_STORAGE_KEY, this.winPos);
+    saveJson(WIN_STORAGE_KEY, this.winRect);
+  };
+  handleResizePointerDown = (event) => {
+    if (!this.winEl || event.button !== 0)
+      return;
+    const handle = event.target?.closest("[data-resize]");
+    if (!handle)
+      return;
+    const dir = handle.dataset.resize;
+    if (!dir)
+      return;
+    const vp = this.getViewportLayout();
+    if (vp.isMobile && dir !== "t")
+      return;
+    event.stopPropagation();
+    const rect = this.winEl.getBoundingClientRect();
+    this.winResize = {
+      pointerId: event.pointerId,
+      dir,
+      startX: event.clientX / vp.scale,
+      startY: event.clientY / vp.scale,
+      originLeft: rect.left / vp.scale,
+      originTop: rect.top / vp.scale,
+      originWidth: rect.width / vp.scale,
+      originHeight: rect.height / vp.scale
+    };
+    handle.setPointerCapture?.(event.pointerId);
+    this.winEl.classList.add("dragging");
+  };
+  handleResizePointerMove = (event) => {
+    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId)
+      return;
+    const r = this.winResize;
+    const vp = this.getViewportLayout();
+    const dx = event.clientX / vp.scale - r.startX;
+    const dy = event.clientY / vp.scale - r.startY;
+    if (vp.isMobile) {
+      const maxH = Math.max(MIN_WIN_H, vp.height - 96);
+      const height2 = clamp(Math.round(r.originHeight - dy), MIN_WIN_H, maxH);
+      this.winEl.style.height = `${height2}px`;
+      this.winRect = { ...this.winRect, mobileHeight: height2 };
+      this.shell.scheduleMeasure();
+      return;
     }
+    let left = r.originLeft;
+    let top = r.originTop;
+    let width = r.originWidth;
+    let height = r.originHeight;
+    if (r.dir === "r" || r.dir === "br") {
+      width = clamp(r.originWidth + dx, MIN_WIN_W, vp.width - EDGE_MARGIN - left);
+    }
+    if (r.dir === "l" || r.dir === "bl") {
+      const rightEdge = r.originLeft + r.originWidth;
+      width = clamp(r.originWidth - dx, MIN_WIN_W, rightEdge - EDGE_MARGIN);
+      left = rightEdge - width;
+    }
+    if (r.dir === "b" || r.dir === "br" || r.dir === "bl") {
+      height = clamp(r.originHeight + dy, MIN_WIN_H, vp.height - EDGE_MARGIN - top);
+    }
+    if (r.dir === "t") {
+      const bottomEdge = r.originTop + r.originHeight;
+      height = clamp(r.originHeight - dy, MIN_WIN_H, bottomEdge - EDGE_MARGIN);
+      top = bottomEdge - height;
+    }
+    left = Math.round(left);
+    top = Math.round(top);
+    width = Math.round(width);
+    height = Math.round(height);
+    this.winEl.style.left = `${left}px`;
+    this.winEl.style.top = `${top}px`;
+    this.winEl.style.width = `${width}px`;
+    this.winEl.style.height = `${height}px`;
+    this.winRect = { ...this.winRect, left, top, width, height };
+    this.shell.scheduleMeasure();
+  };
+  handleResizePointerUp = (event) => {
+    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId)
+      return;
+    this.winResize = null;
+    event.target?.releasePointerCapture?.(event.pointerId);
+    this.winEl.classList.remove("dragging");
+    saveJson(WIN_STORAGE_KEY, this.winRect);
+    this.shell.scheduleMeasure();
+  };
+  handleResizeReset = (event) => {
+    const handle = event.target?.closest("[data-resize]");
+    if (!handle)
+      return;
+    const vp = this.getViewportLayout();
+    if (vp.isMobile) {
+      this.winRect = { ...this.winRect, mobileHeight: undefined };
+    } else {
+      this.winRect = { ...this.winRect, width: undefined, height: undefined };
+    }
+    saveJson(WIN_STORAGE_KEY, this.winRect);
+    this.applyWinPosition();
+    this.shell.scheduleMeasure();
   };
 }
 
@@ -2236,6 +2375,63 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 }
 .wc-shell.wc-floating-mode .wc-health{justify-content:flex-start;}
 .wc-shell.wc-floating-mode .wc-body{scrollbar-width:thin;}
+/* Resize handles (mobile top pill + desktop edges & bottom corners) */
+.wc-resize{
+  position:absolute;
+  z-index:5;
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+}
+.wc-resize-t{
+  top:0;
+  left:24px;
+  right:24px;
+  height:10px;
+  cursor:ns-resize;
+}
+.wc-float-win.mobile .wc-resize-t{
+  left:50%;
+  right:auto;
+  transform:translateX(-50%);
+  width:96px;
+  height:18px;
+  display:flex;
+  align-items:flex-start;
+  justify-content:center;
+  padding-top:4px;
+}
+.wc-float-win.mobile .wc-resize-t::after{
+  content:"";
+  width:38px;
+  height:4px;
+  border-radius:999px;
+  background:color-mix(in oklab, var(--wc-text-dim) 45%, transparent);
+}
+.wc-float-win.mobile .wc-float-head{padding-top:6px;height:40px;min-height:40px;}
+.wc-resize-l{top:14px;bottom:14px;left:0;width:8px;cursor:ew-resize;}
+.wc-resize-r{top:14px;bottom:14px;right:0;width:8px;cursor:ew-resize;}
+.wc-resize-b{left:18px;right:18px;bottom:0;height:8px;cursor:ns-resize;}
+.wc-resize-bl{left:0;bottom:0;width:18px;height:18px;cursor:nesw-resize;}
+.wc-resize-br{right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;}
+.wc-resize-br::after{
+  content:"";
+  position:absolute;
+  right:5px;
+  bottom:5px;
+  width:8px;
+  height:8px;
+  border-right:2px solid color-mix(in oklab, var(--wc-text-dim) 45%, transparent);
+  border-bottom:2px solid color-mix(in oklab, var(--wc-text-dim) 45%, transparent);
+  border-bottom-right-radius:2px;
+  pointer-events:none;
+}
+.wc-float-win.mobile .wc-resize-l,
+.wc-float-win.mobile .wc-resize-r,
+.wc-float-win.mobile .wc-resize-b,
+.wc-float-win.mobile .wc-resize-bl,
+.wc-float-win.mobile .wc-resize-br{display:none;}
+.wc-float-win.dragging{transition:none;animation:none;user-select:none;}
 .wc-float-placeholder{
   flex:1 1 auto;
   display:flex;
