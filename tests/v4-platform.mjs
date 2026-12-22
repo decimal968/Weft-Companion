@@ -31,6 +31,8 @@ import {
   resolveTouchScrollMode,
   toLayoutPx,
 } from "../src/v4/ui/floatSupport.ts";
+import { sanitizeErrorMessage } from "../src/v4/foundation/common.ts";
+import { renderHeader, renderHome } from "../src/v4/ui/views.ts";
 
 let passed = 0;
 async function test(name, fn) {
@@ -275,6 +277,54 @@ await test("floatSupport resolves touch scroll mode and host geometry", () => {
   assert.equal(vp.width, 520);
   assert.equal(vp.height, 900);
   assert.equal(vp.isMobile, true);
+});
+
+await test("sanitizeErrorMessage redacts secrets and live error banner renders escaped", async () => {
+  const clean = sanitizeErrorMessage(new Error("401 Bearer secret_tok_12345 sk-abcdefghijklmno api_key=abc123"));
+  assert.ok(!clean.includes("secret_tok_12345"));
+  assert.ok(!clean.includes("sk-abcdefghijklmno"));
+  assert.ok(!clean.includes("abc123"));
+  assert.ok(clean.includes("[redacted]"));
+
+  const mem = new Map();
+  let onMsg = null;
+  let interceptor = null;
+  const sent = [];
+  const host = {
+    log: { info() {}, warn() {}, error() {} },
+    storage: {
+      async getJson(path, opts) { return mem.has(path) ? mem.get(path) : opts?.fallback; },
+      async setJson(path, val) { mem.set(path, val); },
+    },
+    decisions: {
+      async evaluate() { throw new Error("401 Unauthorized: invalid key <script>"); },
+    },
+    registerInterceptor(fn) { interceptor = fn; },
+    sendToFrontend(p) { sent.push(p); },
+    onFrontendMessage(fn) { onMsg = fn; },
+  };
+  attachWeftV4Backend(host);
+  await onMsg({ type: "get_state", chatId: "chat_err" });
+  await interceptor(
+    [{ role: "user", content: "Hey there", __isChatHistory: true }],
+    { chatId: "chat_err", generationType: "normal" },
+  );
+  const errToast = sent.find(m => m.type === "toast" && m.level === "error");
+  assert.ok(errToast);
+  assert.ok(errToast.text.includes("401 Unauthorized"));
+
+  const latestState = [...sent].reverse().find(m => m.type === "state_updated");
+  assert.ok(latestState.lastError?.includes("401 Unauthorized"));
+  assert.ok(renderHeader(latestState).includes("AI err"));
+  assert.ok(renderHeader(latestState).includes("danger"));
+  const homeHtml = renderHome(latestState);
+  assert.ok(homeHtml.includes("Decision Error"));
+  assert.ok(!homeHtml.includes("<script>"));
+
+  // Dismiss clears lastError cleanly
+  await onMsg({ type: "dismiss_last_error", chatId: "chat_err" });
+  const clearedState = [...sent].reverse().find(m => m.type === "state_updated");
+  assert.equal(clearedState.lastError, null);
 });
 
 console.log(`v4-platform: ${passed} passed`);

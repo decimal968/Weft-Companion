@@ -14,6 +14,7 @@ import {
   extractMessageText,
   findLatestUserInput,
   readNoulAnswer,
+  sanitizeErrorMessage,
 } from "./foundation";
 
 import {
@@ -135,6 +136,7 @@ export interface BackendStatePayload {
   rawComms: ChatSessionRecord["story"]["communications"];
   deadlines: ReturnType<typeof questDeadlines>;
   decisionLog: ChatSessionRecord["decisionLog"];
+  lastError: string | null;
   auditFlags: ChatSessionRecord["auditFlags"];
   directorQueue: ChatSessionRecord["meta"]["directorQueue"];
   lastRecall: ChatSessionRecord["meta"]["lastRecall"];
@@ -313,6 +315,17 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
   const userIdByChat = new Map<string, string>();
   let lastUserId: string | undefined;
   let activeChatId = "";
+  let lastErrorToastKey = "";
+  let lastErrorToastAt = 0;
+
+  function notifyDecisionFailure(message: string, code: string | null, userId?: string): void {
+    diagnostics.record("decisions", "degraded", (code || "FAILED").slice(0, 32).toUpperCase());
+    const now = Date.now();
+    if (message === lastErrorToastKey && now - lastErrorToastAt < 30_000) return;
+    lastErrorToastKey = message;
+    lastErrorToastAt = now;
+    host.sendToFrontend({ type: "toast", level: "error", text: message }, userId);
+  }
 
   function rememberUserId(chatId: string | undefined, userId: unknown): string | undefined {
     const clean = typeof userId === "string" && userId.trim() ? userId.trim() : undefined;
@@ -500,6 +513,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       rawComms: session.story.communications,
       deadlines,
       decisionLog: session.decisionLog,
+      lastError: session.meta.lastError ?? null,
       auditFlags: session.auditFlags,
       directorQueue: session.meta.directorQueue ?? [],
       lastRecall: session.meta.lastRecall ?? null,
@@ -637,6 +651,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
 
     const hadTap = Boolean(session.meta.verifiedChoiceTap);
     const prevLogLen = session.decisionLog.length;
+    const prevLastError = session.meta.lastError ?? null;
     const prevRecallTurn = session.meta.lastRecall?.turn ?? -1;
     const prevRecallLogLen = session.meta.recallLog?.length ?? 0;
     const prevRecallLogAt = session.meta.recallLog?.[0]?.at ?? "";
@@ -692,6 +707,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       outcome.isOoc ||
       (hadTap && !session.meta.verifiedChoiceTap) ||
       (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn ||
+      (session.meta.lastError ?? null) !== prevLastError ||
       (session.meta.recallLog?.length ?? 0) !== prevRecallLogLen ||
       (session.meta.recallLog?.[0]?.at ?? "") !== prevRecallLogAt ||
       (session.meta.lastDirectorBlock?.at ?? "") !== prevBlockAt ||
@@ -699,6 +715,11 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       session.decisionLog.length !== prevLogLen
     ) {
       await safeSaveSession(session);
+      if (session.meta.lastError && session.meta.lastError !== prevLastError) {
+        const latest = session.decisionLog[0];
+        notifyDecisionFailure(session.meta.lastError, latest?.errorCode ?? "ERROR", resolvedUserId);
+      }
+      pushUpdate(session, resolvedUserId);
     }
 
     return outcome.result;
@@ -787,6 +808,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       genId ?? `turn-${Date.now()}`,
     );
 
+    const prevPostError = session.meta.lastError ?? null;
     const resolvedUserId = resolveUserId(chatId, payload.userId);
     const outcome = await runPostTurnDirectorSafe({
       host,
@@ -809,6 +831,10 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     });
 
     await safeSaveSession(session);
+    if (session.meta.lastError && session.meta.lastError !== prevPostError) {
+      const latest = session.decisionLog[0];
+      notifyDecisionFailure(session.meta.lastError, latest?.errorCode ?? "ERROR", resolvedUserId);
+    }
     if (outcome.applied) {
       pushUpdate(session);
     }
@@ -1172,6 +1198,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           const realId = isRealChatId(chatId) ? chatId : null;
           if (realId) {
             const session = await store.getSession(realId);
+            session.meta.lastError = null;
             appendDecisionLog(session, {
               id: `dec_${Date.now()}_test`,
               at: new Date().toISOString(),
@@ -1198,13 +1225,43 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
             message: `OK (${Date.now() - started}ms · ${connLabel} · ${res?.model ?? (cfg.decisionModel || "default")} · p=${ans.probability.toFixed(2)})`,
           }, userId);
         } catch (err) {
+          const code = err instanceof Error ? err.name || "ERROR" : "ERROR";
+          const msg = sanitizeErrorMessage(err);
           diagnostics.record("decisions", "degraded", "HEALTH_FAILED");
+          const realId = isRealChatId(chatId) ? chatId : null;
+          if (realId) {
+            const session = await store.getSession(realId);
+            session.meta.lastError = `Health test (${code}): ${msg}`;
+            appendDecisionLog(session, {
+              id: `dec_${Date.now()}_test_err`,
+              at: new Date().toISOString(),
+              turn: session.story.turn,
+              phase: "test",
+              model: null,
+              durationMs: Date.now() - started,
+              ok: false,
+              summary: `Test failed: ${msg}`,
+              errorCode: code,
+            });
+            await safeSaveSession(session, userId);
+            pushUpdate(session, userId);
+          }
           host.sendToFrontend({
             type: "decision_test",
             ok: false,
-            message: err instanceof Error ? err.message : "Decision health check failed",
+            message: msg,
           }, userId);
         }
+        return;
+      }
+
+      case "dismiss_last_error": {
+        const realId = requireChat(true);
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        session.meta.lastError = null;
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
         return;
       }
 

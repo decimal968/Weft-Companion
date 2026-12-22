@@ -10,6 +10,7 @@
  * - Fully usable with zero Decision calls in Deterministic mode.
  */
 
+import { sanitizeErrorMessage } from "../foundation/common";
 import {
   evaluateWithBudget,
   readChoiceAnswer,
@@ -679,6 +680,7 @@ export async function runPreTurnDirector(input: {
         ...(interruptedBy ? [`int=${interruptedBy}`] : []),
         ...(promotedRecallId ? [`recall=${promotedRecallId}`] : []),
       ];
+      session.meta.lastError = null;
       appendDecisionLog(session, {
         id: `dec_${Date.now()}_pre`,
         at: new Date().toISOString(),
@@ -691,6 +693,9 @@ export async function runPreTurnDirector(input: {
         errorCode: null,
       });
     } catch (err) {
+      const code = err instanceof Error ? err.name || "ERROR" : "ERROR";
+      const reason = sanitizeErrorMessage(err);
+      session.meta.lastError = `Pre-turn Decision (${code}): ${reason}`;
       appendDecisionLog(session, {
         id: `dec_${Date.now()}_pre_err`,
         at: new Date().toISOString(),
@@ -699,8 +704,8 @@ export async function runPreTurnDirector(input: {
         model: null,
         durationMs: Date.now() - started,
         ok: false,
-        summary: "Pre-turn Decision skipped",
-        errorCode: err instanceof Error ? err.name || "ERROR" : "ERROR",
+        summary: `Pre-turn failed: ${reason}`,
+        errorCode: code,
       });
     }
   }

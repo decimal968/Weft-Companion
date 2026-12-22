@@ -814,6 +814,10 @@ export class WeftJournalShell {
         this.send({ type: "dismiss_flag", id: target.dataset.id });
         return;
 
+      case "dismiss_last_error":
+        this.send({ type: "dismiss_last_error", chatId: this.state.chatId });
+        return;
+
       case "queue_audit_fix":
         if (!target.dataset.id) return;
         this.send({ type: "queue_audit_fix", flagId: target.dataset.id });

@@ -6,6 +6,7 @@
  *    (never double-counting meters already explicitly reported by Weft).
  */
 
+import { sanitizeErrorMessage } from "../foundation/common";
 import {
   evaluateWithBudget,
   readChoiceAnswer,
@@ -550,6 +551,7 @@ export async function runPostTurnPipeline(
           }
         }
 
+        session.meta.lastError = null;
         appendDecisionLog(session, {
           id: `dec_${Date.now()}_post`,
           at: new Date().toISOString(),
@@ -562,6 +564,9 @@ export async function runPostTurnPipeline(
           errorCode: null,
         });
       } catch (err) {
+        const code = err instanceof Error ? err.name || "ERROR" : "ERROR";
+        const reason = sanitizeErrorMessage(err);
+        session.meta.lastError = `Post-turn Decision (${code}): ${reason}`;
         appendDecisionLog(session, {
           id: `dec_${Date.now()}_post_err`,
           at: new Date().toISOString(),
@@ -570,8 +575,8 @@ export async function runPostTurnPipeline(
           model: null,
           durationMs: Date.now() - started,
           ok: false,
-          summary: "Post-turn Decision skipped",
-          errorCode: err instanceof Error ? err.name || "ERROR" : "ERROR",
+          summary: `Post-turn failed: ${reason}`,
+          errorCode: code,
         });
       }
     }

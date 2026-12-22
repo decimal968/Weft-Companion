@@ -1158,6 +1158,7 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   pointer-events:none;
 }
 .wc-fab-badge[hidden]{display:none !important;}
+.wc-fab-badge.error{background:var(--wc-danger);color:#fff;}
 
 .wc-float-win{
   position:fixed;
@@ -1465,6 +1466,27 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   cursor:pointer;
 }
 .wc-recall-run > summary::-webkit-details-marker{display:none;}
+.wc-error-banner{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  padding:10px 12px;
+  border-radius:12px;
+  border:1px solid color-mix(in oklab, var(--wc-danger) 55%, var(--wc-border));
+  background:color-mix(in oklab, var(--wc-danger) 12%, var(--wc-surface));
+}
+.wc-error-banner-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.wc-error-banner-msg{
+  font-size:0.78rem;
+  line-height:1.38;
+  color:var(--wc-text);
+  overflow-wrap:anywhere;
+}
 @keyframes wcFadeIn{
   from{opacity:0;}
   to{opacity:1;}

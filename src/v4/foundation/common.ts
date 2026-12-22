@@ -115,3 +115,28 @@ export function throwIfAborted(
 
   throw error;
 }
+
+/**
+ * Formats an arbitrary error into a concise, secret-redacted message safe
+ * for UI banners, logs, and toasts.
+ */
+export function sanitizeErrorMessage(err: unknown, maxLen = 160): string {
+  const raw =
+    err instanceof Error
+      ? (err.message || err.name || "Unknown error")
+      : typeof err === "string"
+        ? err
+        : "Unknown error";
+
+  const redacted = raw
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/\b(?:sk|pk|key|rk)-[A-Za-z0-9_-]{12,}\b/g, "[redacted-key]")
+    .replace(/(api[_-]?key|token|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!redacted) return "Unknown error";
+  return redacted.length > maxLen
+    ? `${redacted.slice(0, maxLen - 1)}…`
+    : redacted;
+}

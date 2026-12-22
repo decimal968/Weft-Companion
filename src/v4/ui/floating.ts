@@ -515,7 +515,12 @@ export class WeftFloatingLauncher {
     }
 
     const flagCount = payload.auditFlags.filter(f => !f.dismissed).length;
-    if (flagCount > 0) {
+    const hasError = Boolean(payload.lastError);
+    this.fabBadgeEl.classList.toggle("error", hasError);
+    if (hasError) {
+      this.fabBadgeEl.textContent = flagCount > 0 ? String(flagCount > 9 ? "9+" : flagCount) : "!";
+      this.fabBadgeEl.hidden = false;
+    } else if (flagCount > 0) {
       this.fabBadgeEl.textContent = flagCount > 9 ? "9+" : String(flagCount);
       this.fabBadgeEl.hidden = false;
     } else {

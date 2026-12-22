@@ -46,6 +46,13 @@ function throwIfAborted(signal) {
   error.name = "AbortError";
   throw error;
 }
+function sanitizeErrorMessage(err, maxLen = 160) {
+  const raw = err instanceof Error ? err.message || err.name || "Unknown error" : typeof err === "string" ? err : "Unknown error";
+  const redacted = raw.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]").replace(/\b(?:sk|pk|key|rk)-[A-Za-z0-9_-]{12,}\b/g, "[redacted-key]").replace(/(api[_-]?key|token|authorization)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]").replace(/\s+/g, " ").trim();
+  if (!redacted)
+    return "Unknown error";
+  return redacted.length > maxLen ? `${redacted.slice(0, maxLen - 1)}\u2026` : redacted;
+}
 
 // src/v4/foundation/async.ts
 async function withDeadline(work, options) {
@@ -8667,6 +8674,7 @@ ${fixes.map((f) => `- ${f.note}`).join(`
         ...interruptedBy ? [`int=${interruptedBy}`] : [],
         ...promotedRecallId ? [`recall=${promotedRecallId}`] : []
       ];
+      session.meta.lastError = null;
       appendDecisionLog(session, {
         id: `dec_${Date.now()}_pre`,
         at: new Date().toISOString(),
@@ -8679,6 +8687,9 @@ ${fixes.map((f) => `- ${f.note}`).join(`
         errorCode: null
       });
     } catch (err) {
+      const code = err instanceof Error ? err.name || "ERROR" : "ERROR";
+      const reason = sanitizeErrorMessage(err);
+      session.meta.lastError = `Pre-turn Decision (${code}): ${reason}`;
       appendDecisionLog(session, {
         id: `dec_${Date.now()}_pre_err`,
         at: new Date().toISOString(),
@@ -8687,8 +8698,8 @@ ${fixes.map((f) => `- ${f.note}`).join(`
         model: null,
         durationMs: Date.now() - started,
         ok: false,
-        summary: "Pre-turn Decision skipped",
-        errorCode: err instanceof Error ? err.name || "ERROR" : "ERROR"
+        summary: `Pre-turn failed: ${reason}`,
+        errorCode: code
       });
     }
   }
@@ -9325,6 +9336,7 @@ async function runPostTurnPipeline(input) {
             auditsAdded++;
           }
         }
+        session.meta.lastError = null;
         appendDecisionLog(session, {
           id: `dec_${Date.now()}_post`,
           at: new Date().toISOString(),
@@ -9337,6 +9349,9 @@ async function runPostTurnPipeline(input) {
           errorCode: null
         });
       } catch (err) {
+        const code = err instanceof Error ? err.name || "ERROR" : "ERROR";
+        const reason = sanitizeErrorMessage(err);
+        session.meta.lastError = `Post-turn Decision (${code}): ${reason}`;
         appendDecisionLog(session, {
           id: `dec_${Date.now()}_post_err`,
           at: new Date().toISOString(),
@@ -9345,8 +9360,8 @@ async function runPostTurnPipeline(input) {
           model: null,
           durationMs: Date.now() - started,
           ok: false,
-          summary: "Post-turn Decision skipped",
-          errorCode: err instanceof Error ? err.name || "ERROR" : "ERROR"
+          summary: `Post-turn failed: ${reason}`,
+          errorCode: code
         });
       }
     }
@@ -9636,6 +9651,17 @@ function attachWeftV4Backend(host) {
   const userIdByChat = new Map;
   let lastUserId;
   let activeChatId = "";
+  let lastErrorToastKey = "";
+  let lastErrorToastAt = 0;
+  function notifyDecisionFailure(message, code, userId) {
+    diagnostics.record("decisions", "degraded", (code || "FAILED").slice(0, 32).toUpperCase());
+    const now = Date.now();
+    if (message === lastErrorToastKey && now - lastErrorToastAt < 30000)
+      return;
+    lastErrorToastKey = message;
+    lastErrorToastAt = now;
+    host.sendToFrontend({ type: "toast", level: "error", text: message }, userId);
+  }
   function rememberUserId(chatId, userId) {
     const clean = typeof userId === "string" && userId.trim() ? userId.trim() : undefined;
     if (clean) {
@@ -9770,6 +9796,7 @@ function attachWeftV4Backend(host) {
       rawComms: session.story.communications,
       deadlines,
       decisionLog: session.decisionLog,
+      lastError: session.meta.lastError ?? null,
       auditFlags: session.auditFlags,
       directorQueue: session.meta.directorQueue ?? [],
       lastRecall: session.meta.lastRecall ?? null,
@@ -9897,6 +9924,7 @@ function attachWeftV4Backend(host) {
       lastPostUserMsg.set(chatId, userText);
     const hadTap = Boolean(session.meta.verifiedChoiceTap);
     const prevLogLen = session.decisionLog.length;
+    const prevLastError = session.meta.lastError ?? null;
     const prevRecallTurn = session.meta.lastRecall?.turn ?? -1;
     const prevRecallLogLen = session.meta.recallLog?.length ?? 0;
     const prevRecallLogAt = session.meta.recallLog?.[0]?.at ?? "";
@@ -9931,8 +9959,13 @@ function attachWeftV4Backend(host) {
       consumedDirectorNoteIds: outcome.consumedDirectorNoteIds
     });
     diagnostics.record("interceptor", outcome.skippedReason ? "ready" : "working", outcome.skippedReason ?? "DIRECTOR_APPLIED");
-    if (outcome.diceRoll || outcome.injectedModules.length > 0 || outcome.recalledCount > 0 || outcome.worldTickCount > 0 || outcome.isOoc || hadTap && !session.meta.verifiedChoiceTap || (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn || (session.meta.recallLog?.length ?? 0) !== prevRecallLogLen || (session.meta.recallLog?.[0]?.at ?? "") !== prevRecallLogAt || (session.meta.lastDirectorBlock?.at ?? "") !== prevBlockAt || (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn || session.decisionLog.length !== prevLogLen) {
+    if (outcome.diceRoll || outcome.injectedModules.length > 0 || outcome.recalledCount > 0 || outcome.worldTickCount > 0 || outcome.isOoc || hadTap && !session.meta.verifiedChoiceTap || (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn || (session.meta.lastError ?? null) !== prevLastError || (session.meta.recallLog?.length ?? 0) !== prevRecallLogLen || (session.meta.recallLog?.[0]?.at ?? "") !== prevRecallLogAt || (session.meta.lastDirectorBlock?.at ?? "") !== prevBlockAt || (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn || session.decisionLog.length !== prevLogLen) {
       await safeSaveSession(session);
+      if (session.meta.lastError && session.meta.lastError !== prevLastError) {
+        const latest = session.decisionLog[0];
+        notifyDecisionFailure(session.meta.lastError, latest?.errorCode ?? "ERROR", resolvedUserId);
+      }
+      pushUpdate(session, resolvedUserId);
     }
     return outcome.result;
   }, 50);
@@ -9996,6 +10029,7 @@ function attachWeftV4Backend(host) {
     const cachedPreset = presetCache.get(chatId);
     const preset = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, payload.userId)) ? await refreshPreset(chatId, undefined, payload.userId) : cachedPreset;
     const sourceId = buildSourceId(messageId, tx?.targetSwipeId ?? null, genId ?? `turn-${Date.now()}`);
+    const prevPostError = session.meta.lastError ?? null;
     const resolvedUserId = resolveUserId(chatId, payload.userId);
     const outcome = await runPostTurnDirectorSafe({
       host,
@@ -10017,6 +10051,10 @@ function attachWeftV4Backend(host) {
       }
     });
     await safeSaveSession(session);
+    if (session.meta.lastError && session.meta.lastError !== prevPostError) {
+      const latest = session.decisionLog[0];
+      notifyDecisionFailure(session.meta.lastError, latest?.errorCode ?? "ERROR", resolvedUserId);
+    }
     if (outcome.applied) {
       pushUpdate(session);
     }
@@ -10318,6 +10356,7 @@ function attachWeftV4Backend(host) {
           const realId = isRealChatId(chatId) ? chatId : null;
           if (realId) {
             const session = await store.getSession(realId);
+            session.meta.lastError = null;
             appendDecisionLog(session, {
               id: `dec_${Date.now()}_test`,
               at: new Date().toISOString(),
@@ -10340,13 +10379,43 @@ function attachWeftV4Backend(host) {
             message: `OK (${Date.now() - started}ms \xB7 ${connLabel} \xB7 ${res?.model ?? (cfg.decisionModel || "default")} \xB7 p=${ans.probability.toFixed(2)})`
           }, userId);
         } catch (err) {
+          const code = err instanceof Error ? err.name || "ERROR" : "ERROR";
+          const msg = sanitizeErrorMessage(err);
           diagnostics.record("decisions", "degraded", "HEALTH_FAILED");
+          const realId = isRealChatId(chatId) ? chatId : null;
+          if (realId) {
+            const session = await store.getSession(realId);
+            session.meta.lastError = `Health test (${code}): ${msg}`;
+            appendDecisionLog(session, {
+              id: `dec_${Date.now()}_test_err`,
+              at: new Date().toISOString(),
+              turn: session.story.turn,
+              phase: "test",
+              model: null,
+              durationMs: Date.now() - started,
+              ok: false,
+              summary: `Test failed: ${msg}`,
+              errorCode: code
+            });
+            await safeSaveSession(session, userId);
+            pushUpdate(session, userId);
+          }
           host.sendToFrontend({
             type: "decision_test",
             ok: false,
-            message: err instanceof Error ? err.message : "Decision health check failed"
+            message: msg
           }, userId);
         }
+        return;
+      }
+      case "dismiss_last_error": {
+        const realId = requireChat(true);
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        session.meta.lastError = null;
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
         return;
       }
       case "register_choice_tap": {

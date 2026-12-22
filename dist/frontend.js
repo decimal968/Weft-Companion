@@ -1316,6 +1316,7 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   pointer-events:none;
 }
 .wc-fab-badge[hidden]{display:none !important;}
+.wc-fab-badge.error{background:var(--wc-danger);color:#fff;}
 
 .wc-float-win{
   position:fixed;
@@ -1623,6 +1624,27 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   cursor:pointer;
 }
 .wc-recall-run > summary::-webkit-details-marker{display:none;}
+.wc-error-banner{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  padding:10px 12px;
+  border-radius:12px;
+  border:1px solid color-mix(in oklab, var(--wc-danger) 55%, var(--wc-border));
+  background:color-mix(in oklab, var(--wc-danger) 12%, var(--wc-surface));
+}
+.wc-error-banner-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.wc-error-banner-msg{
+  font-size:0.78rem;
+  line-height:1.38;
+  color:var(--wc-text);
+  overflow-wrap:anywhere;
+}
 @keyframes wcFadeIn{
   from{opacity:0;}
   to{opacity:1;}
@@ -2430,7 +2452,12 @@ ${buildV4Styles()}
       this.close({ dock: true });
     }
     const flagCount = payload.auditFlags.filter((f) => !f.dismissed).length;
-    if (flagCount > 0) {
+    const hasError = Boolean(payload.lastError);
+    this.fabBadgeEl.classList.toggle("error", hasError);
+    if (hasError) {
+      this.fabBadgeEl.textContent = flagCount > 0 ? String(flagCount > 9 ? "9+" : flagCount) : "!";
+      this.fabBadgeEl.hidden = false;
+    } else if (flagCount > 0) {
       this.fabBadgeEl.textContent = flagCount > 9 ? "9+" : String(flagCount);
       this.fabBadgeEl.hidden = false;
     } else {
@@ -3200,8 +3227,9 @@ function renderHeader(state) {
   const presetShort = state.preset.presetId ? state.preset.hasNpcLives ? esc(state.preset.versionHint ?? "1.4.1") : state.preset.isWeft ? esc(state.preset.versionHint ?? "Weft") : "Other" : "No preset";
   const presetCls = state.preset.isWeft ? "ok" : "warn";
   const aiActive = state.config.decisionProfile !== "deterministic" && state.capabilities.decisions;
-  const aiShort = state.config.decisionProfile === "deterministic" ? "Det." : aiActive ? `${state.config.decisionProfile[0].toUpperCase()}${state.config.decisionProfile.slice(1)}` : "No AI";
-  const aiCls = aiActive ? "accent" : state.config.decisionProfile === "deterministic" ? "" : "warn";
+  const aiFailed = Boolean(state.lastError);
+  const aiShort = state.config.decisionProfile === "deterministic" ? "Det." : aiFailed ? "AI err" : aiActive ? `${state.config.decisionProfile[0].toUpperCase()}${state.config.decisionProfile.slice(1)}` : "No AI";
+  const aiCls = aiFailed ? "danger" : aiActive ? "accent" : state.config.decisionProfile === "deterministic" ? "" : "warn";
   const conflictCount = state.conflicts.conflicts.filter((c) => c.severity === "conflict").length;
   return `
     <div class="wc-brand">
@@ -3517,7 +3545,18 @@ function renderHome(state) {
          </details>` : "";
   const orderedKeys = state.config.homeLayout.order.filter((id) => !hidden.has(id) && cards[id]);
   const bodyCards = orderedKeys.filter((id) => id !== "scene").map((id) => cards[id]);
-  return `${orderedKeys.includes("scene") ? cards.scene : ""}${bentoHtml}${flagsHtml}${directorHtml}${bodyCards.join("")}${recapHtml}${recallFoldHtml}`;
+  const errorBannerHtml = state.lastError ? `<div class="wc-error-banner" role="alert">
+         <div class="wc-error-banner-head">
+           <span class="wc-tag danger">Decision Error</span>
+           <button class="wc-btn ghost xs" style="min-height:22px;padding:0 5px" data-action="dismiss_last_error" type="button" aria-label="Dismiss error">&times;</button>
+         </div>
+         <div class="wc-error-banner-msg">${esc(state.lastError)}</div>
+         <div class="wc-row" style="gap:6px">
+           <button class="wc-btn xs primary" data-action="go_section" data-tab="more" data-section="more_intelligence" type="button">Check AI</button>
+           <button class="wc-btn xs" data-action="test_decision" type="button">${ICONS.bolt} Retest</button>
+         </div>
+       </div>` : "";
+  return `${errorBannerHtml}${orderedKeys.includes("scene") ? cards.scene : ""}${bentoHtml}${flagsHtml}${directorHtml}${bodyCards.join("")}${recapHtml}${recallFoldHtml}`;
 }
 function renderCastList(state, ui) {
   const q = ui.castSearch.trim().toLowerCase();
@@ -4101,7 +4140,7 @@ function renderMore(state, ui) {
         <summary><span>Recent Decision Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.decisionLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
         <div class="wc-fold-body">
           <div class="wc-ledger">
-            ${state.decisionLog.slice(0, 8).map((d) => `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-mono" style="color:var(--wc-text)">T${esc(d.turn)} · ${esc(d.phase)}</span><span class="wc-mute">${esc(d.summary)}${d.errorCode ? ` (${esc(d.errorCode)})` : ""}</span></div><span class="wc-tag ${d.ok ? "ok" : "danger"}">${esc(d.durationMs)}ms</span></div>`).join("") || `<div class="wc-mute">No Decision calls logged yet.</div>`}
+            ${state.decisionLog.slice(0, 8).map((d) => `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-mono" style="color:${d.ok ? "var(--wc-text)" : "var(--wc-danger)"}">T${esc(d.turn)} · ${esc(d.phase)}${d.errorCode ? ` · ${esc(d.errorCode)}` : ""}</span><span class="${d.ok ? "wc-mute" : "wc-subtle"}" style="${d.ok ? "" : "color:var(--wc-danger)"}">${esc(d.summary)}</span></div><span class="wc-tag ${d.ok ? "ok" : "danger"}">${esc(d.durationMs)}ms</span></div>`).join("") || `<div class="wc-mute">No Decision calls logged yet.</div>`}
           </div>
         </div>
       </details>
@@ -5107,6 +5146,9 @@ ${text}` : text, { at: "end" });
         return;
       case "dismiss_flag":
         this.send({ type: "dismiss_flag", id: target.dataset.id });
+        return;
+      case "dismiss_last_error":
+        this.send({ type: "dismiss_last_error", chatId: this.state.chatId });
         return;
       case "queue_audit_fix":
         if (!target.dataset.id)

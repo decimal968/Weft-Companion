@@ -331,13 +331,22 @@ export function renderHeader(state: BackendStatePayload | null): string {
     : "No preset";
   const presetCls = state.preset.isWeft ? "ok" : "warn";
   const aiActive = state.config.decisionProfile !== "deterministic" && state.capabilities.decisions;
+  const aiFailed = Boolean(state.lastError);
   const aiShort =
     state.config.decisionProfile === "deterministic"
       ? "Det."
-      : aiActive
-        ? `${state.config.decisionProfile[0].toUpperCase()}${state.config.decisionProfile.slice(1)}`
-        : "No AI";
-  const aiCls = aiActive ? "accent" : state.config.decisionProfile === "deterministic" ? "" : "warn";
+      : aiFailed
+        ? "AI err"
+        : aiActive
+          ? `${state.config.decisionProfile[0].toUpperCase()}${state.config.decisionProfile.slice(1)}`
+          : "No AI";
+  const aiCls = aiFailed
+    ? "danger"
+    : aiActive
+      ? "accent"
+      : state.config.decisionProfile === "deterministic"
+        ? ""
+        : "warn";
   const conflictCount = state.conflicts.conflicts.filter(c => c.severity === "conflict").length;
 
   return `
@@ -793,7 +802,21 @@ export function renderHome(state: BackendStatePayload): string {
   const orderedKeys = state.config.homeLayout.order.filter(id => !hidden.has(id) && cards[id]);
   const bodyCards = orderedKeys.filter(id => id !== "scene").map(id => cards[id]);
 
-  return `${orderedKeys.includes("scene") ? cards.scene : ""}${bentoHtml}${flagsHtml}${directorHtml}${bodyCards.join("")}${recapHtml}${recallFoldHtml}`;
+  const errorBannerHtml = state.lastError
+    ? `<div class="wc-error-banner" role="alert">
+         <div class="wc-error-banner-head">
+           <span class="wc-tag danger">Decision Error</span>
+           <button class="wc-btn ghost xs" style="min-height:22px;padding:0 5px" data-action="dismiss_last_error" type="button" aria-label="Dismiss error">&times;</button>
+         </div>
+         <div class="wc-error-banner-msg">${esc(state.lastError)}</div>
+         <div class="wc-row" style="gap:6px">
+           <button class="wc-btn xs primary" data-action="go_section" data-tab="more" data-section="more_intelligence" type="button">Check AI</button>
+           <button class="wc-btn xs" data-action="test_decision" type="button">${ICONS.bolt} Retest</button>
+         </div>
+       </div>`
+    : "";
+
+  return `${errorBannerHtml}${orderedKeys.includes("scene") ? cards.scene : ""}${bentoHtml}${flagsHtml}${directorHtml}${bodyCards.join("")}${recapHtml}${recallFoldHtml}`;
 }
 
 export function renderCastList(state: BackendStatePayload, ui: UiLocalState): string {
@@ -1573,7 +1596,7 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
         <summary><span>Recent Decision Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.decisionLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
         <div class="wc-fold-body">
           <div class="wc-ledger">
-            ${state.decisionLog.slice(0, 8).map(d => `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-mono" style="color:var(--wc-text)">T${esc(d.turn)} · ${esc(d.phase)}</span><span class="wc-mute">${esc(d.summary)}${d.errorCode ? ` (${esc(d.errorCode)})` : ""}</span></div><span class="wc-tag ${d.ok ? "ok" : "danger"}">${esc(d.durationMs)}ms</span></div>`).join("") || `<div class="wc-mute">No Decision calls logged yet.</div>`}
+            ${state.decisionLog.slice(0, 8).map(d => `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-mono" style="color:${d.ok ? "var(--wc-text)" : "var(--wc-danger)"}">T${esc(d.turn)} · ${esc(d.phase)}${d.errorCode ? ` · ${esc(d.errorCode)}` : ""}</span><span class="${d.ok ? "wc-mute" : "wc-subtle"}" style="${d.ok ? "" : "color:var(--wc-danger)"}">${esc(d.summary)}</span></div><span class="wc-tag ${d.ok ? "ok" : "danger"}">${esc(d.durationMs)}ms</span></div>`).join("") || `<div class="wc-mute">No Decision calls logged yet.</div>`}
           </div>
         </div>
       </details>
