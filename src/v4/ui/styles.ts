@@ -1173,7 +1173,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   pointer-events:auto;
   overscroll-behavior:contain;
   z-index:901;
-  animation:wcFadeIn .12s ease-out;
+  backface-visibility:hidden;
+  -webkit-backface-visibility:hidden;
 }
 .wc-float-win[hidden]{display:none !important;}
 .wc-float-win.dragging{transition:none;user-select:none;}
@@ -1262,7 +1263,16 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   min-height:0 !important;
   max-height:100% !important;
   flex:1 1 auto;
+  contain:layout style;
 }
+.wc-shell.wc-floating-mode .wc-top,
+.wc-shell.wc-floating-mode .wc-nav,
+.wc-shell.wc-floating-mode .wc-toast{
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
+.wc-shell.wc-floating-mode .wc-tile{contain:none;}
+.wc-shell.wc-floating-mode .wc-lazy{content-visibility:visible;contain-intrinsic-size:none;}
 .wc-shell.wc-floating-mode .wc-brand{display:none;}
 .wc-shell.wc-floating-mode .wc-top{
   height:38px;
@@ -1341,7 +1351,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 }
 .wc-resize-l{top:38px;bottom:24px;left:0;width:14px;cursor:ew-resize;}
 .wc-resize-r{top:38px;bottom:24px;right:0;width:14px;cursor:ew-resize;}
-.wc-float-win.dragging{transition:none;animation:none;user-select:none;}
+.wc-float-win.dragging{transition:none;animation:none;user-select:none;will-change:left,top,width,height;}
+.wc-float-win.dragging *{transition:none !important;animation:none !important;}
 .wc-float-win.dragging .wc-float-body{pointer-events:none;}
 
 /* Compact vertical mode when window height <= 420px */
