@@ -478,8 +478,8 @@ export function renderHome(state: BackendStatePayload): string {
     : `
       <div class="wc-tile hero">
         <div class="wc-head">
-          <span class="wc-eyebrow">${esc(pv.world.phase ?? "Active Scene")}</span>
-          <span class="wc-tag accent">${esc(pv.world.arc ?? "Setup")}</span>
+          <span class="wc-eyebrow">Scene · ${esc(pv.world.phase ?? "Active")}</span>
+          <span class="wc-tag accent">Arc · ${esc(pv.world.arc ?? "Setup")}</span>
         </div>
         <div class="wc-hero-place">${esc(pv.world.place ?? "Current Scene")}</div>
         <div class="wc-hero-meta">
@@ -1019,8 +1019,12 @@ export function renderWorld(state: BackendStatePayload, ui: UiLocalState): strin
   return `
     <div class="wc-tile hero">
       <div class="wc-head">
-        <span class="wc-eyebrow">World &amp; Pace</span>
-        <span class="wc-tag accent">${esc(w.phase ?? "Early Simmer")}</span>
+        <span class="wc-eyebrow">Scene · ${esc(w.phase ?? "Early Simmer")}</span>
+        <span class="wc-row" style="gap:5px">
+          ${w.locks?.arc ? `<button class="wc-btn ghost xs" data-action="unlock_world_lock" data-key="arc" type="button" title="Arc is locked to your manual pick — tap to let Weft update it">${ICONS.lock} Arc</button>` : ""}
+          ${w.locks?.phase ? `<button class="wc-btn ghost xs" data-action="unlock_world_lock" data-key="phase" type="button" title="Scene phase is locked to your manual pick — tap to let Weft update it">${ICONS.lock} Scene</button>` : ""}
+          <span class="wc-tag accent">Arc · ${esc(w.arc ?? "Setup")}</span>
+        </span>
       </div>
       <div class="wc-hero-place">${esc(w.place?.raw ?? "No location tracked")}</div>
       <div class="wc-hero-meta">

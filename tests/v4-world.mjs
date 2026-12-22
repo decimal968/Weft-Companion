@@ -716,6 +716,18 @@ check("Parsing is deterministic and repeatable", () => {
   );
 });
 
+check("Arc and phase match Weft substring stems like Complication and Midpoint Tension", () => {
+  const sample = `<World_State>
+<clock>Tuesday, 24 Nov, 10:39</clock>
+<place>Stairwell | Hotel</place>
+<arc>Complication — Bua nearby</arc>
+<phase>Midpoint Tension (high)</phase>
+</World_State>`;
+  const parsed = parseStoryStructure(sample);
+  assert.equal(parsed.world.arc, "Complication");
+  assert.equal(parsed.world.phase, "Midpoint Tension");
+});
+
 console.log("");
 console.log("============================================");
 console.log(`WEFT WORLD PARSER: ${passed} TESTS PASSED`);

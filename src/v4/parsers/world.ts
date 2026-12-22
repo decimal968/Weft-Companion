@@ -114,15 +114,41 @@ export function parseLocation(
   };
 }
 
+const ARC_STEMS: readonly [RegExp, StoryArc][] = [
+  [/setup/i, "Setup"],
+  [/escal/i, "Escalation"],
+  [/complic/i, "Complication"],
+  [/crisis/i, "Crisis"],
+  [/resol/i, "Resolution"],
+];
+
+const PHASE_STEMS: readonly [RegExp, ScenePhase][] = [
+  [/simmer|early/i, "Early Simmer"],
+  [/build/i, "Building"],
+  [/midpoint|tension/i, "Midpoint Tension"],
+  [/climax/i, "Climax"],
+  [/breather/i, "Breather"],
+];
+
 function knownValue<T extends string>(
   raw: string | null,
   options: readonly T[],
+  stems?: readonly [RegExp, T][],
 ): T | null {
   if (!raw) return null;
 
-  return options.find(
-    item => item.toLowerCase() === raw.toLowerCase(),
-  ) ?? null;
+  const clean = raw.trim().toLowerCase();
+  const exact = options.find(
+    item => item.toLowerCase() === clean,
+  );
+  if (exact) return exact;
+
+  if (stems) {
+    for (const [re, value] of stems) {
+      if (re.test(clean)) return value;
+    }
+  }
+  return null;
 }
 
 function splitNarrativeEntry(
@@ -267,9 +293,9 @@ export function parseWorldState(
 
   const rawPhase = field(body, "phase");
 
-  const arc = knownValue(rawArc, STORY_ARCS);
+  const arc = knownValue(rawArc, STORY_ARCS, ARC_STEMS);
 
-  const phase = knownValue(rawPhase, SCENE_PHASES);
+  const phase = knownValue(rawPhase, SCENE_PHASES, PHASE_STEMS);
 
   if (rawArc && !arc) {
     warnings.push("UNKNOWN_STORY_ARC");

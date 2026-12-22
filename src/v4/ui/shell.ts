@@ -736,12 +736,20 @@ export class WeftJournalShell {
       }
 
       case "set_world_arc_btn":
-        this.send({ type: "edit_world", patch: { arc: target.dataset.arc, locks: { arc: true } } });
+        this.send({ type: "edit_world", patch: { arc: target.dataset.arc, locks: { arc: false } } });
         return;
 
       case "set_world_phase_btn":
-        this.send({ type: "edit_world", patch: { phase: target.dataset.phase, locks: { phase: true } } });
+        this.send({ type: "edit_world", patch: { phase: target.dataset.phase, locks: { phase: false } } });
         return;
+
+      case "unlock_world_lock": {
+        const key = target.dataset.key;
+        if (key !== "arc" && key !== "phase") return;
+        this.send({ type: "edit_world", patch: { locks: { [key]: false } } });
+        this.showToast("ok", `${key === "arc" ? "Arc" : "Scene phase"} unlocked — will sync from next reply.`);
+        return;
+      }
 
       case "save_world_scene": {
         const clockEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-edit-clock");

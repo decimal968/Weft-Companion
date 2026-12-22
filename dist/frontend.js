@@ -3502,8 +3502,8 @@ function renderHome(state) {
     ` : `
       <div class="wc-tile hero">
         <div class="wc-head">
-          <span class="wc-eyebrow">${esc(pv.world.phase ?? "Active Scene")}</span>
-          <span class="wc-tag accent">${esc(pv.world.arc ?? "Setup")}</span>
+          <span class="wc-eyebrow">Scene · ${esc(pv.world.phase ?? "Active")}</span>
+          <span class="wc-tag accent">Arc · ${esc(pv.world.arc ?? "Setup")}</span>
         </div>
         <div class="wc-hero-place">${esc(pv.world.place ?? "Current Scene")}</div>
         <div class="wc-hero-meta">
@@ -3883,8 +3883,12 @@ function renderWorld(state, ui) {
   return `
     <div class="wc-tile hero">
       <div class="wc-head">
-        <span class="wc-eyebrow">World &amp; Pace</span>
-        <span class="wc-tag accent">${esc(w.phase ?? "Early Simmer")}</span>
+        <span class="wc-eyebrow">Scene · ${esc(w.phase ?? "Early Simmer")}</span>
+        <span class="wc-row" style="gap:5px">
+          ${w.locks?.arc ? `<button class="wc-btn ghost xs" data-action="unlock_world_lock" data-key="arc" type="button" title="Arc is locked to your manual pick — tap to let Weft update it">${ICONS.lock} Arc</button>` : ""}
+          ${w.locks?.phase ? `<button class="wc-btn ghost xs" data-action="unlock_world_lock" data-key="phase" type="button" title="Scene phase is locked to your manual pick — tap to let Weft update it">${ICONS.lock} Scene</button>` : ""}
+          <span class="wc-tag accent">Arc · ${esc(w.arc ?? "Setup")}</span>
+        </span>
       </div>
       <div class="wc-hero-place">${esc(w.place?.raw ?? "No location tracked")}</div>
       <div class="wc-hero-meta">
@@ -5736,11 +5740,19 @@ ${text}` : text, { at: "end" });
         return;
       }
       case "set_world_arc_btn":
-        this.send({ type: "edit_world", patch: { arc: target.dataset.arc, locks: { arc: true } } });
+        this.send({ type: "edit_world", patch: { arc: target.dataset.arc, locks: { arc: false } } });
         return;
       case "set_world_phase_btn":
-        this.send({ type: "edit_world", patch: { phase: target.dataset.phase, locks: { phase: true } } });
+        this.send({ type: "edit_world", patch: { phase: target.dataset.phase, locks: { phase: false } } });
         return;
+      case "unlock_world_lock": {
+        const key = target.dataset.key;
+        if (key !== "arc" && key !== "phase")
+          return;
+        this.send({ type: "edit_world", patch: { locks: { [key]: false } } });
+        this.showToast("ok", `${key === "arc" ? "Arc" : "Scene phase"} unlocked — will sync from next reply.`);
+        return;
+      }
       case "save_world_scene": {
         const clockEl = this.bodyEl.querySelector("#wc-edit-clock");
         const placeEl = this.bodyEl.querySelector("#wc-edit-place");

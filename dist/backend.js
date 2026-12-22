@@ -3938,10 +3938,34 @@ function parseLocation(value) {
     secondary: parts.length > 1 ? parts.slice(1).join(" | ") : null
   };
 }
-function knownValue(raw, options) {
+var ARC_STEMS = [
+  [/setup/i, "Setup"],
+  [/escal/i, "Escalation"],
+  [/complic/i, "Complication"],
+  [/crisis/i, "Crisis"],
+  [/resol/i, "Resolution"]
+];
+var PHASE_STEMS = [
+  [/simmer|early/i, "Early Simmer"],
+  [/build/i, "Building"],
+  [/midpoint|tension/i, "Midpoint Tension"],
+  [/climax/i, "Climax"],
+  [/breather/i, "Breather"]
+];
+function knownValue(raw, options, stems) {
   if (!raw)
     return null;
-  return options.find((item) => item.toLowerCase() === raw.toLowerCase()) ?? null;
+  const clean = raw.trim().toLowerCase();
+  const exact = options.find((item) => item.toLowerCase() === clean);
+  if (exact)
+    return exact;
+  if (stems) {
+    for (const [re, value] of stems) {
+      if (re.test(clean))
+        return value;
+    }
+  }
+  return null;
 }
 function splitNarrativeEntry(value) {
   const raw = inlineText(value);
@@ -4020,8 +4044,8 @@ function parseWorldState(input) {
   }
   const rawArc = field(body, "arc");
   const rawPhase = field(body, "phase");
-  const arc = knownValue(rawArc, STORY_ARCS);
-  const phase = knownValue(rawPhase, SCENE_PHASES);
+  const arc = knownValue(rawArc, STORY_ARCS, ARC_STEMS);
+  const phase = knownValue(rawPhase, SCENE_PHASES, PHASE_STEMS);
   if (rawArc && !arc) {
     warnings.push("UNKNOWN_STORY_ARC");
   }
