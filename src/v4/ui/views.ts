@@ -885,6 +885,20 @@ export function renderCastList(state: BackendStatePayload, ui: UiLocalState): st
             </div>
             <button class="wc-btn xs${ui.pendingDeleteId === c.id ? " danger" : " ghost"}" data-action="delete_character" data-id="${esc(c.id)}" type="button">${ui.pendingDeleteId === c.id ? "Confirm?" : "Delete"}</button>
           </div>
+          ${
+            state.rawCast.characters.length > 1
+              ? `<div class="wc-nowrap" style="gap:6px">
+                   <select class="wc-select" id="wc-merge-target-${esc(c.id)}" style="flex:1;min-height:30px;padding:3px 7px;font-size:0.72rem" aria-label="Merge ${esc(c.name)} into character">
+                     <option value="">Merge into…</option>
+                     ${state.rawCast.characters
+                       .filter(other => other.id !== c.id)
+                       .map(other => `<option value="${esc(other.id)}">${esc(other.name)}${other.roles[0] ? ` (${esc(other.roles[0])})` : ""}</option>`)
+                       .join("")}
+                   </select>
+                   <button class="wc-btn ghost xs" data-action="merge_character" data-id="${esc(c.id)}" type="button">Merge</button>
+                 </div>`
+              : ""
+          }
           <div class="wc-stack" style="gap:6px">
             ${meterBar("Bond", c.meters.bond?.value ?? null, 100, "bond", c.meters.bond?.stage ?? "")}
             ${meterBar("Spark", c.meters.spark?.value ?? null, 100, "spark", c.meters.spark?.stage ?? "")}

@@ -21,12 +21,14 @@ import {
   addManualCharacter,
   addManualThread,
   addManualTimer,
+  autoMergeDuplicateCast,
   buildPublicStoryView,
   deleteCharacter,
   editManualCharacter,
   editManualRpg,
   editManualWorld,
   isProvisionalCharacter,
+  mergeCharacters,
   questDeadlines,
   setThreadStatus,
   setTimerStatus,
@@ -1126,7 +1128,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const list = messages ?? (await host.chat!.getMessages(chatId, uid));
     const session = await store.getSession(chatId);
     const recovered = recoverStoryFromMessages(list, { mode: "full" });
-    session.story = preserveManualState(session.story, recovered.story);
+    session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
     rebaseMetaAfterRecovery(session, "full");
     clearCheckpoints(session);
     await safeSaveSession(session, uid);
@@ -1223,6 +1225,21 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     switch (type) {
       case "get_state": {
         const session = await getSessionOrPreview(chatId);
+        if (isRealChatId(chatId)) {
+          const deduped = autoMergeDuplicateCast(session.story);
+          if (deduped.merged.length > 0) {
+            session.story = deduped.story;
+            await safeSaveSession(session, effectiveUserId);
+            host.sendToFrontend(
+              {
+                type: "toast",
+                level: "ok",
+                text: `Merged ${deduped.merged.map(m => `${m.sourceName} → ${m.targetName}`).join(", ")}.`,
+              },
+              userId,
+            );
+          }
+        }
         await Promise.all([
           refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
           refreshDecisionCatalog(effectiveUserId),
@@ -1999,7 +2016,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           });
           const session = await store.getSession(realId);
           await store.createBackup("chat", `Before ${mode} recovery`, session);
-          session.story = preserveManualState(session.story, recovered.story);
+          session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
           rebaseMetaAfterRecovery(session, mode);
           clearCheckpoints(session);
           await safeSaveSession(session, userId);
@@ -2078,6 +2095,23 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           pushUpdate(session, userId);
         } catch (err) {
           host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update character" }, userId);
+        }
+        return;
+      }
+
+      case "merge_character": {
+        const realId = requireChat();
+        if (!realId || typeof payload.sourceId !== "string" || typeof payload.targetId !== "string") return;
+        const session = await store.getSession(realId);
+        try {
+          const srcName = session.story.cast.characters.find(c => c.id === payload.sourceId)?.name ?? "Character";
+          const tgtName = session.story.cast.characters.find(c => c.id === payload.targetId)?.name ?? "Character";
+          session.story.cast = mergeCharacters(session.story.cast, payload.sourceId, payload.targetId);
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({ type: "toast", level: "ok", text: `Merged ${srcName} into ${tgtName} (saved as alias).` }, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not merge characters" }, userId);
         }
         return;
       }

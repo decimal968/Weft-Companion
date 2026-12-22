@@ -23,6 +23,7 @@ import {
 } from "../engine/meters";
 
 import { sweepProvisionalCast } from "../engine/castHygiene";
+import { autoMergeDuplicateCast } from "../engine/castMerge";
 import { reconcileStoryTurn } from "../engine/reconcile";
 
 import {
@@ -126,7 +127,7 @@ export async function runPostTurnPipeline(
     };
   }
 
-  session.story = sweepProvisionalCast(reconciled.state).story;
+  session.story = autoMergeDuplicateCast(sweepProvisionalCast(reconciled.state).story).story;
 
   // Flags at or after this turn belong to a reply that has been replaced
   session.auditFlags = session.auditFlags.filter(f => f.turn < nextTurn);

@@ -3780,6 +3780,13 @@ function renderCastList(state, ui) {
             </div>
             <button class="wc-btn xs${ui.pendingDeleteId === c.id ? " danger" : " ghost"}" data-action="delete_character" data-id="${esc(c.id)}" type="button">${ui.pendingDeleteId === c.id ? "Confirm?" : "Delete"}</button>
           </div>
+          ${state.rawCast.characters.length > 1 ? `<div class="wc-nowrap" style="gap:6px">
+                   <select class="wc-select" id="wc-merge-target-${esc(c.id)}" style="flex:1;min-height:30px;padding:3px 7px;font-size:0.72rem" aria-label="Merge ${esc(c.name)} into character">
+                     <option value="">Merge into…</option>
+                     ${state.rawCast.characters.filter((other) => other.id !== c.id).map((other) => `<option value="${esc(other.id)}">${esc(other.name)}${other.roles[0] ? ` (${esc(other.roles[0])})` : ""}</option>`).join("")}
+                   </select>
+                   <button class="wc-btn ghost xs" data-action="merge_character" data-id="${esc(c.id)}" type="button">Merge</button>
+                 </div>` : ""}
           <div class="wc-stack" style="gap:6px">
             ${meterBar("Bond", c.meters.bond?.value ?? null, 100, "bond", c.meters.bond?.stage ?? "")}
             ${meterBar("Spark", c.meters.spark?.value ?? null, 100, "spark", c.meters.spark?.stage ?? "")}
@@ -5804,6 +5811,19 @@ ${text}` : text, { at: "end" });
         if (!field)
           return;
         this.send({ type: "edit_character", id: target.dataset.id, patch: { locks: { [field]: target.dataset.locked !== "1" } } });
+        return;
+      }
+      case "merge_character": {
+        const sourceId = target.dataset.id;
+        if (!sourceId)
+          return;
+        const select = this.bodyEl.querySelector(`#wc-merge-target-${sourceId}`);
+        const targetId = select?.value ?? "";
+        if (!targetId) {
+          this.showToast("info", "Pick a character to merge into first.");
+          return;
+        }
+        this.send({ type: "merge_character", sourceId, targetId });
         return;
       }
       case "delete_character": {

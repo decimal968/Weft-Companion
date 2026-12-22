@@ -1500,6 +1500,236 @@ function sweepProvisionalCast(story, graceTurns = PROVISIONAL_GRACE_TURNS) {
     removed
   };
 }
+// src/v4/engine/castMerge.ts
+var HONORIFIC_RE = /^(?:dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?|sir|madam)\s+|\s+(?:ji|bhai|didi|saheb|sahab|sir|madam|uncle|aunty|auntie)$/gi;
+var GENERIC_KINSHIP_NAMES = new Set([
+  "papa",
+  "dad",
+  "daddy",
+  "father",
+  "baba",
+  "abba",
+  "maa",
+  "ma",
+  "mom",
+  "mommy",
+  "mother",
+  "amma",
+  "mummy",
+  "ammi",
+  "didi",
+  "bhaiya",
+  "bhai",
+  "bua",
+  "fufa",
+  "fufaji",
+  "chacha",
+  "chachi",
+  "mama",
+  "mami",
+  "nana",
+  "nani",
+  "dada",
+  "dadi",
+  "wife",
+  "husband",
+  "boss",
+  "grandpa",
+  "grandma",
+  "grandfather",
+  "grandmother"
+]);
+var SINGULAR_ROLE_RE = /^(?:(?:your|[a-z]+['\u2019]s)\s+)?(?:(?:paternal|maternal)\s+)?(?:father|mother|husband|wife|fianc[e\u00E9]e?|paternal\s+aunt|maternal\s+aunt|paternal\s+uncle|maternal\s+uncle|stepfather|stepmother|grandfather|grandmother)$/i;
+function normalizeBaseName(raw) {
+  let s = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  for (let i = 0;i < 2; i++) {
+    s = s.replace(HONORIFIC_RE, "").trim();
+  }
+  return s.replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+}
+function normalizeRole(raw) {
+  return raw.trim().toLowerCase().replace(/\u2019/g, "'").replace(/\s+/g, " ").replace(/[.,;!?]+$/g, "");
+}
+function isGenericKinshipName(name) {
+  const base = normalizeBaseName(name);
+  if (!base)
+    return false;
+  return GENERIC_KINSHIP_NAMES.has(base);
+}
+function meterCount(char) {
+  let n = 0;
+  if (char.meters.bond)
+    n++;
+  if (char.meters.spark)
+    n++;
+  if (char.meters.heat)
+    n++;
+  return n;
+}
+function richnessScore(char) {
+  return meterCount(char) * 20 + (char.pinned ? 15 : 0) + (char.manual ? 10 : 0) + (isGenericKinshipName(char.name) ? 0 : 12) + char.roles.length * 4 + char.aliases.length * 3 + (char.secret ? 5 : 0) + (char.want ? 3 : 0) + (char.thought ? 2 : 0) + (char.mood ? 2 : 0) + (char.outfit ? 2 : 0) + (char.activity ? 2 : 0) + (char.presence === "present" ? 4 : 0);
+}
+function mergeDistinctStrings(a, b, excludeKey) {
+  const seen = new Set;
+  if (excludeKey)
+    seen.add(excludeKey);
+  const out = [];
+  for (const item of [...a, ...b]) {
+    const clean = item.trim();
+    const key = characterKey(clean);
+    if (!key || seen.has(key))
+      continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+function mergeOneInto(target, source) {
+  const targetKey = characterKey(target.name);
+  const mergedAliases = mergeDistinctStrings(target.aliases, [source.name, ...source.aliases], targetKey);
+  const addrSeen = new Set;
+  const mergedAddresses = [];
+  for (const addr of [...target.addresses, ...source.addresses]) {
+    const k = `${addr.speaker.toLowerCase()}::${addr.term.toLowerCase()}`;
+    if (addrSeen.has(k))
+      continue;
+    addrSeen.add(k);
+    mergedAddresses.push({ ...addr });
+  }
+  const nextLocks = { ...target.locks };
+  for (const [k, v] of Object.entries(source.locks)) {
+    if (v)
+      nextLocks[k] = true;
+  }
+  return {
+    ...target,
+    aliases: mergedAliases,
+    roles: mergeDistinctStrings(target.roles, source.roles),
+    addresses: mergedAddresses,
+    rawAddresses: mergeDistinctStrings(target.rawAddresses, source.rawAddresses),
+    presence: target.locks.presence ? target.presence : source.locks.presence ? source.presence : target.presence === "present" || source.presence === "present" ? "present" : "offscreen",
+    mood: target.mood ?? source.mood,
+    outfit: target.outfit ?? source.outfit,
+    position: target.position ?? source.position,
+    want: target.want ?? source.want,
+    thought: target.thought ?? source.thought,
+    secret: target.secret ?? source.secret,
+    activity: target.activity ?? source.activity,
+    meters: {
+      bond: target.meters.bond ?? source.meters.bond,
+      spark: target.meters.spark ?? source.meters.spark,
+      heat: target.meters.heat ?? source.meters.heat
+    },
+    locks: nextLocks,
+    pinned: target.pinned || source.pinned,
+    manual: target.manual || source.manual,
+    firstSeenTurn: Math.min(target.firstSeenTurn, source.firstSeenTurn),
+    lastUpdatedTurn: Math.max(target.lastUpdatedTurn, source.lastUpdatedTurn),
+    lastPresentTurn: target.lastPresentTurn === null ? source.lastPresentTurn : source.lastPresentTurn === null ? target.lastPresentTurn : Math.max(target.lastPresentTurn, source.lastPresentTurn),
+    lastOffscreenTurn: target.lastOffscreenTurn === null ? source.lastOffscreenTurn : source.lastOffscreenTurn === null ? target.lastOffscreenTurn : Math.max(target.lastOffscreenTurn, source.lastOffscreenTurn)
+  };
+}
+function mergeCharacters(cast, sourceId, targetId) {
+  if (!sourceId || !targetId || sourceId === targetId) {
+    throw new Error("Pick two different characters to merge.");
+  }
+  const source = cast.characters.find((c) => c.id === sourceId);
+  const target = cast.characters.find((c) => c.id === targetId);
+  if (!source || !target) {
+    throw new Error("Character not found.");
+  }
+  const merged = mergeOneInto(target, source);
+  return {
+    ...cast,
+    characters: cast.characters.filter((c) => c.id !== sourceId).map((c) => c.id === targetId ? merged : c)
+  };
+}
+function findSafeAutoMergePair(characters) {
+  for (let i = 0;i < characters.length; i++) {
+    for (let j = i + 1;j < characters.length; j++) {
+      const a = characters[i];
+      const b = characters[j];
+      const ba = normalizeBaseName(a.name);
+      const bb = normalizeBaseName(b.name);
+      if (ba.length >= 3 && ba === bb) {
+        const keepA = richnessScore(a) >= richnessScore(b);
+        return {
+          target: keepA ? a : b,
+          source: keepA ? b : a,
+          reason: "honorific"
+        };
+      }
+    }
+  }
+  const byRole = new Map;
+  for (const c of characters) {
+    for (const r of c.roles) {
+      const norm = normalizeRole(r);
+      if (!SINGULAR_ROLE_RE.test(norm))
+        continue;
+      const list = byRole.get(norm) ?? [];
+      if (!list.includes(c))
+        list.push(c);
+      byRole.set(norm, list);
+    }
+  }
+  for (const group of byRole.values()) {
+    if (group.length < 2)
+      continue;
+    const properNamed = group.filter((c) => !isGenericKinshipName(c.name));
+    const genericNamed = group.filter((c) => isGenericKinshipName(c.name));
+    if (properNamed.length === 1 && genericNamed.length >= 1) {
+      const target = properNamed[0];
+      const source = genericNamed[0];
+      const tBond = target.meters.bond?.value;
+      const sBond = source.meters.bond?.value;
+      if (tBond !== undefined && sBond !== undefined && Math.abs(tBond - sBond) > 15) {
+        continue;
+      }
+      return { target, source, reason: "kinship_role" };
+    }
+    if (group.length === 2) {
+      const [a, b] = group;
+      const aMeters = meterCount(a);
+      const bMeters = meterCount(b);
+      if (aMeters === 0 !== (bMeters === 0) && (isGenericKinshipName(a.name) || isGenericKinshipName(b.name))) {
+        const keepA = aMeters > bMeters;
+        return {
+          target: keepA ? a : b,
+          source: keepA ? b : a,
+          reason: "kinship_role"
+        };
+      }
+    }
+  }
+  return null;
+}
+function autoMergeDuplicateCast(story) {
+  let cast = story.cast;
+  const merged = [];
+  for (let pass = 0;pass < 10; pass++) {
+    const pair = findSafeAutoMergePair(cast.characters);
+    if (!pair)
+      break;
+    cast = mergeCharacters(cast, pair.source.id, pair.target.id);
+    merged.push({
+      sourceId: pair.source.id,
+      sourceName: pair.source.name,
+      targetId: pair.target.id,
+      targetName: pair.target.name,
+      reason: pair.reason
+    });
+  }
+  if (merged.length === 0)
+    return { story, merged };
+  return {
+    story: {
+      ...story,
+      cast
+    },
+    merged
+  };
+}
 // src/v4/parsers/markup.ts
 var VALID_TAG = /^[A-Za-z][A-Za-z0-9_-]*$/;
 function validateTag(tag) {
@@ -9235,7 +9465,7 @@ async function runPostTurnPipeline(input) {
       metersAdjusted: 0
     };
   }
-  session.story = sweepProvisionalCast(reconciled.state).story;
+  session.story = autoMergeDuplicateCast(sweepProvisionalCast(reconciled.state).story).story;
   session.auditFlags = session.auditFlags.filter((f) => f.turn < nextTurn);
   const weftDeltas = diffCharacterMeters(metersBeforeWeft, session.story, nextTurn, "weft");
   if (weftDeltas.length > 0) {
@@ -11059,7 +11289,7 @@ ${content.slice(-800)}`;
     const list = messages ?? await host.chat.getMessages(chatId, uid);
     const session = await store.getSession(chatId);
     const recovered = recoverStoryFromMessages(list, { mode: "full" });
-    session.story = preserveManualState(session.story, recovered.story);
+    session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
     rebaseMetaAfterRecovery(session, "full");
     clearCheckpoints(session);
     await safeSaveSession(session, uid);
@@ -11145,6 +11375,18 @@ ${content.slice(-800)}`;
     switch (type) {
       case "get_state": {
         const session = await getSessionOrPreview(chatId);
+        if (isRealChatId(chatId)) {
+          const deduped = autoMergeDuplicateCast(session.story);
+          if (deduped.merged.length > 0) {
+            session.story = deduped.story;
+            await safeSaveSession(session, effectiveUserId);
+            host.sendToFrontend({
+              type: "toast",
+              level: "ok",
+              text: `Merged ${deduped.merged.map((m) => `${m.sourceName} \u2192 ${m.targetName}`).join(", ")}.`
+            }, userId);
+          }
+        }
         await Promise.all([
           refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
           refreshDecisionCatalog(effectiveUserId),
@@ -11815,7 +12057,7 @@ ${content.slice(-800)}`;
           });
           const session = await store.getSession(realId);
           await store.createBackup("chat", `Before ${mode} recovery`, session);
-          session.story = preserveManualState(session.story, recovered.story);
+          session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
           rebaseMetaAfterRecovery(session, mode);
           clearCheckpoints(session);
           await safeSaveSession(session, userId);
@@ -11895,6 +12137,23 @@ ${content.slice(-800)}`;
           pushUpdate(session, userId);
         } catch (err) {
           host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update character" }, userId);
+        }
+        return;
+      }
+      case "merge_character": {
+        const realId = requireChat();
+        if (!realId || typeof payload.sourceId !== "string" || typeof payload.targetId !== "string")
+          return;
+        const session = await store.getSession(realId);
+        try {
+          const srcName = session.story.cast.characters.find((c) => c.id === payload.sourceId)?.name ?? "Character";
+          const tgtName = session.story.cast.characters.find((c) => c.id === payload.targetId)?.name ?? "Character";
+          session.story.cast = mergeCharacters(session.story.cast, payload.sourceId, payload.targetId);
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({ type: "toast", level: "ok", text: `Merged ${srcName} into ${tgtName} (saved as alias).` }, userId);
+          pushUpdate(session, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not merge characters" }, userId);
         }
         return;
       }

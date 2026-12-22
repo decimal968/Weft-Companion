@@ -804,6 +804,19 @@ export class WeftJournalShell {
         return;
       }
 
+      case "merge_character": {
+        const sourceId = target.dataset.id;
+        if (!sourceId) return;
+        const select = this.bodyEl.querySelector<HTMLSelectElement>(`#wc-merge-target-${sourceId}`);
+        const targetId = select?.value ?? "";
+        if (!targetId) {
+          this.showToast("info", "Pick a character to merge into first.");
+          return;
+        }
+        this.send({ type: "merge_character", sourceId, targetId });
+        return;
+      }
+
       case "delete_character": {
         const id = target.dataset.id;
         if (!id) return;
