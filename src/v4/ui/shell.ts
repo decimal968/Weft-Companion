@@ -166,6 +166,11 @@ export class WeftJournalShell {
     this.scheduleMeasure();
   }
 
+  public resetScroll(): void {
+    this.scrollByTab.delete(this.ui.tab);
+    this.bodyEl.scrollTop = 0;
+  }
+
   public readonly scheduleMeasure = (): void => {
     if (typeof window === "undefined") return;
     if (this.measureRaf !== null) return;

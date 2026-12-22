@@ -324,6 +324,7 @@ export class WeftFloatingLauncher {
     if (this.destroyed || this.isOpen || !this.winEl || !this.winBodyEl || !this.backdropEl || !this.fabEl) {
       return;
     }
+    this.fabEl.blur?.();
     this.isOpen = true;
     this.rootEl?.classList.add("open");
 
@@ -337,6 +338,7 @@ export class WeftFloatingLauncher {
       this.drawerRoot.appendChild(this.placeholderEl);
     }
     this.shell.dockInto(this.winBodyEl, "floating");
+    this.shell.resetScroll();
 
     this.fabEl.classList.add("active");
     this.fabEl.setAttribute("aria-expanded", "true");

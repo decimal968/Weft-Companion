@@ -677,6 +677,7 @@ class WeftFloatingLauncher {
     if (this.destroyed || this.isOpen || !this.winEl || !this.winBodyEl || !this.backdropEl || !this.fabEl) {
       return;
     }
+    this.fabEl.blur?.();
     this.isOpen = true;
     this.rootEl?.classList.add("open");
     const vp = this.getViewportLayout();
@@ -687,6 +688,7 @@ class WeftFloatingLauncher {
       this.drawerRoot.appendChild(this.placeholderEl);
     }
     this.shell.dockInto(this.winBodyEl, "floating");
+    this.shell.resetScroll();
     this.fabEl.classList.add("active");
     this.fabEl.setAttribute("aria-expanded", "true");
     if (this.fabIconEl)
@@ -1107,6 +1109,7 @@ function buildV4Styles() {
   flex:1 1 auto;
   overflow-y:auto;
   overflow-x:hidden;
+  overflow-anchor:none;
   overscroll-behavior-y:contain;
   -webkit-overflow-scrolling:touch;
   scroll-padding-bottom:20px;
@@ -2030,6 +2033,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   backdrop-filter:blur(4px);
   -webkit-backdrop-filter:blur(4px);
   pointer-events:auto;
+  overscroll-behavior:contain;
+  touch-action:none;
   animation:wcFadeIn .16s ease;
 }
 .wc-float-backdrop[hidden]{display:none !important;}
@@ -3700,6 +3705,10 @@ class WeftJournalShell {
         this.resizeObserver.observe(target.parentElement);
     }
     this.scheduleMeasure();
+  }
+  resetScroll() {
+    this.scrollByTab.delete(this.ui.tab);
+    this.bodyEl.scrollTop = 0;
   }
   scheduleMeasure = () => {
     if (typeof window === "undefined")

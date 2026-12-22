@@ -156,6 +156,7 @@ export function buildV4Styles(): string {
   flex:1 1 auto;
   overflow-y:auto;
   overflow-x:hidden;
+  overflow-anchor:none;
   overscroll-behavior-y:contain;
   -webkit-overflow-scrolling:touch;
   scroll-padding-bottom:20px;
@@ -1079,6 +1080,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   backdrop-filter:blur(4px);
   -webkit-backdrop-filter:blur(4px);
   pointer-events:auto;
+  overscroll-behavior:contain;
+  touch-action:none;
   animation:wcFadeIn .16s ease;
 }
 .wc-float-backdrop[hidden]{display:none !important;}
