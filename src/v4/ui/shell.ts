@@ -67,7 +67,7 @@ export class WeftJournalShell {
     presetSearch: "",
     worldBookSearch: "",
     revealedSpoilers: new Set(),
-    openSections: new Set(["more_intelligence", "guide_setup"]),
+    openSections: new Set(["guide_setup"]),
     decisionTestMessage: null,
     decisionTestOk: null,
     promptPreview: null,
@@ -78,6 +78,7 @@ export class WeftJournalShell {
     timeskipActivity: "",
     pendingDeleteId: null,
     dismissedResolvedIds: new Set(),
+    dismissedDuplicateIds: new Set(),
     confirmResetSettings: false,
     resetKeepConnection: true,
     busyActions: new Set(),
@@ -391,7 +392,7 @@ export class WeftJournalShell {
 
     switch (this.ui.tab) {
       case "home":
-        this.bodyEl.innerHTML = renderHome(this.state);
+        this.bodyEl.innerHTML = renderHome(this.state, this.ui);
         break;
       case "cast":
         this.bodyEl.innerHTML = renderCast(this.state, this.ui);
@@ -508,6 +509,11 @@ export class WeftJournalShell {
             this.ui.settingsTab = "system";
           } else {
             this.ui.settingsTab = "ai";
+            if (sec === "more_world_books" || sec === "more_cortex" || sec === "more_recall_log") {
+              this.ui.openSections.add("more_memory");
+            } else if (sec === "more_prompt_delivery" || sec === "more_dec_log") {
+              this.ui.openSections.add("more_advanced");
+            }
           }
         }
         if (sec) this.ui.openSections.add(sec);
@@ -577,6 +583,31 @@ export class WeftJournalShell {
         if (!this.ui.dismissedResolvedIds) this.ui.dismissedResolvedIds = new Set();
         this.ui.dismissedResolvedIds.add(id);
         this.renderBody();
+        return;
+      }
+
+      case "dismiss_duplicate_hint": {
+        const id = target.dataset.id;
+        if (!id) return;
+        if (!this.ui.dismissedDuplicateIds) this.ui.dismissedDuplicateIds = new Set();
+        this.ui.dismissedDuplicateIds.add(id);
+        this.renderBody();
+        return;
+      }
+
+      case "merge_duplicate_hint": {
+        const sourceId = target.dataset.source;
+        const targetId = target.dataset.target;
+        if (!sourceId || !targetId) return;
+        this.send({ type: "merge_character", sourceId, targetId });
+        return;
+      }
+
+      case "save_bookmark": {
+        const input = this.bodyEl.querySelector<HTMLInputElement>("#wc-bookmark-label");
+        const label = input?.value.trim() ?? "";
+        this.send({ type: "save_bookmark", label });
+        if (input) input.value = "";
         return;
       }
 

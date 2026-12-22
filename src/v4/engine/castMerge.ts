@@ -326,3 +326,83 @@ export function autoMergeDuplicateCast(
     merged,
   };
 }
+
+export interface PossibleDuplicatePair {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  targetId: string;
+  targetName: string;
+  reason: string;
+}
+
+/**
+ * Finds pairs that look suspiciously like the same person (shared nickname stem,
+ * same singular role with ambiguous names, or identical spoken address) so the
+ * user can confirm or dismiss in 1 tap instead of silently auto-merging.
+ */
+export function findPossibleDuplicateCast(
+  story: StoryMemory,
+  maxPairs = 3,
+): PossibleDuplicatePair[] {
+  const chars = story.cast.characters;
+  const out: PossibleDuplicatePair[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < chars.length && out.length < maxPairs; i++) {
+    for (let j = i + 1; j < chars.length && out.length < maxPairs; j++) {
+      const a = chars[i];
+      const b = chars[j];
+      const key = a.id < b.id ? `${a.id}::${b.id}` : `${b.id}::${a.id}`;
+      if (seen.has(key)) continue;
+
+      const ba = normalizeBaseName(a.name);
+      const bb = normalizeBaseName(b.name);
+      let reason: string | null = null;
+
+      // 1. One name is a >=4-char word prefix of the other ("Alex" vs "Alexander", "Dev" vs "Devangi")
+      if (ba.length >= 4 && bb.length >= 4 && ba !== bb) {
+        if (bb.startsWith(ba) || ba.startsWith(bb)) {
+          reason = "Similar name";
+        }
+      }
+
+      // 2. Shared non-generic first word + empty meters on one ("Ramesh" vs "Ramesh Verma")
+      if (!reason && ba && bb) {
+        const wa = ba.split(" ")[0];
+        const wb = bb.split(" ")[0];
+        if (wa.length >= 4 && wa === wb && ba !== bb) {
+          reason = `Shares "${wa}"`;
+        }
+      }
+
+      // 3. Same singular role (when auto-merge held back for safety)
+      if (!reason) {
+        for (const ra of a.roles) {
+          const na = normalizeRole(ra);
+          if (!SINGULAR_ROLE_RE.test(na)) continue;
+          if (b.roles.some(rb => normalizeRole(rb) === na)) {
+            reason = `Same role: ${ra}`;
+            break;
+          }
+        }
+      }
+
+      if (!reason) continue;
+      seen.add(key);
+      const keepA = richnessScore(a) >= richnessScore(b);
+      const target = keepA ? a : b;
+      const source = keepA ? b : a;
+      out.push({
+        id: `dup_${source.id}_${target.id}`,
+        sourceId: source.id,
+        sourceName: source.name,
+        targetId: target.id,
+        targetName: target.name,
+        reason,
+      });
+    }
+  }
+
+  return out;
+}

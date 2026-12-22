@@ -892,6 +892,57 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 .wc-tab-n{font-family:var(--wc-font-mono);font-size:0.63rem;color:var(--wc-text-mute);}
 .wc-tab.active .wc-tab-n{color:var(--wc-accent-text);}
 
+/* Co-GM Whisper, Quick Dials & Meter Trends */
+.wc-whisper{
+  display:flex;
+  align-items:flex-start;
+  gap:6px;
+  margin-top:2px;
+  padding:6px 9px;
+  border-radius:9px;
+  background:var(--wc-accent-soft);
+  border:1px solid var(--wc-border-strong);
+  color:var(--wc-accent-text);
+  font-size:0.74rem;
+  line-height:1.35;
+}
+.wc-whisper svg{flex:0 0 13px;width:13px;height:13px;margin-top:2px;opacity:0.9;}
+.wc-quick-dials{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px;
+}
+.wc-dial{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  padding:5px 8px;
+  border-radius:10px;
+  background:var(--wc-surface);
+  border:1px solid var(--wc-border);
+  font-size:0.68rem;
+  font-weight:600;
+  color:var(--wc-text-dim);
+  min-width:0;
+}
+.wc-dial-sel{
+  min-height:26px !important;
+  padding:2px 6px !important;
+  font-size:0.7rem !important;
+  width:auto;
+  max-width:66%;
+  min-width:0;
+}
+.wc-trend{
+  font-family:var(--wc-font-mono);
+  font-size:0.56rem;
+  font-weight:700;
+  margin-left:4px;
+}
+.wc-trend.up{color:var(--wc-ok);}
+.wc-trend.down{color:var(--wc-danger);}
+
 /* In-app Guide */
 .wc-guide-list{display:flex;flex-direction:column;gap:8px;}
 .wc-guide-item{
@@ -1674,6 +1725,9 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   .wc-body .wc-guide-num{flex:0 0 18px;width:18px;min-width:18px;height:18px;font-size:0.6rem;}
   .wc-body .wc-guide-copy{font-size:0.71rem;}
   .wc-body .wc-guide-copy code{font-size:0.64rem;}
+  .wc-body .wc-whisper{font-size:0.66rem;padding:5px 7px;}
+  .wc-body .wc-dial{padding:4px 6px;font-size:0.6rem;border-radius:8px;}
+  .wc-body .wc-dial-sel{min-height:22px !important;font-size:0.62rem !important;}
   .wc-body .wc-seg-pills{padding:2px;gap:2px;border-radius:8px;}
   .wc-body .wc-seg-pill{min-height:25px;padding:2px 6px;font-size:0.64rem;border-radius:6px;}
   .wc-body .wc-group-label{font-size:0.56rem;padding-left:2px;}
@@ -1757,6 +1811,10 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   .wc-body .wc-guide-num{flex:0 0 16px;width:16px;min-width:16px;height:16px;font-size:0.55rem;}
   .wc-body .wc-guide-copy{font-size:0.64rem;line-height:1.32;}
   .wc-body .wc-guide-copy code{font-size:0.58rem;}
+  .wc-body .wc-whisper{font-size:0.61rem;padding:4px 6px;}
+  .wc-body .wc-quick-dials{gap:4px;}
+  .wc-body .wc-dial{padding:3px 5px;font-size:0.55rem;}
+  .wc-body .wc-dial-sel{min-height:20px !important;padding:1px 4px !important;font-size:0.57rem !important;}
   .wc-body .wc-seg-pill{min-height:22px;padding:1px 5px;font-size:0.58rem;}
   .wc-body .wc-group-row{padding:6px 8px;gap:6px;}
   .wc-body .wc-group-row-title{font-size:0.67rem;}
@@ -3230,12 +3288,18 @@ function meterBar(label, value, max, cls, stage = "") {
     </div>
   `;
 }
-function miniMeterBar(label, value, cls) {
+function formatTrendBadge(delta) {
+  if (!delta)
+    return "";
+  const up = delta > 0;
+  return `<span class="wc-trend ${up ? "up" : "down"}">${up ? "↑ +" : "↓ "}${esc(delta)}</span>`;
+}
+function miniMeterBar(label, value, cls, trend) {
   const known = value !== null && value !== undefined;
   const pct = known ? Math.max(0, Math.min(100, Math.round(value))) : 0;
   return `
     <div class="wc-mini-bar wc-m-${cls}">
-      <div class="wc-mini-bar-meta"><span>${esc(label)}</span><span>${known ? esc(value) : "—"}</span></div>
+      <div class="wc-mini-bar-meta"><span>${esc(label)}${formatTrendBadge(trend)}</span><span>${known ? esc(value) : "—"}</span></div>
       <div class="wc-mini-track"><div class="wc-mini-fill" style="width:${pct}%"></div></div>
     </div>
   `;
@@ -3442,7 +3506,7 @@ function renderNav(active, state, mode = "drawer") {
         </button>
       `).join("");
 }
-function renderHome(state) {
+function renderHome(state, ui) {
   const pv = state.publicView;
   const isEmpty = pv.turn === 0;
   const hidden = new Set(state.config.homeLayout.hidden);
@@ -3511,8 +3575,15 @@ function renderHome(state) {
           ${pv.world.weather || pv.world.temperatureC !== null ? `<span class="wc-meta-item">${esc(pv.world.weather ? /\d\s*°?\s*c\b/i.test(pv.world.weather) || pv.world.temperatureC === null ? pv.world.weather : `${pv.world.weather} · ${pv.world.temperatureC}°C` : `${pv.world.temperatureC}°C`)}</span>` : ""}
         </div>
         ${arcStepper(pv.world.arc)}
+        ${state.coGmWhisper ? `<div class="wc-whisper" title="What Weft Companion did on the latest turn">${ICONS.spark} <span>${esc(state.coGmWhisper)}</span></div>` : ""}
       </div>
     `;
+  const lenVar = state.preset.isWeft ? state.preset.variables.find((v) => v.name === "reply_length" && v.type === "select") : undefined;
+  const paceVar = state.preset.isWeft ? state.preset.variables.find((v) => v.name === "pace" && v.type === "select") : undefined;
+  const quickDialsHtml = !isEmpty && (lenVar || paceVar) ? `<div class="wc-quick-dials">
+           ${lenVar ? `<label class="wc-dial"><span>Length</span><select class="wc-select wc-dial-sel" data-action="set_preset_var_select" data-block="${esc(lenVar.blockId)}" data-name="${esc(lenVar.name)}" aria-label="Quick reply length">${lenVar.options.map((o) => `<option value="${esc(o.id)}"${String(lenVar.value) === o.id ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>` : ""}
+           ${paceVar ? `<label class="wc-dial"><span>Pace</span><select class="wc-select wc-dial-sel" data-action="set_preset_var_select" data-block="${esc(paceVar.blockId)}" data-name="${esc(paceVar.name)}" aria-label="Quick pacing">${paceVar.options.map((o) => `<option value="${esc(o.id)}"${String(paceVar.value) === o.id ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>` : ""}
+         </div>` : "";
   const bentoHtml = !isEmpty ? `<div class="wc-bento-3">
          <div class="wc-metric">
            <span class="wc-metric-label">Recalled</span>
@@ -3576,17 +3647,27 @@ function renderHome(state) {
              <input class="wc-input" id="wc-director-note-input" data-bind="directorNote" type="text" maxlength="280" placeholder="Nudge next turn…" aria-label="Director note for next turn" />
              <button class="wc-btn primary sm" data-action="queue_director_note" type="button">Queue</button>
            </div>
-           <div class="wc-row" style="gap:6px">
-             <label class="wc-row wc-mono wc-mute" style="gap:4px">Turn <input class="wc-input wc-num-input" id="wc-director-when-input" type="number" min="1" placeholder="next" title="Optional turn number to trigger (blank = next turn)" aria-label="Trigger turn number" /></label>
-             <label class="wc-row wc-mono wc-mute" style="gap:4px">TTL <input class="wc-input wc-num-input" id="wc-director-ttl-input" type="number" min="0" max="20" placeholder="1t" title="Turns to stay armed (0 = sticky)" aria-label="Turns to stay armed" /></label>
-           </div>
-           <div class="wc-chip-row">
-             <button class="wc-chip" data-action="quick_director_note" data-kind="pace" data-text="Slow down and linger on this moment without rushing or skipping ahead." type="button">Slow down</button>
-             <button class="wc-chip" data-action="quick_director_note" data-kind="complication" data-text="Introduce one grounded, character-true complication or friction point." type="button">Complication</button>
-             <button class="wc-chip" data-action="quick_director_note" data-kind="atmosphere" data-text="Shift the scene atmosphere subtly with weather, lighting, or ambient sound." type="button">Mood shift</button>
-             ${offscreenNpc ? `<button class="wc-chip" data-action="quick_director_note" data-kind="comms" data-text="Have ${esc(offscreenNpc.name)} send a brief, natural in-character text message." type="button">Text ${esc(offscreenNpc.name)}</button>` : ""}
-             ${topTimer ? `<button class="wc-chip" data-action="quick_director_note" data-kind="timer" data-text="Naturally foreshadow or advance the active timer: ${esc(topTimer.label)}." type="button">Advance timer</button>` : ""}
-           </div>
+           <details class="wc-recall-run" data-section="home_queue_more"${ui?.openSections.has("home_queue_more") ? " open" : ""}>
+             <summary>
+               <span class="wc-mono" style="color:var(--wc-text-dim)">+ Schedule &amp; Vibes</span>
+               <span class="wc-chev">${ICONS.chevDown}</span>
+             </summary>
+             <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+               <div class="wc-row" style="gap:6px">
+                 <label class="wc-row wc-mono wc-mute" style="gap:4px">Turn <input class="wc-input wc-num-input" id="wc-director-when-input" type="number" min="1" placeholder="next" title="Optional turn number to trigger (blank = next turn)" aria-label="Trigger turn number" /></label>
+                 <label class="wc-row wc-mono wc-mute" style="gap:4px">TTL <input class="wc-input wc-num-input" id="wc-director-ttl-input" type="number" min="0" max="20" placeholder="1t" title="Turns to stay armed (0 = sticky)" aria-label="Turns to stay armed" /></label>
+               </div>
+               <div class="wc-chip-row">
+                 <button class="wc-chip" data-action="quick_director_note" data-kind="pace" data-text="Lean into slow-burn tension: lingering eye contact, subtext, and held-back feeling. Do not rush." type="button">Slow Burn</button>
+                 <button class="wc-chip" data-action="quick_director_note" data-kind="complication" data-text="Heighten dramatic tension with sharp subtext, stakes, or a looming risk." type="button">Tension</button>
+                 <button class="wc-chip" data-action="quick_director_note" data-kind="atmosphere" data-text="Keep it grounded, warm, and domestic — small shared habits and quiet comfort." type="button">Domestic</button>
+                 <button class="wc-chip" data-action="quick_director_note" data-kind="complication" data-text="Drop an unexpected complication, interruption, or comedic misfire to shake up the beat." type="button">Chaos</button>
+                 <button class="wc-chip" data-action="quick_director_note" data-kind="pace" data-text="Quiet aftercare beat: check-ins, closeness, grounding details, and emotional breathing room." type="button">Aftercare</button>
+                 ${offscreenNpc ? `<button class="wc-chip" data-action="quick_director_note" data-kind="comms" data-text="Have ${esc(offscreenNpc.name)} send a brief, natural in-character text message." type="button">Text ${esc(offscreenNpc.name)}</button>` : ""}
+                 ${topTimer ? `<button class="wc-chip" data-action="quick_director_note" data-kind="timer" data-text="Naturally foreshadow or advance the active timer: ${esc(topTimer.label)}." type="button">Advance timer</button>` : ""}
+               </div>
+             </div>
+           </details>
          </div>` : "";
   const highlightCast = [...pv.cast].filter((c) => c.pinned || c.presence === "present").slice(0, 4);
   cards.cast = highlightCast.length ? `<div class="wc-tile">
@@ -3728,7 +3809,27 @@ function renderHome(state) {
            <button class="wc-btn xs" data-action="test_decision" type="button">${ICONS.bolt} Retest</button>
          </div>
        </div>` : "";
-  return `${errorBannerHtml}${orderedKeys.includes("scene") ? cards.scene : ""}${bentoHtml}${flagsHtml}${directorHtml}${bodyCards.join("")}${recapHtml}${recallFoldHtml}`;
+  const bookmarks = state.backups.filter((b) => b.kind === "chat" && b.reason.startsWith("Bookmark:"));
+  const bookmarkHtml = state.chatId !== "__preview__" ? `<details class="wc-fold" data-section="home_bookmarks"${ui?.openSections.has("home_bookmarks") ? " open" : ""}>
+           <summary>
+             <span>Save Points</span>
+             <span class="wc-row"><span class="wc-mono wc-mute">${bookmarks.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span>
+           </summary>
+           <div class="wc-fold-body" style="padding-top:8px">
+             <div class="wc-nowrap">
+               <input class="wc-input" id="wc-bookmark-label" type="text" maxlength="50" placeholder="Before big choice…" aria-label="Bookmark label" />
+               <button class="wc-btn sm primary" data-action="save_bookmark" type="button">Save</button>
+             </div>
+             ${bookmarks.length ? `<div class="wc-ledger">${bookmarks.slice(0, 5).map((b) => `<div class="wc-ledger-row">
+                         <div class="wc-ledger-main">
+                           <span class="wc-ledger-title">${esc(b.reason.replace(/^Bookmark:\s*/i, ""))}</span>
+                           <span class="wc-mono wc-mute">${esc(b.createdAt.slice(0, 16).replace("T", " "))}</span>
+                         </div>
+                         <button class="wc-btn ghost xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>
+                       </div>`).join("")}</div>` : `<div class="wc-mute">No save points yet. Save one before a risky choice.</div>`}
+           </div>
+         </details>` : "";
+  return `${errorBannerHtml}${orderedKeys.includes("scene") ? cards.scene : ""}${quickDialsHtml}${bentoHtml}${flagsHtml}${directorHtml}${bodyCards.join("")}${bookmarkHtml}${recapHtml}${recallFoldHtml}`;
 }
 function renderCastList(state, ui) {
   const q = ui.castSearch.trim().toLowerCase();
@@ -3767,9 +3868,9 @@ function renderCastList(state, ui) {
             <span class="wc-chev">${ICONS.chevDown}</span>
           </div>
           <div class="wc-npc-meters">
-            ${miniMeterBar("Bond", c.meters.bond?.value ?? null, "bond")}
-            ${miniMeterBar("Spark", c.meters.spark?.value ?? null, "spark")}
-            ${miniMeterBar("Heat", c.meters.heat?.value ?? null, "heat")}
+            ${miniMeterBar("Bond", c.meters.bond?.value ?? null, "bond", state.meterTrends?.[c.id]?.bond)}
+            ${miniMeterBar("Spark", c.meters.spark?.value ?? null, "spark", state.meterTrends?.[c.id]?.spark)}
+            ${miniMeterBar("Heat", c.meters.heat?.value ?? null, "heat", state.meterTrends?.[c.id]?.heat)}
           </div>
         </summary>
         <div class="wc-npc-dossier">
@@ -3778,15 +3879,7 @@ function renderCastList(state, ui) {
               <button class="wc-btn xs ${c.presence === "present" ? "active" : ""}" data-action="toggle_char_presence" data-id="${esc(c.id)}" data-presence="${esc(c.presence)}" type="button">${c.presence === "present" ? "Move Away" : "Bring Here"}</button>
               <button class="wc-btn xs${c.pinned ? " active" : ""}" data-action="toggle_pin" data-id="${esc(c.id)}" data-pinned="${c.pinned ? "1" : "0"}" type="button">${ICONS.pin} ${c.pinned ? "Pinned" : "Pin"}</button>
             </div>
-            <button class="wc-btn xs${ui.pendingDeleteId === c.id ? " danger" : " ghost"}" data-action="delete_character" data-id="${esc(c.id)}" type="button">${ui.pendingDeleteId === c.id ? "Confirm?" : "Delete"}</button>
           </div>
-          ${state.rawCast.characters.length > 1 ? `<div class="wc-nowrap" style="gap:6px">
-                   <select class="wc-select" id="wc-merge-target-${esc(c.id)}" style="flex:1;min-height:30px;padding:3px 7px;font-size:0.72rem" aria-label="Merge ${esc(c.name)} into character">
-                     <option value="">Merge into…</option>
-                     ${state.rawCast.characters.filter((other) => other.id !== c.id).map((other) => `<option value="${esc(other.id)}">${esc(other.name)}${other.roles[0] ? ` (${esc(other.roles[0])})` : ""}</option>`).join("")}
-                   </select>
-                   <button class="wc-btn ghost xs" data-action="merge_character" data-id="${esc(c.id)}" type="button">Merge</button>
-                 </div>` : ""}
           <div class="wc-stack" style="gap:6px">
             ${meterBar("Bond", c.meters.bond?.value ?? null, 100, "bond", c.meters.bond?.stage ?? "")}
             ${meterBar("Spark", c.meters.spark?.value ?? null, 100, "spark", c.meters.spark?.stage ?? "")}
@@ -3805,6 +3898,19 @@ function renderCastList(state, ui) {
             <button class="wc-btn xs${c.locks.heat ? " active" : ""}" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="heat" data-locked="${c.locks.heat ? "1" : "0"}" type="button">${c.locks.heat ? ICONS.lock : ICONS.unlock} Heat</button>
             ${c.locks.presence ? `<button class="wc-btn xs active" data-action="toggle_char_lock" data-id="${esc(c.id)}" data-field="presence" data-locked="1" type="button" title="Presence is locked — tap to let Weft update it">${ICONS.lock} Presence</button>` : ""}
           </div>
+          <details class="wc-recall-run" data-section="npc_manage_${esc(c.id)}"${ui.openSections.has(`npc_manage_${c.id}`) ? " open" : ""}>
+            <summary><span class="wc-mono" style="color:var(--wc-text-dim)">Manage (merge / delete)</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+              ${state.rawCast.characters.length > 1 ? `<div class="wc-nowrap" style="gap:6px">
+                       <select class="wc-select" id="wc-merge-target-${esc(c.id)}" style="flex:1;min-height:30px;padding:3px 7px;font-size:0.72rem" aria-label="Merge ${esc(c.name)} into character">
+                         <option value="">Merge into…</option>
+                         ${state.rawCast.characters.filter((other) => other.id !== c.id).map((other) => `<option value="${esc(other.id)}">${esc(other.name)}${other.roles[0] ? ` (${esc(other.roles[0])})` : ""}</option>`).join("")}
+                       </select>
+                       <button class="wc-btn ghost xs" data-action="merge_character" data-id="${esc(c.id)}" type="button">Merge</button>
+                     </div>` : ""}
+              <button class="wc-btn xs${ui.pendingDeleteId === c.id ? " danger" : " ghost"}" style="align-self:flex-start" data-action="delete_character" data-id="${esc(c.id)}" type="button">${ui.pendingDeleteId === c.id ? "Confirm Delete?" : "Delete character"}</button>
+            </div>
+          </details>
           ${c.mood || c.outfit || c.activity || c.want || c.addresses.length ? `<div class="wc-stack" style="gap:3px">
                    ${c.want ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Wants:</strong> ${esc(c.want)}</div>` : ""}
                    ${c.activity ? `<div class="wc-subtle"><strong style="color:var(--wc-text)">Doing:</strong> ${esc(c.activity)}</div>` : ""}
@@ -3834,6 +3940,25 @@ function renderCast(state, ui) {
   const offCount = all.filter((c) => c.presence === "offscreen").length;
   const pinCount = all.filter((c) => c.pinned).length;
   const addOpen = ui.openSections.has("cast_add") ? " open" : "";
+  const dismissedDups = ui.dismissedDuplicateIds ?? new Set;
+  const dupHints = (state.duplicateHints ?? []).filter((d) => !dismissedDups.has(d.id));
+  const dupBannerHtml = dupHints.length ? `<div class="wc-tile warn-tile">
+         <div class="wc-head">
+           <span class="wc-eyebrow" style="color:var(--wc-warn)">Possible Duplicates · ${dupHints.length}</span>
+         </div>
+         <div class="wc-ledger">
+           ${dupHints.map((d) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:5px">
+                 <div class="wc-row-between">
+                   <span class="wc-ledger-title">${esc(d.sourceName)} &rarr; ${esc(d.targetName)}</span>
+                   <span class="wc-tag">${esc(d.reason)}</span>
+                 </div>
+                 <div class="wc-row" style="gap:6px">
+                   <button class="wc-btn xs primary" data-action="merge_duplicate_hint" data-source="${esc(d.sourceId)}" data-target="${esc(d.targetId)}" type="button">Merge</button>
+                   <button class="wc-btn ghost xs" data-action="dismiss_duplicate_hint" data-id="${esc(d.id)}" type="button">Not same</button>
+                 </div>
+               </div>`).join("")}
+         </div>
+       </div>` : "";
   return `
     <div class="wc-sticky-tools">
       <div class="wc-search-wrap">
@@ -3853,6 +3978,7 @@ function renderCast(state, ui) {
                <button class="wc-link-btn" data-action="toggle_show_provisional" type="button">${ui.showProvisional ? "Hide" : "Show"}</button>
              </div>` : ""}
     </div>
+    ${dupBannerHtml}
     <details class="wc-fold" data-section="cast_add"${addOpen}>
       <summary><span>${ICONS.plus} Add Character</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
       <div class="wc-fold-body">
@@ -3919,20 +4045,19 @@ function renderWorld(state, ui) {
       </div>
     </details>
 
-    <div class="wc-tile">
-      <div class="wc-head">
-        <span class="wc-eyebrow">Timeskip</span>
-        <span class="wc-mono wc-mute">composer</span>
+    <details class="wc-fold" data-section="world_timeskip"${ui.openSections.has("world_timeskip") ? " open" : ""}>
+      <summary><span>Timeskip</span><span class="wc-row"><span class="wc-mono wc-mute">composer</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+      <div class="wc-fold-body" style="padding-top:8px">
+        <div class="wc-chip-row">
+          ${["15 minutes", "1 hour", "3 hours", "next morning", "next day"].map((span) => `<button class="wc-chip" data-action="preset_timeskip" data-span="${span}" type="button">+ ${span}</button>`).join("")}
+        </div>
+        <div class="wc-grid-2-resp">
+          <input class="wc-input" data-bind="timeskipSpan" placeholder="Span, e.g. 2 hours" value="${esc(ui.timeskipSpan)}" aria-label="Timeskip duration" />
+          <input class="wc-input" data-bind="timeskipActivity" placeholder="Activity (optional)" value="${esc(ui.timeskipActivity)}" aria-label="Timeskip activity" />
+        </div>
+        <button class="wc-btn sm primary" data-action="insert_timeskip" type="button">Insert [Skip: …]</button>
       </div>
-      <div class="wc-chip-row">
-        ${["15 minutes", "1 hour", "3 hours", "next morning", "next day"].map((span) => `<button class="wc-chip" data-action="preset_timeskip" data-span="${span}" type="button">+ ${span}</button>`).join("")}
-      </div>
-      <div class="wc-grid-2-resp">
-        <input class="wc-input" data-bind="timeskipSpan" placeholder="Span, e.g. 2 hours" value="${esc(ui.timeskipSpan)}" aria-label="Timeskip duration" />
-        <input class="wc-input" data-bind="timeskipActivity" placeholder="Activity (optional)" value="${esc(ui.timeskipActivity)}" aria-label="Timeskip activity" />
-      </div>
-      <button class="wc-btn sm primary" data-action="insert_timeskip" type="button">Insert [Skip: …]</button>
-    </div>
+    </details>
 
     ${(state.worldPulse?.length ?? 0) > 0 || state.lastWorldTick ? `<div class="wc-tile">
              <div class="wc-head">
@@ -4228,166 +4353,181 @@ function renderMore(state, ui) {
   ];
   let content = "";
   if (tab === "ai") {
+    const connBadge = state.lastError ? `<span class="wc-tag danger">err</span>` : cfg.decisionProfile === "deterministic" ? `<span class="wc-mono wc-mute">Off</span>` : `<span class="wc-tag ok">${esc(cfg.decisionProfile[0].toUpperCase() + cfg.decisionProfile.slice(1))}</span>`;
+    const wbIds = cfg.worldBookContext?.mode === "manual" ? cfg.worldBookContext.bookIds.length : state.worldBookCatalog?.autoDetectedIds?.length ?? 0;
+    const memSummary = cfg.worldBookContext?.enabled && wbIds > 0 ? `${wbIds} book${wbIds === 1 ? "" : "s"}` : cfg.features.memoryRecall ? cfg.memoryRecallMode === "state_only" ? "state" : "full" : "off";
+    const guardSummary = !cfg.features.slopTelemetry ? "off" : cfg.features.lengthGuardrail === false ? "no length" : "on";
+    const connOpen = ui.openSections.has("more_intelligence") || Boolean(state.lastError) ? " open" : "";
+    const deliveryShort = cfg.promptDelivery.delivery === "macros" ? "macro" : `${cfg.promptDelivery.placement.role === "assistant" ? "asst" : cfg.promptDelivery.placement.role === "user" ? "user" : "sys"} · ${cfg.promptDelivery.placement.position === "pre_history" ? "pre" : cfg.promptDelivery.placement.position === "prompt_end" ? "end" : cfg.promptDelivery.placement.position === "in_history" ? `d${cfg.promptDelivery.placement.depth}` : "post"}`;
     content = `
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Decision Mode</span>
-        <div class="wc-group">
-          <div class="wc-group-row col" style="gap:7px">
-            <div class="wc-seg-pills" role="group" aria-label="Decision profile">
-              ${profileChoices.map(([id, label]) => `<button class="wc-seg-pill${cfg.decisionProfile === id ? " active" : ""}" data-action="set_decision_profile_btn" data-value="${id}" type="button" aria-pressed="${cfg.decisionProfile === id ? "true" : "false"}">${label}</button>`).join("")}
-            </div>
-            <div class="wc-group-row-sub">${cfg.decisionProfile === "deterministic" ? "Zero AI calls — pure deterministic tracking & recall." : cfg.decisionProfile === "fast" ? "Quick pre/post turns without semantic quality audits." : cfg.decisionProfile === "balanced" ? "Recommended — routing, recall focus, meters & audits." : "Highest timeout budgets for slower reasoning models."}</div>
+      <details class="wc-fold" data-section="more_intelligence"${connOpen}>
+        <summary><span>Connection &amp; Mode</span><span class="wc-row" style="gap:6px">${connBadge}<span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:10px;gap:10px">
+          <div class="wc-seg-pills" role="group" aria-label="Decision profile">
+            ${profileChoices.map(([id, label]) => `<button class="wc-seg-pill${cfg.decisionProfile === id ? " active" : ""}" data-action="set_decision_profile_btn" data-value="${id}" type="button" aria-pressed="${cfg.decisionProfile === id ? "true" : "false"}">${label}</button>`).join("")}
+          </div>
+          <div class="wc-group-row-sub">${cfg.decisionProfile === "deterministic" ? "Zero AI calls — pure deterministic tracking & recall." : cfg.decisionProfile === "fast" ? "Quick pre/post turns without semantic quality audits." : cfg.decisionProfile === "balanced" ? "Recommended — routing, recall focus, meters & audits." : "Highest timeout budgets for slower reasoning models."}</div>
+          <div class="wc-group">
+            ${renderDecisionSetup(state, ui)}
           </div>
         </div>
-      </div>
+      </details>
 
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Model Endpoint</span>
-        <div class="wc-group">
-          ${renderDecisionSetup(state, ui)}
-        </div>
-      </div>
-
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Co-GM Intelligence</span>
-        <div class="wc-group">
-          <div class="wc-group-row col" style="gap:8px">
-            <div class="wc-row-between">
-              <div class="wc-group-row-main">
-                <span class="wc-group-row-title">Contextual Memory Recall</span>
-                <span class="wc-group-row-sub">Auto-deduped vs recent chat &amp; World Info</span>
+      <details class="wc-fold" data-section="more_memory"${open("more_memory")}>
+        <summary><span>Memory &amp; Context</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute">${esc(memSummary)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:8px;gap:8px">
+          <div class="wc-group">
+            <div class="wc-group-row col" style="gap:8px">
+              <div class="wc-row-between">
+                <div class="wc-group-row-main">
+                  <span class="wc-group-row-title">Contextual Memory Recall</span>
+                  <span class="wc-group-row-sub">Auto-deduped vs recent chat &amp; World Info</span>
+                </div>
+                <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="memoryRecall"${cfg.features.memoryRecall ? " checked" : ""} aria-label="Toggle Contextual Memory Recall" />
               </div>
-              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="memoryRecall"${cfg.features.memoryRecall ? " checked" : ""} aria-label="Toggle Contextual Memory Recall" />
+              ${cfg.features.memoryRecall ? `<div class="wc-seg-pills" role="group" aria-label="Memory recall mode">
+                       <button class="wc-seg-pill${cfg.memoryRecallMode === "full" ? " active" : ""}" data-action="set_recall_mode_btn" data-value="full" type="button">Full (Codex off)</button>
+                       <button class="wc-seg-pill${cfg.memoryRecallMode === "state_only" ? " active" : ""}" data-action="set_recall_mode_btn" data-value="state_only" type="button">State only (Codex on)</button>
+                     </div>` : ""}
             </div>
-            ${cfg.features.memoryRecall ? `<div class="wc-seg-pills" role="group" aria-label="Memory recall mode">
-                     <button class="wc-seg-pill${cfg.memoryRecallMode === "full" ? " active" : ""}" data-action="set_recall_mode_btn" data-value="full" type="button">Full (Codex off)</button>
-                     <button class="wc-seg-pill${cfg.memoryRecallMode === "state_only" ? " active" : ""}" data-action="set_recall_mode_btn" data-value="state_only" type="button">State only (Codex on)</button>
-                   </div>` : ""}
-          </div>
-          <div class="wc-group-row">
-            <div class="wc-group-row-main">
-              <span class="wc-group-row-title">Private NPC Secrets</span>
-              <span class="wc-group-row-sub">Keep unrevealed secrets consistent in recall</span>
+            <div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Private NPC Secrets</span>
+                <span class="wc-group-row-sub">Keep unrevealed secrets consistent in recall</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_recall_secrets"${cfg.memoryRecallIncludeSecrets ? " checked" : ""}${cfg.features.memoryRecall ? "" : " disabled"} aria-label="Include unrevealed NPC secrets in recall" />
             </div>
-            <input class="wc-switch" type="checkbox" data-action="toggle_recall_secrets"${cfg.memoryRecallIncludeSecrets ? " checked" : ""}${cfg.features.memoryRecall ? "" : " disabled"} aria-label="Include unrevealed NPC secrets in recall" />
           </div>
-          <div class="wc-group-row" data-section="more_guardrails">
-            <div class="wc-group-row-main">
-              <span class="wc-group-row-title">Quality Guardrails</span>
-              <span class="wc-group-row-sub">Flag clich&eacute;s, repetition, echoes &amp; length</span>
-            </div>
-            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="slopTelemetry"${cfg.features.slopTelemetry ? " checked" : ""} aria-label="Toggle Quality Guardrails" />
-          </div>
-          <div class="wc-group-row">
-            <div class="wc-group-row-main">
-              <span class="wc-group-row-title">Length Warnings</span>
-              <span class="wc-group-row-sub">Alert when replies exceed reply_length cap</span>
-            </div>
-            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="lengthGuardrail"${cfg.features.lengthGuardrail !== false ? " checked" : ""}${cfg.features.slopTelemetry ? "" : " disabled"} aria-label="Toggle Length Warnings" />
-          </div>
-          <div class="wc-group-row">
-            <div class="wc-group-row-main">
-              <span class="wc-group-row-title">Auto-Correct Replies</span>
-              <span class="wc-group-row-sub">Send fixes for flagged mistakes with your next turn</span>
-            </div>
-            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="autoCorrect"${cfg.features.autoCorrect ? " checked" : ""} aria-label="Toggle automatic reply correction" />
-          </div>
-          <div class="wc-group-row">
-            <div class="wc-group-row-main">
-              <span class="wc-group-row-title">Offscreen World Tick</span>
-              <span class="wc-group-row-sub">Subtle ripples for due timers, seeds &amp; away cast</span>
-            </div>
-            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="worldTick"${cfg.features.worldTick ? " checked" : ""} aria-label="Toggle Living Offscreen and World Tick" />
-          </div>
-        </div>
-      </div>
 
-      <details class="wc-fold" data-section="more_prompt_delivery"${open("more_prompt_delivery")}>
-        <summary><span>Prompt Delivery</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute" style="white-space:nowrap">${esc(cfg.promptDelivery.delivery === "macros" ? "macro" : `${cfg.promptDelivery.placement.role === "assistant" ? "asst" : cfg.promptDelivery.placement.role === "user" ? "user" : "sys"} · ${cfg.promptDelivery.placement.position === "pre_history" ? "pre" : cfg.promptDelivery.placement.position === "prompt_end" ? "end" : cfg.promptDelivery.placement.position === "in_history" ? `d${cfg.promptDelivery.placement.depth}` : "post"}`)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
-        <div class="wc-fold-body" style="padding-top:10px;display:flex;flex-direction:column;gap:10px">
-          <div class="wc-seg-pills" role="group" aria-label="Prompt delivery mode">
-            <button class="wc-seg-pill${cfg.promptDelivery.delivery === "injection" ? " active" : ""}" data-action="set_prompt_delivery_mode" data-value="injection" type="button">Auto Inject</button>
-            <button class="wc-seg-pill${cfg.promptDelivery.delivery === "macros" ? " active" : ""}" data-action="set_prompt_delivery_mode" data-value="macros" type="button">Macro Mode</button>
-          </div>
-          ${cfg.promptDelivery.delivery === "macros" ? `<div class="wc-macro-box">
-                   <div class="wc-row-between">
-                     <span class="wc-mono" style="color:var(--wc-accent-text)">{{weft_director}}</span>
-                     <button class="wc-btn xs" data-action="copy_director_macro" type="button">${ICONS.copy} Copy</button>
-                   </div>
-                   <div class="wc-group-row-sub">Place once in your preset. Automatic injection is paused while macro mode is active.</div>
-                 </div>` : `<div class="wc-stack-sm">
-                   <div class="wc-row-between">
-                     <span class="wc-group-row-sub">Role</span>
-                     <div class="wc-seg-pills" style="width:auto" role="group" aria-label="Prompt injection role">
-                       ${["system", "user", "assistant"].map((r) => `<button class="wc-seg-pill${cfg.promptDelivery.placement.role === r ? " active" : ""}" style="padding:3px 9px" data-action="set_prompt_role" data-value="${r}" type="button">${r}</button>`).join("")}
-                     </div>
-                   </div>
-                   <div class="wc-row-between" style="gap:8px">
-                     <span class="wc-group-row-sub">Position</span>
-                     <select class="wc-select" style="width:auto;min-width:150px;min-height:34px;padding:4px 8px" data-action="set_prompt_position" aria-label="Prompt injection position">
-                       <option value="post_history"${cfg.promptDelivery.placement.position === "post_history" ? " selected" : ""}>After chat history</option>
-                       <option value="pre_history"${cfg.promptDelivery.placement.position === "pre_history" ? " selected" : ""}>Before chat history</option>
-                       <option value="in_history"${cfg.promptDelivery.placement.position === "in_history" ? " selected" : ""}>At history depth</option>
-                       <option value="prompt_end"${cfg.promptDelivery.placement.position === "prompt_end" ? " selected" : ""}>After full prompt</option>
-                     </select>
-                   </div>
-                   ${cfg.promptDelivery.placement.position === "in_history" ? `<div class="wc-row-between" style="gap:8px">
-                            <span class="wc-group-row-sub">Depth (turns from end)</span>
-                            <input class="wc-input" style="width:76px;min-height:34px;text-align:center" type="number" min="0" max="100" value="${esc(cfg.promptDelivery.placement.depth)}" data-action="set_prompt_depth" aria-label="History insertion depth" />
-                          </div>` : ""}
-                 </div>`}
-          <button class="wc-btn sm" data-action="preview_prompt" type="button"${busy("preview_prompt")}>${ICONS.eye} Review Exact Block</button>
-          ${ui.promptPreview ? `<div class="wc-preview-box">
-                   <div class="wc-row-between">
-                     <span class="wc-mono wc-mute">${esc(ui.promptPreview.delivery === "macros" ? ui.promptPreview.macro : formatPromptPlacementLabel(ui.promptPreview.placement))}</span>
-                     <span class="wc-tag">${esc(ui.promptPreview.chars)} ch · ~${esc(ui.promptPreview.approxTokens)} tok</span>
-                   </div>
-                   ${ui.promptPreview.sections.length ? `<div class="wc-row" style="gap:4px;flex-wrap:wrap">${ui.promptPreview.sections.map((s) => `<span class="wc-tag${s.conditional ? " warn" : ""}">${esc(s.name)}</span>`).join("")}</div>` : ""}
-                   <pre class="wc-pre">${esc(ui.promptPreview.text || "(Block is empty right now — no active scene state, queue, or recall items.)")}</pre>
-                   ${ui.promptPreview.notes.length ? `<div class="wc-group-row-sub">${ui.promptPreview.notes.map((n) => esc(n)).join(" · ")}</div>` : ""}
-                 </div>` : ""}
+          ${renderWorldBookSettings(state, ui)}
+          ${renderCortexSettings(state, ui)}
+
+          <details class="wc-fold" data-section="more_recall_log"${open("more_recall_log")}>
+            <summary><span>Recall Retrieval Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.recallLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+            <div class="wc-fold-body" style="padding-top:8px">
+              ${state.recallLog.length ? state.recallLog.slice(0, 10).map((entry) => `<details class="wc-recall-run">
+                          <summary>
+                            <span class="wc-mono" style="color:var(--wc-text)">T${esc(entry.turn)} · ${esc(entry.mode)}</span>
+                            <span class="wc-row" style="gap:4px"><span class="wc-tag ok">${esc(entry.includedCount)} in</span>${entry.skippedCount ? `<span class="wc-tag">${esc(entry.skippedCount)} skip</span>` : ""}<span class="wc-mono wc-mute">${esc(entry.totalChars)}ch</span></span>
+                          </summary>
+                          <div class="wc-ledger" style="margin-top:6px">
+                            ${entry.entries.length ? entry.entries.map((r) => `<div class="wc-ledger-row">
+                                      <div class="wc-ledger-main">
+                                        <span class="wc-ledger-title">${esc(r.label)}</span>
+                                        <span class="wc-mono wc-mute">${esc(r.kind)} · s${esc(r.score)} · ${esc(r.chars)}ch</span>
+                                      </div>
+                                      <span class="wc-tag ${r.status === "included" ? "ok" : ""}">${esc(r.reason.replace(/_/g, " "))}</span>
+                                    </div>`).join("") : `<div class="wc-mute">No recall candidates scored on this turn.</div>`}
+                          </div>
+                        </details>`).join("") : `<div class="wc-mute">No recall retrievals recorded yet.</div>`}
+            </div>
+          </details>
         </div>
       </details>
 
-      <details class="wc-fold" data-section="more_recall_log"${open("more_recall_log")}>
-        <summary><span>Recall Retrieval Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.recallLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
-        <div class="wc-fold-body" style="padding-top:8px">
-          ${state.recallLog.length ? state.recallLog.slice(0, 10).map((entry) => `<details class="wc-recall-run">
-                      <summary>
-                        <span class="wc-mono" style="color:var(--wc-text)">T${esc(entry.turn)} · ${esc(entry.mode)}</span>
-                        <span class="wc-row" style="gap:4px"><span class="wc-tag ok">${esc(entry.includedCount)} in</span>${entry.skippedCount ? `<span class="wc-tag">${esc(entry.skippedCount)} skip</span>` : ""}<span class="wc-mono wc-mute">${esc(entry.totalChars)}ch</span></span>
-                      </summary>
-                      <div class="wc-ledger" style="margin-top:6px">
-                        ${entry.entries.length ? entry.entries.map((r) => `<div class="wc-ledger-row">
-                                  <div class="wc-ledger-main">
-                                    <span class="wc-ledger-title">${esc(r.label)}</span>
-                                    <span class="wc-mono wc-mute">${esc(r.kind)} · s${esc(r.score)} · ${esc(r.chars)}ch</span>
-                                  </div>
-                                  <span class="wc-tag ${r.status === "included" ? "ok" : ""}">${esc(r.reason.replace(/_/g, " "))}</span>
-                                </div>`).join("") : `<div class="wc-mute">No recall candidates scored on this turn.</div>`}
-                      </div>
-                    </details>`).join("") : `<div class="wc-mute">No recall retrievals recorded yet.</div>`}
+      <details class="wc-fold" data-section="more_guardrails"${open("more_guardrails")}>
+        <summary><span>Guardrails &amp; Pacing</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute">${esc(guardSummary)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:8px;gap:8px">
+          <div class="wc-group">
+            <div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Quality Guardrails</span>
+                <span class="wc-group-row-sub">Flag clich&eacute;s, repetition, echoes &amp; length</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="slopTelemetry"${cfg.features.slopTelemetry ? " checked" : ""} aria-label="Toggle Quality Guardrails" />
+            </div>
+            <div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Length Warnings</span>
+                <span class="wc-group-row-sub">Alert when replies exceed reply_length cap</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="lengthGuardrail"${cfg.features.lengthGuardrail !== false ? " checked" : ""}${cfg.features.slopTelemetry ? "" : " disabled"} aria-label="Toggle Length Warnings" />
+            </div>
+            <div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Auto-Correct Replies</span>
+                <span class="wc-group-row-sub">Send fixes for flagged mistakes with your next turn</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="autoCorrect"${cfg.features.autoCorrect ? " checked" : ""} aria-label="Toggle automatic reply correction" />
+            </div>
+            <div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Offscreen World Tick</span>
+                <span class="wc-group-row-sub">Subtle ripples for due timers, seeds &amp; away cast</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="worldTick"${cfg.features.worldTick ? " checked" : ""} aria-label="Toggle Living Offscreen and World Tick" />
+            </div>
+          </div>
+
+          <details class="wc-fold" data-section="more_surprise"${open("more_surprise")}>
+            <summary><span>Surprise Beat Sources</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+            <div class="wc-fold-body" style="padding-top:10px">
+              <div class="wc-row">
+                ${SURPRISE_SOURCE_KEYS.map((k) => `<button class="wc-chip${cfg.surpriseSources[k] ? " active" : ""}" data-action="toggle_surprise_source" data-key="${k}" type="button">${k}</button>`).join("")}
+              </div>
+            </div>
+          </details>
         </div>
       </details>
 
-      ${renderWorldBookSettings(state, ui)}
-      ${renderCortexSettings(state, ui)}
+      <details class="wc-fold" data-section="more_advanced"${open("more_advanced")}>
+        <summary><span>Advanced</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute" style="white-space:nowrap">${esc(deliveryShort)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:8px;gap:8px">
+          <details class="wc-fold" data-section="more_prompt_delivery"${open("more_prompt_delivery")}>
+            <summary><span>Prompt Delivery</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute" style="white-space:nowrap">${esc(deliveryShort)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+            <div class="wc-fold-body" style="padding-top:10px;display:flex;flex-direction:column;gap:10px">
+              <div class="wc-seg-pills" role="group" aria-label="Prompt delivery mode">
+                <button class="wc-seg-pill${cfg.promptDelivery.delivery === "injection" ? " active" : ""}" data-action="set_prompt_delivery_mode" data-value="injection" type="button">Auto Inject</button>
+                <button class="wc-seg-pill${cfg.promptDelivery.delivery === "macros" ? " active" : ""}" data-action="set_prompt_delivery_mode" data-value="macros" type="button">Macro Mode</button>
+              </div>
+              ${cfg.promptDelivery.delivery === "macros" ? `<div class="wc-macro-box">
+                       <div class="wc-row-between">
+                         <span class="wc-mono" style="color:var(--wc-accent-text)">{{weft_director}}</span>
+                         <button class="wc-btn xs" data-action="copy_director_macro" type="button">${ICONS.copy} Copy</button>
+                       </div>
+                       <div class="wc-group-row-sub">Place once in your preset. Automatic injection is paused while macro mode is active.</div>
+                     </div>` : `<div class="wc-stack-sm">
+                       <div class="wc-row-between">
+                         <span class="wc-group-row-sub">Role</span>
+                         <div class="wc-seg-pills" style="width:auto" role="group" aria-label="Prompt injection role">
+                           ${["system", "user", "assistant"].map((r) => `<button class="wc-seg-pill${cfg.promptDelivery.placement.role === r ? " active" : ""}" style="padding:3px 9px" data-action="set_prompt_role" data-value="${r}" type="button">${r}</button>`).join("")}
+                         </div>
+                       </div>
+                       <div class="wc-row-between" style="gap:8px">
+                         <span class="wc-group-row-sub">Position</span>
+                         <select class="wc-select" style="width:auto;min-width:150px;min-height:34px;padding:4px 8px" data-action="set_prompt_position" aria-label="Prompt injection position">
+                           <option value="post_history"${cfg.promptDelivery.placement.position === "post_history" ? " selected" : ""}>After chat history</option>
+                           <option value="pre_history"${cfg.promptDelivery.placement.position === "pre_history" ? " selected" : ""}>Before chat history</option>
+                           <option value="in_history"${cfg.promptDelivery.placement.position === "in_history" ? " selected" : ""}>At history depth</option>
+                           <option value="prompt_end"${cfg.promptDelivery.placement.position === "prompt_end" ? " selected" : ""}>After full prompt</option>
+                         </select>
+                       </div>
+                       ${cfg.promptDelivery.placement.position === "in_history" ? `<div class="wc-row-between" style="gap:8px">
+                                <span class="wc-group-row-sub">Depth (turns from end)</span>
+                                <input class="wc-input" style="width:76px;min-height:34px;text-align:center" type="number" min="0" max="100" value="${esc(cfg.promptDelivery.placement.depth)}" data-action="set_prompt_depth" aria-label="History insertion depth" />
+                              </div>` : ""}
+                     </div>`}
+              <button class="wc-btn sm" data-action="preview_prompt" type="button"${busy("preview_prompt")}>${ICONS.eye} Review Exact Block</button>
+              ${ui.promptPreview ? `<div class="wc-preview-box">
+                       <div class="wc-row-between">
+                         <span class="wc-mono wc-mute">${esc(ui.promptPreview.delivery === "macros" ? ui.promptPreview.macro : formatPromptPlacementLabel(ui.promptPreview.placement))}</span>
+                         <span class="wc-tag">${esc(ui.promptPreview.chars)} ch · ~${esc(ui.promptPreview.approxTokens)} tok</span>
+                       </div>
+                       ${ui.promptPreview.sections.length ? `<div class="wc-row" style="gap:4px;flex-wrap:wrap">${ui.promptPreview.sections.map((s) => `<span class="wc-tag${s.conditional ? " warn" : ""}">${esc(s.name)}</span>`).join("")}</div>` : ""}
+                       <pre class="wc-pre">${esc(ui.promptPreview.text || "(Block is empty right now — no active scene state, queue, or recall items.)")}</pre>
+                       ${ui.promptPreview.notes.length ? `<div class="wc-group-row-sub">${ui.promptPreview.notes.map((n) => esc(n)).join(" · ")}</div>` : ""}
+                     </div>` : ""}
+            </div>
+          </details>
 
-      <details class="wc-fold" data-section="more_surprise"${open("more_surprise")}>
-        <summary><span>Surprise Beat Sources</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
-        <div class="wc-fold-body" style="padding-top:10px">
-          <div class="wc-row">
-            ${SURPRISE_SOURCE_KEYS.map((k) => `<button class="wc-chip${cfg.surpriseSources[k] ? " active" : ""}" data-action="toggle_surprise_source" data-key="${k}" type="button">${k}</button>`).join("")}
-          </div>
-        </div>
-      </details>
-
-      <details class="wc-fold" data-section="more_dec_log"${open("more_dec_log")}>
-        <summary><span>Recent Decision Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.decisionLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
-        <div class="wc-fold-body">
-          <div class="wc-ledger">
-            ${state.decisionLog.slice(0, 8).map((d) => `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-mono" style="color:${d.ok ? "var(--wc-text)" : "var(--wc-danger)"}">T${esc(d.turn)} · ${esc(d.phase)}${d.errorCode ? ` · ${esc(d.errorCode)}` : ""}</span><span class="${d.ok ? "wc-mute" : "wc-subtle"}" style="${d.ok ? "" : "color:var(--wc-danger)"}">${esc(d.summary)}</span></div><span class="wc-tag ${d.ok ? "ok" : "danger"}">${esc(d.durationMs)}ms</span></div>`).join("") || `<div class="wc-mute">No Decision calls logged yet.</div>`}
-          </div>
+          <details class="wc-fold" data-section="more_dec_log"${open("more_dec_log")}>
+            <summary><span>Recent Decision Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.decisionLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+            <div class="wc-fold-body">
+              <div class="wc-ledger">
+                ${state.decisionLog.slice(0, 8).map((d) => `<div class="wc-ledger-row"><div class="wc-ledger-main"><span class="wc-mono" style="color:${d.ok ? "var(--wc-text)" : "var(--wc-danger)"}">T${esc(d.turn)} · ${esc(d.phase)}${d.errorCode ? ` · ${esc(d.errorCode)}` : ""}</span><span class="${d.ok ? "wc-mute" : "wc-subtle"}" style="${d.ok ? "" : "color:var(--wc-danger)"}">${esc(d.summary)}</span></div><span class="wc-tag ${d.ok ? "ok" : "danger"}">${esc(d.durationMs)}ms</span></div>`).join("") || `<div class="wc-mute">No Decision calls logged yet.</div>`}
+              </div>
+            </div>
+          </details>
         </div>
       </details>
     `;
@@ -5118,7 +5258,7 @@ class WeftJournalShell {
     presetSearch: "",
     worldBookSearch: "",
     revealedSpoilers: new Set,
-    openSections: new Set(["more_intelligence", "guide_setup"]),
+    openSections: new Set(["guide_setup"]),
     decisionTestMessage: null,
     decisionTestOk: null,
     promptPreview: null,
@@ -5129,6 +5269,7 @@ class WeftJournalShell {
     timeskipActivity: "",
     pendingDeleteId: null,
     dismissedResolvedIds: new Set,
+    dismissedDuplicateIds: new Set,
     confirmResetSettings: false,
     resetKeepConnection: true,
     busyActions: new Set
@@ -5414,7 +5555,7 @@ class WeftJournalShell {
     }
     switch (this.ui.tab) {
       case "home":
-        this.bodyEl.innerHTML = renderHome(this.state);
+        this.bodyEl.innerHTML = renderHome(this.state, this.ui);
         break;
       case "cast":
         this.bodyEl.innerHTML = renderCast(this.state, this.ui);
@@ -5530,6 +5671,11 @@ ${text}` : text, { at: "end" });
             this.ui.settingsTab = "system";
           } else {
             this.ui.settingsTab = "ai";
+            if (sec === "more_world_books" || sec === "more_cortex" || sec === "more_recall_log") {
+              this.ui.openSections.add("more_memory");
+            } else if (sec === "more_prompt_delivery" || sec === "more_dec_log") {
+              this.ui.openSections.add("more_advanced");
+            }
           }
         }
         if (sec)
@@ -5597,6 +5743,32 @@ ${text}` : text, { at: "end" });
           this.ui.dismissedResolvedIds = new Set;
         this.ui.dismissedResolvedIds.add(id);
         this.renderBody();
+        return;
+      }
+      case "dismiss_duplicate_hint": {
+        const id = target.dataset.id;
+        if (!id)
+          return;
+        if (!this.ui.dismissedDuplicateIds)
+          this.ui.dismissedDuplicateIds = new Set;
+        this.ui.dismissedDuplicateIds.add(id);
+        this.renderBody();
+        return;
+      }
+      case "merge_duplicate_hint": {
+        const sourceId = target.dataset.source;
+        const targetId = target.dataset.target;
+        if (!sourceId || !targetId)
+          return;
+        this.send({ type: "merge_character", sourceId, targetId });
+        return;
+      }
+      case "save_bookmark": {
+        const input = this.bodyEl.querySelector("#wc-bookmark-label");
+        const label = input?.value.trim() ?? "";
+        this.send({ type: "save_bookmark", label });
+        if (input)
+          input.value = "";
         return;
       }
       case "refresh_world_books":

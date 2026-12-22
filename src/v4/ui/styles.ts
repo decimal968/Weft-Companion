@@ -686,6 +686,57 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 .wc-tab-n{font-family:var(--wc-font-mono);font-size:0.63rem;color:var(--wc-text-mute);}
 .wc-tab.active .wc-tab-n{color:var(--wc-accent-text);}
 
+/* Co-GM Whisper, Quick Dials & Meter Trends */
+.wc-whisper{
+  display:flex;
+  align-items:flex-start;
+  gap:6px;
+  margin-top:2px;
+  padding:6px 9px;
+  border-radius:9px;
+  background:var(--wc-accent-soft);
+  border:1px solid var(--wc-border-strong);
+  color:var(--wc-accent-text);
+  font-size:0.74rem;
+  line-height:1.35;
+}
+.wc-whisper svg{flex:0 0 13px;width:13px;height:13px;margin-top:2px;opacity:0.9;}
+.wc-quick-dials{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px;
+}
+.wc-dial{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  padding:5px 8px;
+  border-radius:10px;
+  background:var(--wc-surface);
+  border:1px solid var(--wc-border);
+  font-size:0.68rem;
+  font-weight:600;
+  color:var(--wc-text-dim);
+  min-width:0;
+}
+.wc-dial-sel{
+  min-height:26px !important;
+  padding:2px 6px !important;
+  font-size:0.7rem !important;
+  width:auto;
+  max-width:66%;
+  min-width:0;
+}
+.wc-trend{
+  font-family:var(--wc-font-mono);
+  font-size:0.56rem;
+  font-weight:700;
+  margin-left:4px;
+}
+.wc-trend.up{color:var(--wc-ok);}
+.wc-trend.down{color:var(--wc-danger);}
+
 /* In-app Guide */
 .wc-guide-list{display:flex;flex-direction:column;gap:8px;}
 .wc-guide-item{
@@ -1468,6 +1519,9 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   .wc-body .wc-guide-num{flex:0 0 18px;width:18px;min-width:18px;height:18px;font-size:0.6rem;}
   .wc-body .wc-guide-copy{font-size:0.71rem;}
   .wc-body .wc-guide-copy code{font-size:0.64rem;}
+  .wc-body .wc-whisper{font-size:0.66rem;padding:5px 7px;}
+  .wc-body .wc-dial{padding:4px 6px;font-size:0.6rem;border-radius:8px;}
+  .wc-body .wc-dial-sel{min-height:22px !important;font-size:0.62rem !important;}
   .wc-body .wc-seg-pills{padding:2px;gap:2px;border-radius:8px;}
   .wc-body .wc-seg-pill{min-height:25px;padding:2px 6px;font-size:0.64rem;border-radius:6px;}
   .wc-body .wc-group-label{font-size:0.56rem;padding-left:2px;}
@@ -1551,6 +1605,10 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   .wc-body .wc-guide-num{flex:0 0 16px;width:16px;min-width:16px;height:16px;font-size:0.55rem;}
   .wc-body .wc-guide-copy{font-size:0.64rem;line-height:1.32;}
   .wc-body .wc-guide-copy code{font-size:0.58rem;}
+  .wc-body .wc-whisper{font-size:0.61rem;padding:4px 6px;}
+  .wc-body .wc-quick-dials{gap:4px;}
+  .wc-body .wc-dial{padding:3px 5px;font-size:0.55rem;}
+  .wc-body .wc-dial-sel{min-height:20px !important;padding:1px 4px !important;font-size:0.57rem !important;}
   .wc-body .wc-seg-pill{min-height:22px;padding:1px 5px;font-size:0.58rem;}
   .wc-body .wc-group-row{padding:6px 8px;gap:6px;}
   .wc-body .wc-group-row-title{font-size:0.67rem;}

@@ -127,6 +127,9 @@ jobs:
       - name: Weft v4 automatic cast deduplication and merge tests
         run: bun tests/v4-cast-merge.mjs
 
+      - name: Weft v4 Co-GM whisper, trends, save points and duplicate hint tests
+        run: bun tests/v4-experience.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

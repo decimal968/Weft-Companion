@@ -8,5 +8,6 @@ export * from "./interceptor";
 export * from "./postTurn";
 export * from "./recall";
 export * from "./threadCatchup";
+export * from "./whisper";
 export * from "./worldBookContext";
 export * from "./worldTick";

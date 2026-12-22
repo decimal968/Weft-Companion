@@ -135,6 +135,26 @@ export function appendMeterHistory(
   return base.slice(0, maxEntries);
 }
 
+export function computeMeterTrends(
+  meterHistory: readonly MeterDeltaEntry[] | undefined,
+  currentTurn: number,
+  windowTurns = 10,
+): Record<string, Partial<Record<"bond" | "spark" | "heat", number>>> {
+  const out: Record<string, Partial<Record<"bond" | "spark" | "heat", number>>> = {};
+  if (!Array.isArray(meterHistory) || meterHistory.length === 0) return out;
+  const minTurn = currentTurn - Math.max(1, windowTurns);
+  for (const entry of meterHistory) {
+    if (entry.delta === null || entry.delta === 0) continue;
+    if (entry.turn < minTurn) continue;
+    const rawMeter = String(entry.meter);
+    if (rawMeter !== "bond" && rawMeter !== "spark" && rawMeter !== "heat") continue;
+    const key: "bond" | "spark" | "heat" = rawMeter;
+    const bucket = out[entry.characterId] ?? (out[entry.characterId] = {});
+    bucket[key] = (bucket[key] ?? 0) + entry.delta;
+  }
+  return out;
+}
+
 export function formatMeterDelta(entry: MeterDeltaEntry): string {
   const label = entry.meter[0].toUpperCase() + entry.meter.slice(1);
   const deltaStr =

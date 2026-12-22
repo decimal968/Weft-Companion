@@ -1730,6 +1730,61 @@ function autoMergeDuplicateCast(story) {
     merged
   };
 }
+function findPossibleDuplicateCast(story, maxPairs = 3) {
+  const chars = story.cast.characters;
+  const out = [];
+  const seen = new Set;
+  for (let i = 0;i < chars.length && out.length < maxPairs; i++) {
+    for (let j = i + 1;j < chars.length && out.length < maxPairs; j++) {
+      const a = chars[i];
+      const b = chars[j];
+      const key = a.id < b.id ? `${a.id}::${b.id}` : `${b.id}::${a.id}`;
+      if (seen.has(key))
+        continue;
+      const ba = normalizeBaseName(a.name);
+      const bb = normalizeBaseName(b.name);
+      let reason = null;
+      if (ba.length >= 4 && bb.length >= 4 && ba !== bb) {
+        if (bb.startsWith(ba) || ba.startsWith(bb)) {
+          reason = "Similar name";
+        }
+      }
+      if (!reason && ba && bb) {
+        const wa = ba.split(" ")[0];
+        const wb = bb.split(" ")[0];
+        if (wa.length >= 4 && wa === wb && ba !== bb) {
+          reason = `Shares "${wa}"`;
+        }
+      }
+      if (!reason) {
+        for (const ra of a.roles) {
+          const na = normalizeRole(ra);
+          if (!SINGULAR_ROLE_RE.test(na))
+            continue;
+          if (b.roles.some((rb) => normalizeRole(rb) === na)) {
+            reason = `Same role: ${ra}`;
+            break;
+          }
+        }
+      }
+      if (!reason)
+        continue;
+      seen.add(key);
+      const keepA = richnessScore(a) >= richnessScore(b);
+      const target = keepA ? a : b;
+      const source = keepA ? b : a;
+      out.push({
+        id: `dup_${source.id}_${target.id}`,
+        sourceId: source.id,
+        sourceName: source.name,
+        targetId: target.id,
+        targetName: target.name,
+        reason
+      });
+    }
+  }
+  return out;
+}
 // src/v4/parsers/markup.ts
 var VALID_TAG = /^[A-Za-z][A-Za-z0-9_-]*$/;
 function validateTag(tag) {
@@ -7145,6 +7200,25 @@ function appendMeterHistory(existing, incoming, maxEntries = MAX_METER_HISTORY) 
   }
   return base.slice(0, maxEntries);
 }
+function computeMeterTrends(meterHistory, currentTurn, windowTurns = 10) {
+  const out = {};
+  if (!Array.isArray(meterHistory) || meterHistory.length === 0)
+    return out;
+  const minTurn = currentTurn - Math.max(1, windowTurns);
+  for (const entry of meterHistory) {
+    if (entry.delta === null || entry.delta === 0)
+      continue;
+    if (entry.turn < minTurn)
+      continue;
+    const rawMeter = String(entry.meter);
+    if (rawMeter !== "bond" && rawMeter !== "spark" && rawMeter !== "heat")
+      continue;
+    const key = rawMeter;
+    const bucket = out[entry.characterId] ?? (out[entry.characterId] = {});
+    bucket[key] = (bucket[key] ?? 0) + entry.delta;
+  }
+  return out;
+}
 function formatMeterDelta(entry) {
   const label = entry.meter[0].toUpperCase() + entry.meter.slice(1);
   const deltaStr = entry.delta === null ? `set ${entry.after}` : `${entry.delta > 0 ? "+" : ""}${entry.delta} (${entry.after})`;
@@ -10026,6 +10100,62 @@ async function runThreadCatchup(opts) {
   const next = applyCatchupUpdates(opts.story, updates);
   return { ok: true, story: next.story, applied: next.applied, error: null };
 }
+// src/v4/director/whisper.ts
+function buildCoGmWhisper(input) {
+  const parts = [];
+  const dec = input.lastDecision;
+  if (dec && dec.ok && dec.summary) {
+    const s = dec.summary;
+    const paceMatch = s.match(/pace=(linger|advance|breather)/);
+    if (paceMatch) {
+      parts.push(paceMatch[1] === "linger" ? "Kept tension simmering" : paceMatch[1] === "advance" ? "Pushed scene momentum" : "Gave the beat a breather");
+    }
+    const intMatch = s.match(/int=([^,]+)/);
+    if (intMatch) {
+      parts.push(`opened room for ${intMatch[1].trim()}`);
+    }
+    const modeMatch = s.match(/mode=(intimate|phone_text|social_media|document|action)/);
+    if (modeMatch && parts.length === 0) {
+      const label = {
+        intimate: "Tuned for intimacy",
+        phone_text: "Tuned for texting",
+        social_media: "Tuned for social feed",
+        document: "Tuned for written artifact",
+        action: "Tuned for high-motion beat"
+      };
+      if (label[modeMatch[1]])
+        parts.push(label[modeMatch[1]]);
+    }
+    const metersMatch = s.match(/meters=(\d+)/);
+    if (metersMatch && Number(metersMatch[1]) > 0) {
+      parts.push(`nudged ${metersMatch[1]} meter${Number(metersMatch[1]) === 1 ? "" : "s"}`);
+    }
+    const auditsMatch = s.match(/audits=(\d+)/);
+    if (auditsMatch && Number(auditsMatch[1]) > 0) {
+      parts.push(`flagged ${auditsMatch[1]} issue${Number(auditsMatch[1]) === 1 ? "" : "s"}`);
+    }
+    if (/retry=\d+/.test(s)) {
+      parts.push("recovered on retry");
+    }
+  }
+  if (input.lastRecall) {
+    if (input.lastRecall.items.length > 0) {
+      const first = input.lastRecall.items[0].label;
+      parts.push(input.lastRecall.items.length === 1 ? `recalled ${first}` : `recalled ${first} +${input.lastRecall.items.length - 1}`);
+    } else if (input.lastRecall.dedupSkipped > 0) {
+      parts.push(`skipped ${input.lastRecall.dedupSkipped} duplicate${input.lastRecall.dedupSkipped === 1 ? "" : "s"}`);
+    }
+  }
+  if (input.worldBookMatched && input.worldBookMatched > 0) {
+    parts.push(`${input.worldBookMatched} LumiBook${input.worldBookMatched === 1 ? "" : "s"} hit${input.worldBookMatched === 1 ? "" : "s"}`);
+  }
+  if (input.lastWorldTick && input.lastWorldTick.items.length > 0) {
+    parts.push(`ticked ${input.lastWorldTick.items[0].label}`);
+  }
+  if (parts.length === 0)
+    return null;
+  return parts.slice(0, 3).join(" \xB7 ");
+}
 // src/v4/director/worldBookContext.ts
 var LUMIBOOK_RE = /lumibook|lumi\s*book|memoria'?s?\s+shelf|chapters\s+and\s+arcs/i;
 var LIKELY_MEMORY_RE = /lumibook|lumi\s*book|memoria'?s?\s+shelf|codex|memor(y|ies)|chapters?\s+and\s+arcs|arc\s*summar|chronicle/i;
@@ -10975,6 +11105,15 @@ function attachWeftV4Backend(host) {
       }),
       lastWorldTick: session.meta.lastWorldTick ?? null,
       meterHistory: session.meta.meterHistory ?? [],
+      meterTrends: computeMeterTrends(session.meta.meterHistory, session.story.turn, 10),
+      coGmWhisper: buildCoGmWhisper({
+        lastDecision: session.decisionLog[0] ?? null,
+        lastRecall: session.meta.lastRecall ?? null,
+        lastWorldTick: session.meta.lastWorldTick ?? null,
+        worldBookMatched: worldBookCatalog.lastMatchedCount,
+        turn: session.story.turn
+      }),
+      duplicateHints: findPossibleDuplicateCast(session.story),
       previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, {
         deadlines,
         chapterSummary: store.getConfig().worldBookContext.enabled ? worldBookCatalog.latestChapter : null
@@ -12298,6 +12437,19 @@ ${content.slice(-800)}`;
         if (flag)
           flag.dismissed = true;
         await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "save_bookmark": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        const rawLabel = typeof payload.label === "string" ? payload.label.trim() : "";
+        const fallbackLabel = `T${session.story.turn} \xB7 ${session.story.world.place?.raw ?? "Save Point"}`;
+        const label = (rawLabel || fallbackLabel).slice(0, 60);
+        await store.createBackup("chat", `Bookmark: ${label}`, session);
+        host.sendToFrontend({ type: "toast", level: "ok", text: `Saved bookmark "${label}".` }, userId);
         pushUpdate(session, userId);
         return;
       }

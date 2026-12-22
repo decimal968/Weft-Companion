@@ -27,6 +27,7 @@ import {
   editManualCharacter,
   editManualRpg,
   editManualWorld,
+  findPossibleDuplicateCast,
   isProvisionalCharacter,
   mergeCharacters,
   questDeadlines,
@@ -35,6 +36,7 @@ import {
   type ManualCharacterPatch,
   type ManualRpgPatch,
   type ManualWorldPatch,
+  type PossibleDuplicatePair,
   type TrackedItemStatus,
 } from "./engine";
 
@@ -84,9 +86,11 @@ import {
 import {
   appendMeterHistory,
   buildAuditFixNote,
+  buildCoGmWhisper,
   buildDirectorPreview,
   buildPreviouslyOnRecap,
   collectWorldPulse,
+  computeMeterTrends,
   detectActiveChatWorldBooks,
   diffCharacterMeters,
   fetchWorldBookEntries,
@@ -186,6 +190,9 @@ export interface BackendStatePayload {
   worldPulse: WorldPulseItem[];
   lastWorldTick: ChatSessionRecord["meta"]["lastWorldTick"];
   meterHistory: MeterDeltaEntry[];
+  meterTrends: Record<string, Partial<Record<"bond" | "spark" | "heat", number>>>;
+  coGmWhisper: string | null;
+  duplicateHints: PossibleDuplicatePair[];
   previouslyOn: PreviouslyOnRecap | null;
   decisionCatalog: DecisionCatalogState;
   worldBookCatalog: WorldBookCatalogState;
@@ -751,6 +758,15 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       }),
       lastWorldTick: session.meta.lastWorldTick ?? null,
       meterHistory: session.meta.meterHistory ?? [],
+      meterTrends: computeMeterTrends(session.meta.meterHistory, session.story.turn, 10),
+      coGmWhisper: buildCoGmWhisper({
+        lastDecision: session.decisionLog[0] ?? null,
+        lastRecall: session.meta.lastRecall ?? null,
+        lastWorldTick: session.meta.lastWorldTick ?? null,
+        worldBookMatched: worldBookCatalog.lastMatchedCount,
+        turn: session.story.turn,
+      }),
+      duplicateHints: findPossibleDuplicateCast(session.story),
       previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, {
         deadlines,
         chapterSummary:
@@ -2257,6 +2273,19 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         const flag = session.auditFlags.find(f => f.id === payload.id);
         if (flag) flag.dismissed = true;
         await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "save_bookmark": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        const rawLabel = typeof payload.label === "string" ? payload.label.trim() : "";
+        const fallbackLabel = `T${session.story.turn} · ${session.story.world.place?.raw ?? "Save Point"}`;
+        const label = (rawLabel || fallbackLabel).slice(0, 60);
+        await store.createBackup("chat", `Bookmark: ${label}`, session);
+        host.sendToFrontend({ type: "toast", level: "ok", text: `Saved bookmark "${label}".` }, userId);
         pushUpdate(session, userId);
         return;
       }
