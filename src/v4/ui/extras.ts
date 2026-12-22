@@ -1,27 +1,28 @@
 /** Cast tab extras: promise threads, fraying threads and the finished cloth. */
 import type { BackendStatePayload } from "../backendApp";
 import { esc } from "./loom";
+import { ICONS } from "./icons";
 
 const QUIET_TURNS = 8;
 const COLORS: Record<string, string> = { bond: "#d9a441", spark: "#d65a7a", heat: "#c4452d" };
 
-export function renderFraying(state: BackendStatePayload, turn: number): string {
+export function renderFraying(state: BackendStatePayload, turn: number, open = false): string {
   const quiet = state.rawCast.characters
     .filter(c => c.presence !== "present" && c.lastPresentTurn !== null && turn - c.lastPresentTurn >= QUIET_TURNS)
     .filter(c => (c.meters.bond?.value ?? 0) > 0 || c.pinned)
     .slice(0, 4);
   if (!quiet.length) return "";
-  return `<div class="wc-tile"><div class="wc-label">Fraying threads</div>${quiet
+  return `<details class="wc-fold" data-section="fraying"${open ? " open" : ""}><summary><span>Fraying threads (${quiet.length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">${quiet
     .map(
       c => `<div class="wc-row-between">
         <span style="border-bottom:2px dashed currentColor;opacity:.75">${esc(c.name)} · ${turn - c.lastPresentTurn!} turns away</span>
         <button class="wc-btn ghost xs" data-action="tug_thread" data-name="${esc(c.name)}" type="button">Tug thread</button>
       </div>`,
     )
-    .join("")}</div>`;
+    .join("")}</div></details>`;
 }
 
-export function renderPromises(state: BackendStatePayload, open: boolean): string {
+export function renderPromises(state: BackendStatePayload, open: boolean, addOpen = false): string {
   const list = state.promises ?? [];
   const rows = list
     .map(
@@ -35,15 +36,15 @@ export function renderPromises(state: BackendStatePayload, open: boolean): strin
       </div>`,
     )
     .join("");
-  return `<details class="wc-tile wc-recall-run" data-section="promises"${open ? " open" : ""}>
-    <summary><span>Promise threads (${list.filter(p => !p.done).length})</span></summary>
-    <div class="wc-stack">
-      <select class="wc-select" id="wc-promise-who" aria-label="Who promised">${state.rawCast.characters.map(c => `<option>${esc(c.name)}</option>`).join("")}</select>
+  return `<details class="wc-fold" data-section="promises"${open ? " open" : ""}>
+    <summary><span>Promise threads (${list.filter(p => !p.done).length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">
+      <details class="wc-fold" data-section="promise_new"${addOpen ? " open" : ""}><summary><span>+ Add a promise</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body"><select class="wc-select" id="wc-promise-who" aria-label="Who promised">${state.rawCast.characters.map(c => `<option>${esc(c.name)}</option>`).join("")}</select>
       <div class="wc-nowrap">
         <input class="wc-input" id="wc-promise-text" maxlength="160" placeholder="Promised to…" aria-label="Promise" />
         <button class="wc-btn sm" data-action="promise_add" type="button">Add</button>
-      </div>
-      <div class="wc-ledger">${rows}</div>
+      </div></div></details>
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No promises yet.</div>`}
     </div>
   </details>`;
 }
@@ -82,9 +83,9 @@ export function buildClothSvg(history: BackendStatePayload["meterHistory"]): str
 export function renderCloth(state: BackendStatePayload, open: boolean): string {
   const svg = buildClothSvg(state.meterHistory);
   if (!svg) return "";
-  return `<details class="wc-tile wc-recall-run" data-section="cloth"${open ? " open" : ""}>
-    <summary><span>The finished cloth</span></summary>
-    <div class="wc-stack">${svg}<button class="wc-btn sm" data-action="cloth_save" type="button">Save image</button></div>
+  return `<details class="wc-fold" data-section="cloth"${open ? " open" : ""}>
+    <summary><span>The finished cloth</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">${svg}<button class="wc-btn sm" data-action="cloth_save" type="button">Save image</button></div>
   </details>`;
 }
 
@@ -133,9 +134,9 @@ export function renderPages(state: BackendStatePayload, ui: { openSections: Set<
       </div>`;
     })
     .join("");
-  return `<details class="wc-tile wc-recall-run" data-section="pages"${ui.openSections.has("pages") ? " open" : ""}>
-    <summary><span>Offscreen pages (${pages.length})</span></summary>
-    <div class="wc-stack">
+  return `<details class="wc-fold" data-section="pages"${ui.openSections.has("pages") ? " open" : ""}>
+    <summary><span>Offscreen pages (${pages.length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">
       ${
         away.length
           ? `<select class="wc-select" id="wc-page-who" aria-label="Character">${away.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>

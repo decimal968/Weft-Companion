@@ -455,7 +455,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 .wc-tab-n{font-size:0.7rem;font-weight:700;color:var(--wc-text-mute);}
 .wc-tab.active .wc-tab-n{color:var(--wc-accent-text);}
 .wc-pane{display:flex;flex-direction:column;gap:10px;}
-.wc-logbook{gap:14px;}
+.wc-logbook{display:flex;flex-direction:column;gap:14px;}
+.wc-board{display:flex;flex-direction:column;gap:8px;}
 .wc-logbook .wc-tab{padding-inline:3px;font-size:0.76rem;}
 
 /* === chips and small disclosures === */

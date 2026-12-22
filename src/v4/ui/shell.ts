@@ -759,6 +759,11 @@ export class WeftJournalShell {
         this.renderBody();
         return;
 
+      case "board_view":
+        this.ui.boardView = target.dataset.sub;
+        this.renderBody();
+        return;
+
       case "world_view":
         this.ui.worldView = target.dataset.sub as WorldView;
         this.renderBody();
@@ -1531,7 +1536,12 @@ export class WeftJournalShell {
     const details = event.target as HTMLDetailsElement | null;
     const key = details?.dataset?.section;
     if (!details || !key) return;
-    if (details.open) this.ui.openSections.add(key);
+    if (details.open) {
+      this.ui.openSections.add(key);
+      details.parentElement?.querySelectorAll<HTMLDetailsElement>(":scope > details.wc-fold[open]").forEach(other => {
+        if (other !== details) other.open = false;
+      });
+    }
     else this.ui.openSections.delete(key);
   };
 }

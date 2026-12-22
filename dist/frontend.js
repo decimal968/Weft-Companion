@@ -653,7 +653,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 .wc-tab-n{font-size:0.7rem;font-weight:700;color:var(--wc-text-mute);}
 .wc-tab.active .wc-tab-n{color:var(--wc-accent-text);}
 .wc-pane{display:flex;flex-direction:column;gap:10px;}
-.wc-logbook{gap:14px;}
+.wc-logbook{display:flex;flex-direction:column;gap:14px;}
+.wc-board{display:flex;flex-direction:column;gap:8px;}
 .wc-logbook .wc-tab{padding-inline:3px;font-size:0.76rem;}
 
 /* === chips and small disclosures === */
@@ -2039,16 +2040,16 @@ function swatch(id, name, present, small = false) {
 // src/v4/ui/extras.ts
 var QUIET_TURNS = 8;
 var COLORS = { bond: "#d9a441", spark: "#d65a7a", heat: "#c4452d" };
-function renderFraying(state, turn) {
+function renderFraying(state, turn, open = false) {
   const quiet = state.rawCast.characters.filter((c) => c.presence !== "present" && c.lastPresentTurn !== null && turn - c.lastPresentTurn >= QUIET_TURNS).filter((c) => (c.meters.bond?.value ?? 0) > 0 || c.pinned).slice(0, 4);
   if (!quiet.length)
     return "";
-  return `<div class="wc-tile"><div class="wc-label">Fraying threads</div>${quiet.map((c) => `<div class="wc-row-between">
+  return `<details class="wc-fold" data-section="fraying"${open ? " open" : ""}><summary><span>Fraying threads (${quiet.length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">${quiet.map((c) => `<div class="wc-row-between">
         <span style="border-bottom:2px dashed currentColor;opacity:.75">${esc(c.name)} · ${turn - c.lastPresentTurn} turns away</span>
         <button class="wc-btn ghost xs" data-action="tug_thread" data-name="${esc(c.name)}" type="button">Tug thread</button>
-      </div>`).join("")}</div>`;
+      </div>`).join("")}</div></details>`;
 }
-function renderPromises(state, open) {
+function renderPromises(state, open, addOpen = false) {
   const list = state.promises ?? [];
   const rows = list.map((p) => `<div class="wc-ledger-row col">
         <div class="wc-ledger-title"${p.done ? ` style="text-decoration:line-through;opacity:.6"` : ""}>${esc(p.who)}: ${esc(p.text)}</div>
@@ -2058,15 +2059,15 @@ function renderPromises(state, open) {
           <button class="wc-btn ghost xs" data-action="promise_remove" data-id="${esc(p.id)}" type="button">Remove</button>
         </div>
       </div>`).join("");
-  return `<details class="wc-tile wc-recall-run" data-section="promises"${open ? " open" : ""}>
-    <summary><span>Promise threads (${list.filter((p) => !p.done).length})</span></summary>
-    <div class="wc-stack">
-      <select class="wc-select" id="wc-promise-who" aria-label="Who promised">${state.rawCast.characters.map((c) => `<option>${esc(c.name)}</option>`).join("")}</select>
+  return `<details class="wc-fold" data-section="promises"${open ? " open" : ""}>
+    <summary><span>Promise threads (${list.filter((p) => !p.done).length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">
+      <details class="wc-fold" data-section="promise_new"${addOpen ? " open" : ""}><summary><span>+ Add a promise</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body"><select class="wc-select" id="wc-promise-who" aria-label="Who promised">${state.rawCast.characters.map((c) => `<option>${esc(c.name)}</option>`).join("")}</select>
       <div class="wc-nowrap">
         <input class="wc-input" id="wc-promise-text" maxlength="160" placeholder="Promised to…" aria-label="Promise" />
         <button class="wc-btn sm" data-action="promise_add" type="button">Add</button>
-      </div>
-      <div class="wc-ledger">${rows}</div>
+      </div></div></details>
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No promises yet.</div>`}
     </div>
   </details>`;
 }
@@ -2103,9 +2104,9 @@ function renderCloth(state, open) {
   const svg = buildClothSvg(state.meterHistory);
   if (!svg)
     return "";
-  return `<details class="wc-tile wc-recall-run" data-section="cloth"${open ? " open" : ""}>
-    <summary><span>The finished cloth</span></summary>
-    <div class="wc-stack">${svg}<button class="wc-btn sm" data-action="cloth_save" type="button">Save image</button></div>
+  return `<details class="wc-fold" data-section="cloth"${open ? " open" : ""}>
+    <summary><span>The finished cloth</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">${svg}<button class="wc-btn sm" data-action="cloth_save" type="button">Save image</button></div>
   </details>`;
 }
 function renderRollback(state) {
@@ -2151,9 +2152,9 @@ function renderPages(state, ui) {
         </div>
       </div>`;
   }).join("");
-  return `<details class="wc-tile wc-recall-run" data-section="pages"${ui.openSections.has("pages") ? " open" : ""}>
-    <summary><span>Offscreen pages (${pages.length})</span></summary>
-    <div class="wc-stack">
+  return `<details class="wc-fold" data-section="pages"${ui.openSections.has("pages") ? " open" : ""}>
+    <summary><span>Offscreen pages (${pages.length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">
       ${away.length ? `<select class="wc-select" id="wc-page-who" aria-label="Character">${away.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>
       <div class="wc-row">
         <button class="wc-btn sm" data-action="page_write" data-kind="diary" type="button">Diary scrap</button>
@@ -2640,7 +2641,6 @@ function renderHome(state, ui) {
   const vibe = (kind, text, label) => `<button class="wc-chip" data-action="quick_director_note" data-kind="${kind}" data-text="${text}" type="button">${label}</button>`;
   const directorHtml = live ? `<div class="wc-tile console">
          ${sectionHead(`Director&rsquo;s Queue${queue.length ? ` <span class="wc-count">${queue.length}</span>` : ""}`, `<span class="wc-row">
-              ${state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="repair_turn" type="button" title="Rebuild missing Weft state block from latest reply">${ICONS.refresh} Repair</button>` : ""}
               ${queue.length ? `<button class="wc-btn ghost xs" data-action="clear_director_queue" type="button">Clear</button>` : ""}
             </span>`)}
          ${queue.length ? `<div class="wc-stack" style="gap:6px">${queue.map((n) => {
@@ -2654,10 +2654,10 @@ function renderHome(state, ui) {
            <input class="wc-input" id="wc-director-note-input" data-bind="directorNote" type="text" maxlength="280" placeholder="Whisper to the next reply…" aria-label="Director note for next turn" />
            <button class="wc-btn primary" data-action="queue_director_note" type="button">Queue</button>
          </div>
-         ${dials ? `<div class="wc-quick-dials">${dials}</div>` : ""}
          <details class="wc-recall-run" data-section="home_queue_more"${openAttr("home_queue_more")}>
            <summary><span>+ Schedule &amp; Vibes</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
            <div class="wc-stack">
+             ${dials ? `<div class="wc-quick-dials">${dials}</div>` : ""}
              <div class="wc-chip-row">
                ${vibe("pace", "Lean into slow-burn tension: lingering eye contact, subtext, and held-back feeling. Do not rush.", "Slow Burn")}
                ${vibe("complication", "Heighten dramatic tension with sharp subtext, stakes, or a looming risk.", "Tension")}
@@ -2671,6 +2671,7 @@ function renderHome(state, ui) {
                <label class="wc-row wc-mute">At turn <input class="wc-input wc-num-input" id="wc-director-when-input" type="number" min="1" placeholder="next" title="Optional turn number to trigger (blank = next turn)" aria-label="Trigger turn number" /></label>
                <label class="wc-row wc-mute">Lasts <input class="wc-input wc-num-input" id="wc-director-ttl-input" type="number" min="0" max="20" placeholder="1" title="Turns to stay armed (0 = sticky)" aria-label="Turns to stay armed" /></label>
              </div>
+             ${state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="repair_turn" type="button" title="Rebuild missing Weft state block from latest reply">${ICONS.refresh} Repair</button>` : ""}
            </div>
          </details>
        </div>` : "";
@@ -2734,7 +2735,14 @@ function renderHome(state, ui) {
          </div>
        </div>` : "";
   const orderedKeys = state.config.homeLayout.order.filter((id) => !hidden.has(id) && cards[id]);
-  const bodyCards = orderedKeys.filter((id) => id !== "scene").map((id) => cards[id]);
+  const boardGroups = [
+    { id: "cast", label: "Cast", keys: ["cast"] },
+    { id: "clocks", label: "Clocks", keys: ["events", "quests"] },
+    { id: "vitals", label: "Vitals", keys: ["rpg"] }
+  ].map((g) => ({ ...g, keys: orderedKeys.filter((k) => g.keys.includes(k)) })).filter((g) => g.keys.length).sort((x, y) => orderedKeys.indexOf(x.keys[0]) - orderedKeys.indexOf(y.keys[0]));
+  const boardActive = boardGroups.find((g) => g.id === ui?.boardView)?.id ?? boardGroups[0]?.id;
+  const boardHtml = boardGroups.length ? `<div class="wc-board">${boardGroups.length > 1 ? segmented("board_view", "Scene board", boardActive, boardGroups) : ""}${boardGroups.map((g) => `<div class="wc-pane" role="tabpanel"${g.id === boardActive ? "" : " hidden"}>${g.keys.map((k) => cards[k]).join("")}</div>`).join("")}</div>` : "";
+  const choicesHtml = orderedKeys.includes("actions") ? cards.actions : "";
   const errorBannerHtml = state.lastError ? `<div class="wc-error-banner" role="alert">
          <div class="wc-error-banner-head">
            <span class="wc-tag danger">Decision Error</span>
@@ -2747,7 +2755,7 @@ function renderHome(state, ui) {
          </div>
        </div>` : "";
   const logbook = renderLogbook(state, ui, hidden.has("turn_changes"));
-  return `${errorBannerHtml}${orderedKeys.includes("scene") ? cards.scene : ""}${flagsHtml}${directorHtml}${bodyCards.join("")}${logbook}`;
+  return `${errorBannerHtml}${orderedKeys.includes("scene") ? cards.scene : ""}${directorHtml}${flagsHtml}${choicesHtml}${boardHtml}${logbook}`;
 }
 function renderLogbook(state, ui, hideChanges) {
   if (state.chatId === "__preview__")
@@ -2822,10 +2830,10 @@ function renderLogbook(state, ui, hideChanges) {
       ${renderFork(state)}`
   });
   const active = panes.find((p) => p.id === ui?.homeView)?.id ?? panes[0].id;
-  return `${renderRollback(state)}<div class="wc-tile wc-logbook">
+  return `${renderRollback(state)}<details class="wc-fold" data-section="home_logbook"${ui?.openSections.has("home_logbook") ? " open" : ""}><summary><span>Story logbook</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body wc-logbook">
     ${panes.length > 1 ? segmented("home_view", "Story logbook", active, panes) : sectionHead(panes[0].label)}
     ${panes.map((p) => `<div class="wc-pane" role="tabpanel"${p.id === active ? "" : " hidden"}>${p.html}</div>`).join("")}
-  </div>`;
+  </div></details>`;
 }
 function meterTrio(meters, trends) {
   return `<div class="wc-npc-meters">
@@ -2912,7 +2920,7 @@ function renderCastList(state, ui) {
                    </div>
                    ${revealed ? `<dl class="wc-facts">${c.thought ? `<dt>Thought</dt><dd>${esc(c.thought)}</dd>` : ""}${c.secret ? `<dt>Secret</dt><dd>${esc(c.secret)}</dd>` : ""}</dl>` : ""}
                  </div>` : ""}
-          <div class="wc-tuner">${tuner}</div>
+          ${worldFold(ui, `npc_tune_${esc(c.id)}`, "Adjust meters", `<div class="wc-tuner">${tuner}</div>`)}
           <div class="wc-row">
             <button class="wc-btn xs" data-action="toggle_char_presence" data-id="${esc(c.id)}" data-presence="${esc(c.presence)}" type="button">${c.presence === "present" ? "Move Away" : "Bring Here"}</button>
             <button class="wc-btn xs${c.pinned ? " active" : ""}" data-action="toggle_pin" data-id="${esc(c.id)}" data-pinned="${c.pinned ? "1" : "0"}" type="button">${ICONS.pin} ${c.pinned ? "Pinned" : "Pin"}</button>
@@ -2969,17 +2977,17 @@ function renderKnowledge(state, ui) {
         </div>
       </div>`;
   }).join("");
-  const review = ideas ? `<div class="wc-tile warn-tile"><div class="wc-ledger">${ideas}</div></div>` : "";
-  return `${review}<details class="wc-tile wc-recall-run" data-section="knowledge"${open}>
+  const review = ideas ? `<div class="wc-tile warn-tile">${sectionHead("To confirm")}<div class="wc-ledger">${ideas}</div></div>` : "";
+  return `${review}<details class="wc-fold" data-section="knowledge"${open}>
     <summary><span>Who knows what (${secrets.length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
-    <div class="wc-stack">
+    <div class="wc-fold-body">
       <div class="wc-mute">Tap a name to switch between unaware, suspects and knows.</div>
-      <div class="wc-nowrap">
+      ${worldFold(ui, "know_new", "+ Add a secret", `<div class="wc-nowrap">
         <input class="wc-input" id="wc-secret-text" placeholder="Add a secret…" maxlength="300" aria-label="New secret" />
         <button class="wc-btn sm" data-action="know_add" type="button">Add</button>
       </div>
-      ${importable.length ? `<div class="wc-row">${importable.map((c) => `<button class="wc-btn ghost xs" data-action="know_import" data-character="${esc(c.id)}" type="button">+ ${esc(c.name)}&rsquo;s secret</button>`).join("")}</div>` : ""}
-      <div class="wc-ledger">${rows}</div>
+      ${importable.length ? `<div class="wc-row">${importable.map((c) => `<button class="wc-btn ghost xs" data-action="know_import" data-character="${esc(c.id)}" type="button">+ ${esc(c.name)}&rsquo;s secret</button>`).join("")}</div>` : ""}`)}
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No secrets yet.</div>`}
     </div>
   </details>`;
 }
@@ -2989,8 +2997,8 @@ function renderThreads(state, ui) {
   }
   return `
     ${renderKnowledge(state, ui)}
-    ${renderPromises(state, ui.openSections.has("promises"))}
-    ${renderFraying(state, state.publicView.turn)}
+    ${renderPromises(state, ui.openSections.has("promises"), ui.openSections.has("promise_new"))}
+    ${renderFraying(state, state.publicView.turn, ui.openSections.has("fraying"))}
     ${renderPages(state, ui)}
     ${renderCloth(state, ui.openSections.has("cloth"))}`;
 }
@@ -3005,8 +3013,7 @@ function renderCast(state, ui) {
   const dismissedDups = ui.dismissedDuplicateIds ?? new Set;
   const dupHints = (state.duplicateHints ?? []).filter((d) => !dismissedDups.has(d.id));
   const dupBannerHtml = dupHints.length ? `<div class="wc-tile warn-tile">
-         ${sectionHead(`Possible Duplicates <span class="wc-count">${dupHints.length}</span>`)}
-         <div class="wc-ledger">
+                  <div class="wc-ledger">
            ${dupHints.map((d) => `<div class="wc-ledger-row col">
                  <div class="wc-row-between">
                    <span class="wc-ledger-title">${esc(d.sourceName)} &rarr; ${esc(d.targetName)}</span>
@@ -3033,13 +3040,13 @@ function renderCast(state, ui) {
     ["pinned", "Pinned", pinCount]
   ].map(([id, label, count]) => `<button class="wc-tab${ui.castFilter === id ? " active" : ""}" data-action="cast_filter" data-filter="${id}" type="button" aria-pressed="${ui.castFilter === id ? "true" : "false"}">${label} <span class="wc-tab-n">${count}</span></button>`).join("")}
       </div>
+    </div>
+    ${dupBannerHtml ? worldFold(ui, "cast_dups", "Possible Duplicates", dupBannerHtml, dupHints.length) : ""}
+    <div class="wc-list-stack" data-list="cast">${renderCastList(state, ui)}</div>
       ${hiddenProvCount > 0 ? `<div class="wc-row-between">
                <span class="wc-mute">${hiddenProvCount} provisional mention${hiddenProvCount > 1 ? "s" : ""}</span>
                <button class="wc-link-btn" data-action="toggle_show_provisional" type="button">${ui.showProvisional ? "Hide" : "Show"}</button>
              </div>` : ""}
-    </div>
-    ${dupBannerHtml}
-    <div class="wc-list-stack" data-list="cast">${renderCastList(state, ui)}</div>
     <details class="wc-fold" data-section="cast_add"${addOpen}>
       <summary><span>${ICONS.plus} Add Character</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
       <div class="wc-fold-body">
@@ -3052,6 +3059,9 @@ function renderCast(state, ui) {
     </details>
   `;
 }
+function worldFold(ui, id, title, body, count) {
+  return `<details class="wc-fold" data-section="${id}"${ui.openSections.has(id.replaceAll("&amp;", "&")) ? " open" : ""}><summary><span>${title}${count ? ` <span class="wc-count">${count}</span>` : ""}</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">${body}</div></details>`;
+}
 function renderWorld(state, ui) {
   const w = state.rawWorld;
   const view = ui.worldView ?? "open";
@@ -3059,8 +3069,7 @@ function renderWorld(state, ui) {
   const dismissedRes = ui.dismissedResolvedIds ?? new Set;
   const resolvedSuggestions = (state.resolvedSuggestions ?? []).filter((s) => !dismissedRes.has(s.id));
   const resolvedBannerHtml = resolvedSuggestions.length ? `<div class="wc-tile warn-tile">
-         ${sectionHead(`Looks Resolved in LumiBooks <span class="wc-count">${resolvedSuggestions.length}</span>`)}
-         <div class="wc-ledger">
+                  <div class="wc-ledger">
            ${resolvedSuggestions.map((s) => `<div class="wc-ledger-row col">
                  <div class="wc-row-between">
                    <span class="wc-ledger-title">${esc(s.label)}</span>
@@ -3101,26 +3110,14 @@ function renderWorld(state, ui) {
                   </div>` : `<div class="wc-mute">No offscreen ripples due right now.</div>`}
            ${state.lastWorldTick ? `<div class="wc-mute">Last tick turn ${esc(state.lastWorldTick.turn)}${state.lastWorldTick.npcLivesActive ? ", npc_lives" : ""}${state.lastWorldTick.timeskipTriggered ? ", skip" : ""}: ${esc(state.lastWorldTick.items.map((i) => i.label).join(", "))}</div>` : ""}
          </div>` : "";
-  const threadsHtml = `<div class="wc-tile">
-    ${sectionHead(`Plot Threads${w.threads.length ? ` <span class="wc-count">${w.threads.length}</span>` : ""}`, state.laggingCount > 0 && state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="catchup_threads" type="button">Catch-Up (${state.laggingCount})</button>` : "")}
-    ${w.threads.length ? `<div class="wc-ledger">
-             ${w.threads.map((t) => `<div class="wc-ledger-row wc-thread ${t.status !== "active" ? "tied" : t.activeInLatest ? "live" : "held"}">
+  const threadRow = (t) => `<div class="wc-ledger-row wc-thread ${t.status !== "active" ? "tied" : t.activeInLatest ? "live" : "held"}">
                    <div class="wc-ledger-main">
                      <span class="wc-ledger-title">${esc(t.text)}</span>
-                     <span class="wc-mute">turns ${esc(t.firstSeenTurn)} to ${esc(t.lastSeenTurn)}, ${esc(t.status === "active" && !t.activeInLatest ? "held" : t.status)}</span>
+                     ${t.status === "active" && !t.activeInLatest ? `<span class="wc-mute">held since turn ${esc(t.lastSeenTurn)}</span>` : ""}
                    </div>
                    <button class="wc-btn ghost xs" data-action="set_thread_status" data-id="${esc(t.id)}" data-status="${t.status === "active" ? "resolved" : "active"}" type="button">${t.status === "active" ? "Resolve" : "Reopen"}</button>
-                 </div>`).join("")}
-           </div>` : `<div class="wc-mute">No threads tracked yet.</div>`}
-    <div class="wc-nowrap">
-      <input class="wc-input" id="wc-add-thread-text" placeholder="Add plot thread…" aria-label="New thread" />
-      <button class="wc-btn" data-action="add_thread" type="button">Add</button>
-    </div>
-  </div>`;
-  const timersHtml = `<div class="wc-tile">
-    ${sectionHead("Timers &amp; Seeds", w.seeds.filter((s) => s.status === "active").length >= 2 && state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="tidy_memory" data-scope="seeds" type="button">Tidy</button>` : "")}
-    ${w.timers.length || w.seeds.length ? `<div class="wc-ledger">
-             ${w.timers.map((t) => `<div class="wc-ledger-row">
+                 </div>`;
+  const timerRow = (t) => `<div class="wc-ledger-row">
                    <div class="wc-ledger-main">
                      <span class="wc-ledger-title">${esc(t.label)}</span>
                      ${t.detail ? `<span class="wc-mute">${esc(t.detail)}</span>` : ""}
@@ -3129,21 +3126,39 @@ function renderWorld(state, ui) {
                      <span class="wc-tag ${t.status === "active" ? t.remainingTurns !== null && t.remainingTurns <= 1 ? "danger" : "warn" : ""}">${t.remainingTurns !== null ? `${esc(t.remainingTurns)} left` : esc(t.status)}</span>
                      <button class="wc-btn ghost xs" data-action="set_timer_status" data-id="${esc(t.id)}" data-status="${t.status === "active" ? "resolved" : "active"}" type="button">${t.status === "active" ? "Done" : "Open"}</button>
                    </div>
-                 </div>`).join("")}
-             ${w.seeds.map((s) => `<div class="wc-ledger-row">
+                 </div>`;
+  const seedRow = (s) => `<div class="wc-ledger-row">
                    <div class="wc-ledger-main">
                      <span class="wc-ledger-title">${esc(s.label)}</span>
                      ${s.detail ? `<span class="wc-mute">${esc(s.detail)}</span>` : ""}
                    </div>
                    <span class="wc-tag">${s.ageTurns !== null ? `seed, ${esc(s.ageTurns)} old` : "seed"}</span>
-                 </div>`).join("")}
-           </div>` : `<div class="wc-mute">No timers or seeds yet.</div>`}
-    <div class="wc-nowrap">
+                 </div>`;
+  const ledger = (rows) => `<div class="wc-ledger">${rows.join("")}</div>`;
+  const liveThreads = w.threads.filter((t) => t.status === "active");
+  const doneThreads = w.threads.filter((t) => t.status !== "active");
+  const liveTimers = w.timers.filter((t) => t.status === "active");
+  const doneTimers = w.timers.filter((t) => t.status !== "active");
+  const threadsHtml = `<div class="wc-tile">
+    ${sectionHead("Plot Threads", state.laggingCount > 0 && state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="catchup_threads" type="button">Catch-Up (${state.laggingCount})</button>` : "")}
+    ${liveThreads.length ? ledger(liveThreads.map(threadRow)) : `<div class="wc-mute">No open threads.</div>`}
+  </div>
+  ${worldFold(ui, "world_add_thread", "+ Add thread", `    <div class="wc-nowrap">
+      <input class="wc-input" id="wc-add-thread-text" placeholder="Add plot thread…" aria-label="New thread" />
+      <button class="wc-btn" data-action="add_thread" type="button">Add</button>
+    </div>`)}
+  ${doneThreads.length ? worldFold(ui, "world_done_threads", "Resolved threads", ledger(doneThreads.map(threadRow)), doneThreads.length) : ""}`;
+  const timersHtml = `<div class="wc-tile">
+    ${sectionHead("Timers")}
+    ${liveTimers.length ? ledger(liveTimers.map(timerRow)) : `<div class="wc-mute">No running timers.</div>`}
+  </div>
+  ${worldFold(ui, "world_add_timer", "+ Add timer", `    <div class="wc-nowrap">
       <input class="wc-input" id="wc-add-timer-label" placeholder="Timer label…" aria-label="Timer label" />
       <input class="wc-input wc-turns" id="wc-add-timer-turns" type="number" min="0" placeholder="Turns" aria-label="Turns remaining" />
       <button class="wc-btn" data-action="add_timer" type="button">Add</button>
-    </div>
-  </div>`;
+    </div>`)}
+  ${w.seeds.length ? worldFold(ui, "world_seeds", "Seeds", `${w.seeds.filter((s) => s.status === "active").length >= 2 && state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="tidy_memory" data-scope="seeds" type="button">Tidy</button>` : ""}${ledger(w.seeds.map(seedRow))}`, w.seeds.length) : ""}
+  ${doneTimers.length ? worldFold(ui, "world_done_timers", "Finished timers", ledger(doneTimers.map(timerRow)), doneTimers.length) : ""}`;
   const chronicleHtml = state.meterHistory && state.meterHistory.length ? `<div class="wc-tile">
          ${sectionHead("Relationship Chronicle", state.previouslyOn ? `<button class="wc-btn xs" data-action="copy_recap" type="button">${ICONS.copy} Recap</button>` : "")}
          <div class="wc-ledger">
@@ -3174,20 +3189,6 @@ function renderWorld(state, ui) {
        </div>` : "";
   const setSceneHtml = `
     <div class="wc-tile">
-      ${sectionHead("Scene phase")}
-      <div class="wc-chip-row wrap">
-        ${PHASES.map((p) => `<button class="wc-chip${w.phase === p ? " active" : ""}" data-action="set_world_phase_btn" data-phase="${p}" type="button">${p}</button>`).join("")}
-      </div>
-      <div class="wc-mute">Tap a knot on the thread above to move the story arc.</div>
-    </div>
-    <div class="wc-tile">
-      ${sectionHead("Edit Clock, Place &amp; Weather")}
-      <input class="wc-input" id="wc-edit-clock" placeholder="Monday, 14 Oct, 19:30" value="${esc(w.clock?.raw ?? "")}" aria-label="Scene clock" />
-      <input class="wc-input" id="wc-edit-place" placeholder="Marine Drive | Rainy pier" value="${esc(w.place?.raw ?? "")}" aria-label="Scene location" />
-      <input class="wc-input" id="wc-edit-weather" placeholder="Light mist, 24°C" value="${esc(w.weather ?? "")}" aria-label="Scene weather" />
-      <button class="wc-btn primary" data-action="save_world_scene" type="button">Save &amp; Lock</button>
-    </div>
-    <div class="wc-tile">
       ${sectionHead("Timeskip", `<span class="wc-mute">goes to your composer</span>`)}
       <div class="wc-chip-row wrap">
         ${["15 minutes", "1 hour", "3 hours", "next morning", "next day"].map((span) => `<button class="wc-chip" data-action="preset_timeskip" data-span="${span}" type="button">+ ${span}</button>`).join("")}
@@ -3197,17 +3198,29 @@ function renderWorld(state, ui) {
         <input class="wc-input" data-bind="timeskipActivity" placeholder="Activity (optional)" value="${esc(ui.timeskipActivity)}" aria-label="Timeskip activity" />
       </div>
       <button class="wc-btn" data-action="insert_timeskip" type="button">Insert [Skip: …]</button>
-    </div>`;
-  const openCount = w.threads.filter((t) => t.status === "active").length + w.timers.filter((t) => t.status === "active").length;
+    </div>
+    ${worldFold(ui, "world_phase", "Scene phase", `
+      <div class="wc-chip-row wrap">
+        ${PHASES.map((p) => `<button class="wc-chip${w.phase === p ? " active" : ""}" data-action="set_world_phase_btn" data-phase="${p}" type="button">${p}</button>`).join("")}
+      </div>
+      <div class="wc-mute">Tap a knot on the thread above to move the story arc.</div>`)}
+    ${worldFold(ui, "world_edit", "Edit Clock, Place &amp; Weather", `
+      <input class="wc-input" id="wc-edit-clock" placeholder="Monday, 14 Oct, 19:30" value="${esc(w.clock?.raw ?? "")}" aria-label="Scene clock" />
+      <input class="wc-input" id="wc-edit-place" placeholder="Marine Drive | Rainy pier" value="${esc(w.place?.raw ?? "")}" aria-label="Scene location" />
+      <input class="wc-input" id="wc-edit-weather" placeholder="Light mist, 24°C" value="${esc(w.weather ?? "")}" aria-label="Scene weather" />
+      <button class="wc-btn primary" data-action="save_world_scene" type="button">Save &amp; Lock</button>`)}
+  `;
   return `
     ${cloth}
     ${segmented("world_view", "World views", view, [
-    { id: "open", label: "Loose ends", count: openCount },
+    { id: "open", label: "Threads", count: liveThreads.length },
+    { id: "timers", label: "Timers", count: liveTimers.length },
     { id: "history", label: "History" },
-    { id: "set", label: "Set the scene" }
+    { id: "set", label: "Scene" }
   ])}
-    ${pane("open", `${resolvedBannerHtml}${pulseHtml}${threadsHtml}${timersHtml}`)}
-    ${pane("history", chronicleHtml || timelineHtml ? `${chronicleHtml}${timelineHtml}` : `<div class="wc-tile wc-empty"><div class="wc-story">Nothing woven yet</div><div class="wc-mute">Scenes and relationship shifts collect here as you play.</div></div>`)}
+    ${pane("open", `${resolvedBannerHtml ? worldFold(ui, "world_resolved", "Looks Resolved in LumiBooks", resolvedBannerHtml, resolvedSuggestions.length) : ""}${threadsHtml}`)}
+    ${pane("timers", `${timersHtml}${pulseHtml ? worldFold(ui, "world_pulse", "World Pulse", pulseHtml, state.worldPulse?.length) : ""}`)}
+    ${pane("history", chronicleHtml || timelineHtml ? `${timelineHtml}${chronicleHtml ? worldFold(ui, "world_chronicle", "Relationship Chronicle", chronicleHtml) : ""}` : `<div class="wc-tile wc-empty"><div class="wc-story">Nothing woven yet</div><div class="wc-mute">Scenes and relationship shifts collect here as you play.</div></div>`)}
     ${pane("set", setSceneHtml)}
   `;
 }
@@ -3224,22 +3237,18 @@ function renderCodexList(state, ui) {
         <div class="wc-head"><span class="wc-eyebrow">Inventory</span>${r.cash ? `<span class="wc-mono" style="color:var(--wc-ok)">${esc(r.cash.raw)}</span>` : `<span class="wc-mono wc-mute">${items.length}</span>`}</div>
         ${items.length ? `<div class="wc-ledger">${items.map((i) => `<div class="wc-ledger-row"><span class="wc-ledger-title">${esc(i.name)}${i.quantity && i.quantity > 1 ? ` <span class="wc-mono wc-mute">×${esc(i.quantity)}</span>` : ""}</span><span class="wc-tag ${rarityClass(i.rarity)}">${esc(i.rarity ?? i.type ?? "item")}</span></div>`).join("")}</div>` : `<div class="wc-mute">No bag items tracked yet.</div>`}
       </div>
-      <div class="wc-tile">
-        <div class="wc-head"><span class="wc-eyebrow">Discoveries</span><span class="wc-mono wc-mute">${discs.length}</span></div>
-        ${discs.length ? `<div class="wc-ledger">${discs.map((d) => `<div class="wc-ledger-row wc-lazy"><div class="wc-ledger-main"><span class="wc-ledger-title">${esc(d.name)}</span>${d.description ? `<span class="wc-mute">${esc(d.description)}</span>` : ""}</div><span class="wc-tag">${esc(d.kind)}${d.alreadyInBagOrGear ? " · owned" : ""}</span></div>`).join("")}</div>` : `<div class="wc-mute">No item cards discovered yet.</div>`}
-      </div>
+      <details class="wc-fold" data-section="cx_disc"${ui.openSections.has("cx_disc") ? " open" : ""}><summary><span class="wc-row"><span class="wc-eyebrow">Discoveries</span><span class="wc-mono wc-mute">${discs.length}</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
+        ${discs.length ? `<div class="wc-ledger">${discs.map((d) => `<div class="wc-ledger-row wc-lazy"><div class="wc-ledger-main"><span class="wc-ledger-title">${esc(d.name)}</span>${d.description ? `<span class="wc-mute">${esc(d.description)}</span>` : ""}</div><span class="wc-tag">${esc(d.kind)}${d.alreadyInBagOrGear ? " · owned" : ""}</span></div>`).join("")}</div>` : `<div class="wc-mute">No item cards discovered yet.</div>`}</div></details>
     `;
   }
   if (ui.codexTab === "quests") {
     const quests = r.quests.filter((qu) => !q || qu.title.toLowerCase().includes(q));
-    return quests.length ? quests.map((qu) => `<div class="wc-tile">
-              <div class="wc-head"><span class="wc-title">${esc(qu.title)}</span><span class="wc-tag ${qu.status === "done" ? "ok" : qu.status === "failed" ? "danger" : "accent"}">${esc(qu.status ?? "active")}</span></div>
+    return quests.length ? quests.map((qu) => `<details class="wc-fold" data-section="quest_${esc(qu.title)}"${ui.openSections.has(`quest_${qu.title}`) ? " open" : ""}><summary><span class="wc-row"><span class="wc-title">${esc(qu.title)}</span><span class="wc-tag ${qu.status === "done" ? "ok" : qu.status === "failed" ? "danger" : "accent"}">${esc(qu.status ?? "active")}</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
               <div class="wc-stack" style="gap:4px">
                 ${qu.objectives.map((o) => `<div class="wc-subtle" style="display:flex;gap:7px;align-items:flex-start"><span class="wc-mono" style="color:${o.completed ? "var(--wc-ok)" : "var(--wc-text-mute)"}">${o.completed ? "✓" : "○"}</span><span>${esc(o.text)}${o.deadline ? ` <span class="wc-tag warn">by ${esc(o.deadline)}</span>` : ""}</span></div>`).join("")}
               </div>
               ${qu.rewards.length ? `<div class="wc-mute"><strong style="color:var(--wc-ok)">Rewards:</strong> ${esc(qu.rewards.join(", "))}</div>` : ""}
-              ${qu.penalties.length ? `<div class="wc-mute"><strong style="color:var(--wc-danger)">Penalty:</strong> ${esc(qu.penalties.join(", "))}</div>` : ""}
-            </div>`).join("") : `<div class="wc-tile wc-empty">No quests tracked yet.</div>`;
+              ${qu.penalties.length ? `<div class="wc-mute"><strong style="color:var(--wc-danger)">Penalty:</strong> ${esc(qu.penalties.join(", "))}</div>` : ""}</div></details>`).join("") : `<div class="wc-tile wc-empty">No quests tracked yet.</div>`;
   }
   if (ui.codexTab === "rpg") {
     return `
@@ -3254,19 +3263,15 @@ function renderCodexList(state, ui) {
         </div>
         ${r.effects.length ? `<div class="wc-row">${r.effects.map((e) => `<span class="wc-tag warn">${esc(e.name)}${e.durationMinutes !== null ? ` · ${esc(e.durationMinutes)}m` : ""}</span>`).join("")}</div>` : ""}
       </div>
-      <div class="wc-tile">
-        <div class="wc-head"><span class="wc-eyebrow">Equipment &amp; Skills</span></div>
+      <details class="wc-fold" data-section="cx_gear"${ui.openSections.has("cx_gear") ? " open" : ""}><summary><span class="wc-row"><span class="wc-eyebrow">Equipment &amp; Skills</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
         <div class="wc-ledger">
           <div class="wc-ledger-row"><span class="wc-mute">Weapons</span><span class="wc-subtle" style="text-align:right;color:var(--wc-text)">${esc(r.weapons.map((w) => w.raw).join(", ") || "—")}</span></div>
           <div class="wc-ledger-row"><span class="wc-mute">Armor</span><span class="wc-subtle" style="text-align:right;color:var(--wc-text)">${esc(r.armor.map((a) => a.raw).join(", ") || "—")}</span></div>
           <div class="wc-ledger-row"><span class="wc-mute">Accessories</span><span class="wc-subtle" style="text-align:right;color:var(--wc-text)">${esc(r.accessories.map((a) => a.raw).join(", ") || "—")}</span></div>
           <div class="wc-ledger-row"><span class="wc-mute">Skills</span><span class="wc-subtle" style="text-align:right;color:var(--wc-text)">${esc(r.skills.join(", ") || "—")}</span></div>
-        </div>
-      </div>
-      <div class="wc-tile">
-        <div class="wc-head"><span class="wc-eyebrow">Dice History</span><span class="wc-mono wc-mute">${r.diceHistory.length}</span></div>
-        ${r.diceHistory.length ? `<div class="wc-ledger">${[...r.diceHistory].reverse().slice(0, 15).map((d) => `<div class="wc-ledger-row wc-lazy"><div class="wc-ledger-main"><span class="wc-ledger-title">T${esc(d.turn)} · ${esc(d.who ?? "Roll")}</span><span class="wc-mute">${esc(d.action ?? "")}${d.dc !== null ? ` vs DC ${esc(d.dc)}` : ""}${d.verdict ? ` · ${esc(d.verdict)}` : ""}</span></div><span class="wc-tag ${d.arithmeticValid === false ? "danger" : d.natural === "critical" ? "ok" : d.natural === "fumble" ? "danger" : ""}">${esc(d.roll ?? "?")}${d.modifier !== null ? d.modifier >= 0 ? `+${d.modifier}` : d.modifier : ""} = ${esc(d.total ?? "?")}</span></div>`).join("")}</div>` : `<div class="wc-mute">No dice rolls recorded yet.</div>`}
-      </div>
+        </div></div></details>
+      <details class="wc-fold" data-section="cx_dice"${ui.openSections.has("cx_dice") ? " open" : ""}><summary><span class="wc-row"><span class="wc-eyebrow">Dice History</span><span class="wc-mono wc-mute">${r.diceHistory.length}</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
+        ${r.diceHistory.length ? `<div class="wc-ledger">${[...r.diceHistory].reverse().slice(0, 15).map((d) => `<div class="wc-ledger-row wc-lazy"><div class="wc-ledger-main"><span class="wc-ledger-title">T${esc(d.turn)} · ${esc(d.who ?? "Roll")}</span><span class="wc-mute">${esc(d.action ?? "")}${d.dc !== null ? ` vs DC ${esc(d.dc)}` : ""}${d.verdict ? ` · ${esc(d.verdict)}` : ""}</span></div><span class="wc-tag ${d.arithmeticValid === false ? "danger" : d.natural === "critical" ? "ok" : d.natural === "fumble" ? "danger" : ""}">${esc(d.roll ?? "?")}${d.modifier !== null ? d.modifier >= 0 ? `+${d.modifier}` : d.modifier : ""} = ${esc(d.total ?? "?")}</span></div>`).join("")}</div>` : `<div class="wc-mute">No dice rolls recorded yet.</div>`}</div></details>
     `;
   }
   if (ui.codexTab === "lore") {
@@ -3282,11 +3287,8 @@ function renderCodexList(state, ui) {
               </div>
               <span class="wc-mono wc-mute">${esc(l.mentions)}×</span>
             </div>`).join("")}</div></div>` : "";
-    const lumiCodexHtml = parsedCodex.length ? `<div class="wc-tile">
-          <div class="wc-head">
-            <span class="wc-eyebrow">From LumiBooks Codex</span>
-            <span class="wc-tag ok">${esc(parsedCodex.length)} read-only</span>
-          </div>
+    const lumiCodexHtml = parsedCodex.length ? `<details class="wc-fold" data-section="cx_lumi"${ui.openSections.has("cx_lumi") ? " open" : ""}><summary><span class="wc-row"><span class="wc-eyebrow">From LumiBooks Codex</span>
+            <span class="wc-tag ok">${esc(parsedCodex.length)} read-only</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
           <div class="wc-ledger">${parsedCodex.map((entry) => {
       const revealed = ui.revealedSpoilers.has(`wb_codex_${entry.id}`);
       const visibleFacts = entry.facts.filter((f) => !f.spoiler || revealed);
@@ -3300,8 +3302,7 @@ function renderCodexList(state, ui) {
                 ${visibleFacts.map((f) => `<div class="wc-mono wc-mute"><strong style="color:var(--wc-text-dim)">${esc(f.label)}:</strong> ${esc(f.value)}</div>`).join("")}
                 ${hiddenCount > 0 && !revealed ? `<button class="wc-link-btn" style="align-self:flex-start" data-action="toggle_spoiler" data-id="wb_codex_${esc(entry.id)}" type="button">Reveal ${hiddenCount} secret field${hiddenCount === 1 ? "" : "s"}</button>` : ""}
               </div>`;
-    }).join("")}</div>
-        </div>` : "";
+    }).join("")}</div></div></details>` : "";
     return weftLoreHtml || lumiCodexHtml ? `${weftLoreHtml}${lumiCodexHtml}` : `<div class="wc-tile wc-empty">No lore entries yet.</div>`;
   }
   if (ui.codexTab === "docs") {
@@ -3310,23 +3311,17 @@ function renderCodexList(state, ui) {
     if (!docs.length && !arts.length)
       return `<div class="wc-tile wc-empty">No documents or artifacts archived yet.</div>`;
     return [
-      ...docs.map((d) => `<div class="wc-tile wc-lazy"><div class="wc-head"><span class="wc-title">${esc(d.title ?? d.kind)}</span><span class="wc-tag accent">${esc(d.kind)}</span></div><pre class="wc-pre">${esc(d.content)}</pre></div>`),
-      ...arts.map((a) => `<div class="wc-tile wc-lazy"><div class="wc-head"><span class="wc-title">${esc(a.title ?? a.kind)}</span><span class="wc-tag">${esc(a.kind)}${a.containsMarkup ? " · inert" : ""}</span></div>${a.sender ? `<div class="wc-mute">From: ${esc(a.sender)}</div>` : ""}<pre class="wc-pre">${esc(a.content)}</pre></div>`)
+      ...docs.map((d) => `<details class="wc-fold" data-section="doc_${esc(d.title ?? d.kind)}"${ui.openSections.has(`doc_${d.title ?? d.kind}`) ? " open" : ""}><summary><span class="wc-row"><span class="wc-title">${esc(d.title ?? d.kind)}</span><span class="wc-tag accent">${esc(d.kind)}</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body"><pre class="wc-pre">${esc(d.content)}</pre></div></details>`),
+      ...arts.map((a) => `<details class="wc-fold" data-section="art_${esc(a.title ?? a.kind)}"${ui.openSections.has(`art_${a.title ?? a.kind}`) ? " open" : ""}><summary><span class="wc-row"><span class="wc-title">${esc(a.title ?? a.kind)}</span><span class="wc-tag">${esc(a.kind)}${a.containsMarkup ? " · inert" : ""}</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">${a.sender ? `<div class="wc-mute">From: ${esc(a.sender)}</div>` : ""}<pre class="wc-pre">${esc(a.content)}</pre></div></details>`)
     ].join("");
   }
   return `
-    <div class="wc-tile">
-      <div class="wc-head"><span class="wc-eyebrow">Phone Threads</span><span class="wc-mono wc-mute">${cm.phoneThreads.length}</span></div>
-      ${cm.phoneThreads.length ? `<div class="wc-ledger">${cm.phoneThreads.map((t) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:4px"><div class="wc-row-between"><span class="wc-ledger-title">${esc(t.contact)}</span><span class="wc-mono wc-mute">${t.messages.length} msg${t.battery !== null ? ` · ${esc(t.battery)}%` : ""}</span></div>${t.messages.slice(-4).map((m) => `<div class="wc-subtle"><span class="wc-mono wc-mute">${esc(m.direction)} ${esc(m.time ?? "")}</span> ${esc(m.text)}</div>`).join("")}</div>`).join("")}</div>` : `<div class="wc-mute">No phone messages archived.</div>`}
-    </div>
-    <div class="wc-tile">
-      <div class="wc-head"><span class="wc-eyebrow">Discord</span><span class="wc-mono wc-mute">${cm.discordChannels.length}</span></div>
-      ${cm.discordChannels.length ? `<div class="wc-ledger">${cm.discordChannels.map((ch) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:4px"><div class="wc-row-between"><span class="wc-ledger-title">#${esc(ch.name)}</span><span class="wc-mono wc-mute">${esc(ch.server ?? "")}${ch.onlineCount !== null ? ` · ${esc(ch.onlineCount)} on` : ""}</span></div>${ch.messages.slice(-4).map((m) => `<div class="wc-subtle"><strong style="color:var(--wc-text)">${esc(m.author ?? "?")}:</strong> ${esc(m.text)}</div>`).join("")}</div>`).join("")}</div>` : `<div class="wc-mute">No Discord channels archived.</div>`}
-    </div>
-    <div class="wc-tile">
-      <div class="wc-head"><span class="wc-eyebrow">Twitter</span><span class="wc-mono wc-mute">${cm.twitterPosts.length}</span></div>
-      ${cm.twitterPosts.length ? `<div class="wc-ledger">${cm.twitterPosts.map((p) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:3px"><div class="wc-ledger-title">${esc(p.author ?? "")} <span class="wc-mono wc-mute">${esc(p.handle ?? "")}</span></div><div class="wc-subtle" style="color:var(--wc-text)">${esc(p.text)}</div><div class="wc-mono wc-mute">${esc(p.metrics ?? "")} · ${p.replies.length} replies</div></div>`).join("")}</div>` : `<div class="wc-mute">No Twitter posts archived.</div>`}
-    </div>
+    <details class="wc-fold" data-section="cx_phone"${ui.openSections.has("cx_phone") ? " open" : ""}><summary><span class="wc-row"><span class="wc-eyebrow">Phone Threads</span><span class="wc-mono wc-mute">${cm.phoneThreads.length}</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
+      ${cm.phoneThreads.length ? `<div class="wc-ledger">${cm.phoneThreads.map((t) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:4px"><div class="wc-row-between"><span class="wc-ledger-title">${esc(t.contact)}</span><span class="wc-mono wc-mute">${t.messages.length} msg${t.battery !== null ? ` · ${esc(t.battery)}%` : ""}</span></div>${t.messages.slice(-4).map((m) => `<div class="wc-subtle"><span class="wc-mono wc-mute">${esc(m.direction)} ${esc(m.time ?? "")}</span> ${esc(m.text)}</div>`).join("")}</div>`).join("")}</div>` : `<div class="wc-mute">No phone messages archived.</div>`}</div></details>
+    <details class="wc-fold" data-section="cx_discord"${ui.openSections.has("cx_discord") ? " open" : ""}><summary><span class="wc-row"><span class="wc-eyebrow">Discord</span><span class="wc-mono wc-mute">${cm.discordChannels.length}</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
+      ${cm.discordChannels.length ? `<div class="wc-ledger">${cm.discordChannels.map((ch) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:4px"><div class="wc-row-between"><span class="wc-ledger-title">#${esc(ch.name)}</span><span class="wc-mono wc-mute">${esc(ch.server ?? "")}${ch.onlineCount !== null ? ` · ${esc(ch.onlineCount)} on` : ""}</span></div>${ch.messages.slice(-4).map((m) => `<div class="wc-subtle"><strong style="color:var(--wc-text)">${esc(m.author ?? "?")}:</strong> ${esc(m.text)}</div>`).join("")}</div>`).join("")}</div>` : `<div class="wc-mute">No Discord channels archived.</div>`}</div></details>
+    <details class="wc-fold" data-section="cx_twitter"${ui.openSections.has("cx_twitter") ? " open" : ""}><summary><span class="wc-row"><span class="wc-eyebrow">Twitter</span><span class="wc-mono wc-mute">${cm.twitterPosts.length}</span></span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
+      ${cm.twitterPosts.length ? `<div class="wc-ledger">${cm.twitterPosts.map((p) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:3px"><div class="wc-ledger-title">${esc(p.author ?? "")} <span class="wc-mono wc-mute">${esc(p.handle ?? "")}</span></div><div class="wc-subtle" style="color:var(--wc-text)">${esc(p.text)}</div><div class="wc-mono wc-mute">${esc(p.metrics ?? "")} · ${p.replies.length} replies</div></div>`).join("")}</div>` : `<div class="wc-mute">No Twitter posts archived.</div>`}</div></details>
   `;
 }
 function renderCodex(state, ui) {
@@ -3596,8 +3591,7 @@ function renderMore(state, ui) {
                ${state.conflicts.proposedFixes.length ? `<button class="wc-btn primary sm" data-action="merge_conflicts" type="button"${busy("merge_conflicts")}>Merge &amp; Fix All (${state.conflicts.proposedFixes.length})</button>` : ""}
              </div>` : ""}
 
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Sample Paragraph Preview</span>
+      <details class="wc-fold" data-section="set_preview"${open("set_preview")}><summary><span>Sample Paragraph Preview</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
         <div class="wc-group">
           <div class="wc-group-row col" style="gap:8px">
             <div class="wc-group-row-sub">Assembles only Weft&rsquo;s prose-shaping blocks with current dials (no history, card, or trackers).</div>
@@ -3606,7 +3600,7 @@ function renderMore(state, ui) {
             ${ui.samplePreviewText ? `<div class="wc-preview-box"><div class="wc-subtle" style="color:var(--wc-text);line-height:1.55">${esc(ui.samplePreviewText)}</div></div>` : ""}
           </div>
         </div>
-      </div>
+      </div></details>
 
       <div class="wc-group-wrap">
         <span class="wc-group-label">Live Preset Variables</span>
@@ -3637,8 +3631,7 @@ function renderMore(state, ui) {
         </div>
       </div>
 
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Chat Access</span>
+      <details class="wc-fold" data-section="set_access"${open("set_access")}><summary><span>Chat Access</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
         <div class="wc-group">
           <div class="wc-group-row">
             <div class="wc-group-row-main">
@@ -3687,10 +3680,9 @@ function renderMore(state, ui) {
             </div>
           </div>
         </div>
-      </div>
+      </div></details>
 
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Director Layout</span>
+      <details class="wc-fold" data-section="set_layout"${open("set_layout")}><summary><span>Director Layout</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
         <div class="wc-seg-grid">
           ${HOME_PRESETS.map((p) => `<button class="wc-btn sm${cfg.homeLayout.preset === p ? " active" : ""}" data-action="set_home_preset" data-preset="${p}" type="button">${p[0].toUpperCase() + p.slice(1)}</button>`).join("")}
         </div>
@@ -3703,10 +3695,9 @@ function renderMore(state, ui) {
               <input class="wc-switch" type="checkbox" data-action="toggle_home_card" data-card="${id}"${hiddenSet.has(id) ? "" : " checked"} aria-label="Toggle ${HOME_CARD_LABELS[id]}" />
             </div>`).join("")}
         </div>
-      </div>
+      </div></details>
 
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Composer Action Mode</span>
+      <details class="wc-fold" data-section="set_composer"${open("set_composer")}><summary><span>Composer Action Mode</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
         <div class="wc-group">
           <div class="wc-group-row col">
             <div class="wc-seg-pills" role="group" aria-label="Composer action mode">
@@ -3714,7 +3705,7 @@ function renderMore(state, ui) {
             </div>
           </div>
         </div>
-      </div>
+      </div></details>
     `;
   } else if (tab === "guide") {
     content = renderGuide(ui);
@@ -3765,8 +3756,7 @@ function renderMore(state, ui) {
         </div>
       </details>
 
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Backups</span>
+      <details class="wc-fold" data-section="set_backups"${open("set_backups")}><summary><span>Backups</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
         <div class="wc-row">
           <button class="wc-btn sm wc-btn-grow" data-action="export_backup" type="button">Export JSON</button>
           <button class="wc-btn sm wc-btn-grow" data-action="copy_diagnostics" type="button">${ICONS.copy} Diagnostics</button>
@@ -3785,10 +3775,9 @@ function renderMore(state, ui) {
             <button class="wc-btn sm primary" data-action="import_backup" type="button"${busy("import_backup")}>Validate &amp; Import</button>
           </div>
         </details>
-      </div>
+      </div></details>
 
-      <div class="wc-group-wrap">
-        <span class="wc-group-label">Reset Settings</span>
+      <details class="wc-fold" data-section="set_reset"${open("set_reset")}><summary><span>Reset Settings</span><span class="wc-chev">${ICONS.chevDown}</span></summary><div class="wc-fold-body">
         <div class="wc-group">
           <div class="wc-group-row">
             <div class="wc-group-row-main">
@@ -3801,7 +3790,7 @@ function renderMore(state, ui) {
             <button class="wc-btn sm ${ui.confirmResetSettings ? "danger" : ""} wc-btn-grow" data-action="reset_settings" type="button"${busy("reset_settings")}>${ui.confirmResetSettings ? "Tap again to confirm reset" : "Reset to Defaults"}</button>
           </div>
         </div>
-      </div>
+      </div></details>
 
       <details class="wc-fold" data-section="more_diag"${open("more_diag")}>
         <summary><span>Diagnostic Events</span><span class="wc-row"><span class="wc-mono wc-mute">${state.diagnostics.recent.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
@@ -4937,6 +4926,10 @@ ${text}` : text, { at: "end" });
         this.ui.homeView = target.dataset.sub;
         this.renderBody();
         return;
+      case "board_view":
+        this.ui.boardView = target.dataset.sub;
+        this.renderBody();
+        return;
       case "world_view":
         this.ui.worldView = target.dataset.sub;
         this.renderBody();
@@ -5693,9 +5686,13 @@ ${text}` : text, { at: "end" });
     const key = details?.dataset?.section;
     if (!details || !key)
       return;
-    if (details.open)
+    if (details.open) {
       this.ui.openSections.add(key);
-    else
+      details.parentElement?.querySelectorAll(":scope > details.wc-fold[open]").forEach((other) => {
+        if (other !== details)
+          other.open = false;
+      });
+    } else
       this.ui.openSections.delete(key);
   };
 }
