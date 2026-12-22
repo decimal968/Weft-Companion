@@ -38,7 +38,27 @@ export interface ActivePresetSnapshot {
   readings: VariableReading[];
   /** Flat convenience lookup by variable name for internal checks. */
   byName: Record<string, string | number>;
+  /** Optional min_depth detected on Weft's Tracker strip regex (for token-saving tip). */
+  trackerStripMinDepth?: number | null;
+  /** Backend-only raw DTO reference used to assemble Sample Paragraph Previews. */
+  rawPreset?: SpindlePresetDTO | null;
   error: string | null;
+}
+
+function readTrackerStripMinDepth(preset: SpindlePresetDTO): number | null {
+  const ext = (preset as { extensions?: { regex_scripts?: unknown } }).extensions;
+  const scripts = Array.isArray(ext?.regex_scripts) ? ext.regex_scripts : [];
+  for (const s of scripts) {
+    if (!s || typeof s !== "object") continue;
+    const rec = s as { name?: unknown; min_depth?: unknown; disabled?: unknown };
+    if (rec.disabled) continue;
+    const name = typeof rec.name === "string" ? rec.name.toLowerCase() : "";
+    if (name.includes("tracker") && name.includes("strip")) {
+      const depth = Number(rec.min_depth);
+      if (Number.isFinite(depth)) return depth;
+    }
+  }
+  return null;
 }
 
 export function extractWeftVersionHint(name: string | null | undefined): string | null {
@@ -69,6 +89,8 @@ export function snapshotFromPresetDTO(
     schema,
     readings,
     byName,
+    trackerStripMinDepth: readTrackerStripMinDepth(preset),
+    rawPreset: preset,
     error: null,
   };
 }

@@ -25,6 +25,7 @@ import {
   editManualCharacter,
   editManualRpg,
   editManualWorld,
+  isProvisionalCharacter,
   questDeadlines,
   setThreadStatus,
   setTimerStatus,
@@ -65,6 +66,7 @@ import {
   applyPresetVariableChanges,
   detectPresetConflicts,
   emptyPresetSnapshot,
+  generateSampleParagraph,
   readActivePresetSnapshot,
   restorePresetFromBackup,
   type ActivePresetSnapshot,
@@ -81,7 +83,11 @@ import {
   buildPreviouslyOnRecap,
   collectWorldPulse,
   diffCharacterMeters,
+  findLaggingItems,
+  repairTurnStateBlock,
   runPreTurnDirector,
+  runThreadCatchup,
+  runTidyMemory,
   snapshotCharacterMeters,
   type MeterDeltaEntry,
   type PreviouslyOnRecap,
@@ -133,6 +139,8 @@ export interface BackendStatePayload {
   directorQueue: ChatSessionRecord["meta"]["directorQueue"];
   lastRecall: ChatSessionRecord["meta"]["lastRecall"];
   recallLog: RecallLogEntry[];
+  provisionalCastIds: string[];
+  laggingCount: number;
   worldPulse: WorldPulseItem[];
   lastWorldTick: ChatSessionRecord["meta"]["lastWorldTick"];
   meterHistory: MeterDeltaEntry[];
@@ -170,6 +178,7 @@ export interface BackendStatePayload {
     decisions: boolean;
     presets: boolean;
     chat: boolean;
+    generation: boolean;
     decisionsV1: boolean;
   };
 }
@@ -495,6 +504,10 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       directorQueue: session.meta.directorQueue ?? [],
       lastRecall: session.meta.lastRecall ?? null,
       recallLog: session.meta.recallLog ?? [],
+      provisionalCastIds: session.story.cast.characters
+        .filter(c => isProvisionalCharacter(session.story, c))
+        .map(c => c.id),
+      laggingCount: findLaggingItems(session.story, 2).length,
       worldPulse: collectWorldPulse(session.story, {
         maxItems: 6,
         includeOnCooldown: true,
@@ -541,6 +554,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         decisions: Boolean(host.decisions?.evaluate),
         presets: Boolean(host.presets?.getActive),
         chat: Boolean(host.chat?.getMessages),
+        generation: Boolean(host.generation?.generate || host.generation?.generateQuiet),
         decisionsV1: caps.decisions,
       },
     };
@@ -1234,15 +1248,161 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           host.sendToFrontend({ type: "toast", level: "error", text: "Director Queue holds up to 5 notes." }, userId);
           return;
         }
+        const rawWhen = typeof payload.whenTurn === "number" && Number.isFinite(payload.whenTurn) && payload.whenTurn > 0
+          ? Math.floor(payload.whenTurn)
+          : undefined;
+        const rawTtl = typeof payload.ttl === "number" && Number.isFinite(payload.ttl) && payload.ttl >= 0
+          ? Math.min(20, Math.floor(payload.ttl))
+          : 1;
+        const nextTurn = session.story.turn + 1;
+        const status: "dormant" | "armed" =
+          typeof rawWhen === "number" && nextTurn < rawWhen ? "dormant" : "armed";
         session.meta.directorQueue.push({
           id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           text,
           kind,
           createdAt: new Date().toISOString(),
+          status,
+          ...(rawWhen ? { whenTurn: rawWhen } : {}),
+          ttl: rawTtl,
+          ...(rawTtl > 0 ? { remainingTurns: rawTtl } : {}),
         });
         await safeSaveSession(session, userId);
-        host.sendToFrontend({ type: "toast", level: "ok", text: "Queued for next turn (one-shot)." }, userId);
+        const toastMsg = status === "dormant"
+          ? `Scheduled for turn ${rawWhen}.`
+          : rawTtl === 0
+            ? "Added sticky directive."
+            : rawTtl > 1
+              ? `Queued for ${rawTtl} turns.`
+              : "Queued for next turn (one-shot).";
+        host.sendToFrontend({ type: "toast", level: "ok", text: toastMsg }, userId);
         pushUpdate(session, userId);
+        return;
+      }
+
+      case "repair_turn": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        let prose = typeof session.meta.lastAssistantProse === "string" ? session.meta.lastAssistantProse : "";
+        let sourceMsgId: string | undefined;
+        if (host.chat?.getMessages) {
+          try {
+            const list = await host.chat.getMessages(realId, effectiveUserId);
+            const lastAssistant = [...list].reverse().find(m => m.role === "assistant");
+            if (lastAssistant) {
+              const latest = getActiveMessageContent(lastAssistant);
+              if (latest.trim()) {
+                prose = latest;
+                sourceMsgId = lastAssistant.id;
+              }
+            }
+          } catch {
+            // Fall back to lastAssistantProse
+          }
+        }
+        const sourceId = sourceMsgId ?? `repair_${session.story.turn}_${Date.now()}`;
+        const res = await repairTurnStateBlock({
+          host,
+          story: session.story,
+          prose,
+          sourceId,
+          userId: effectiveUserId,
+          chatId: realId,
+        });
+        if (!res.ok || !res.story) {
+          host.sendToFrontend({ type: "toast", level: "error", text: res.error ?? "Repair failed." }, userId);
+          return;
+        }
+        session.story = res.story;
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({
+          type: "toast",
+          level: "ok",
+          text: `Repaired state block (T${session.story.turn}, ${res.attempts} pass${res.attempts > 1 ? "es" : ""}).`,
+        }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "catchup_threads": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        const lastSkip = session.story.world.timeskips[session.story.world.timeskips.length - 1];
+        const res = await runThreadCatchup({
+          host,
+          story: session.story,
+          spanLabel: lastSkip?.length ?? null,
+          userId: effectiveUserId,
+          chatId: realId,
+        });
+        if (!res.ok) {
+          host.sendToFrontend({ type: "toast", level: "error", text: res.error ?? "Catch-up failed." }, userId);
+          return;
+        }
+        if (res.applied > 0) {
+          session.story = res.story;
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({
+            type: "toast",
+            level: "ok",
+            text: `Updated ${res.applied} lagging thread${res.applied > 1 ? "s" : ""}.`,
+          }, userId);
+          pushUpdate(session, userId);
+        } else {
+          host.sendToFrontend({ type: "toast", level: "info", text: "No lagging threads needed updates." }, userId);
+        }
+        return;
+      }
+
+      case "tidy_memory": {
+        const realId = requireChat();
+        if (!realId) return;
+        const scope = payload.scope === "seeds" ? "seeds" : "lore";
+        const session = await store.getSession(realId);
+        const res = await runTidyMemory({
+          host,
+          story: session.story,
+          scope,
+          userId: effectiveUserId,
+          chatId: realId,
+        });
+        if (!res.ok) {
+          host.sendToFrontend({ type: "toast", level: "error", text: res.error ?? "Tidy failed." }, userId);
+          return;
+        }
+        if (res.merged > 0) {
+          session.story = res.story;
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({
+            type: "toast",
+            level: "ok",
+            text: `Merged ${res.merged} duplicate ${scope === "seeds" ? "seed" : "lore"} entr${res.merged > 1 ? "ies" : "y"}.`,
+          }, userId);
+          pushUpdate(session, userId);
+        } else {
+          host.sendToFrontend({ type: "toast", level: "info", text: `No duplicate ${scope} entries found.` }, userId);
+        }
+        return;
+      }
+
+      case "generate_sample_preview": {
+        const realId = isRealChatId(chatId) ? chatId : undefined;
+        const preset = getCachedPreset(realId ?? "");
+        const res = await generateSampleParagraph({
+          host,
+          preset: preset.rawPreset ?? null,
+          presetVars: preset.byName,
+          userId: effectiveUserId,
+          chatId: realId,
+        });
+        host.sendToFrontend({
+          type: "sample_preview",
+          ok: res.ok,
+          text: res.text,
+          error: res.error,
+        }, userId);
         return;
       }
 

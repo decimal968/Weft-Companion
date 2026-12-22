@@ -149,6 +149,12 @@ export function setup(ctx: SpindleFrontendHost): () => void {
       shell?.setDecisionTest(Boolean(payload.ok), String(payload.message ?? ""));
     } else if (type === "prompt_preview" && payload.preview) {
       shell?.setPromptPreview(payload.preview as Parameters<WeftJournalShell["setPromptPreview"]>[0]);
+    } else if (type === "sample_preview") {
+      shell?.setSamplePreview(
+        Boolean(payload.ok),
+        String(payload.text ?? ""),
+        payload.error ? String(payload.error) : null,
+      );
     } else if (type === "backup_export" && typeof payload.json === "string") {
       shell?.exportBackupJson(payload.json);
     }

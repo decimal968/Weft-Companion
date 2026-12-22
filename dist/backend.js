@@ -123,6 +123,67 @@ class CoalescedWork {
     return this.flights.has(key);
   }
 }
+function extractGenText(raw) {
+  if (typeof raw === "string")
+    return raw;
+  if (!raw || typeof raw !== "object")
+    return "";
+  const rec = raw;
+  for (const key of ["content", "text", "response", "output", "message"]) {
+    const val = rec[key];
+    if (typeof val === "string" && val.trim())
+      return val;
+    if (val && typeof val === "object" && typeof val.content === "string") {
+      return val.content;
+    }
+  }
+  return "";
+}
+async function runQuietGeneration(host, opts) {
+  const gen = host.generation;
+  if (!gen || typeof gen.generate !== "function" && typeof gen.generateQuiet !== "function") {
+    return { ok: false, text: "", error: "GENERATION_UNAVAILABLE" };
+  }
+  const messages = [
+    { role: "system", content: opts.system },
+    { role: "user", content: opts.user }
+  ];
+  const parameters = {
+    max_tokens: opts.maxTokens ?? 1024,
+    temperature: opts.temperature ?? 0.2,
+    ...opts.extraParameters ?? {}
+  };
+  try {
+    const raw = await withDeadline((signal) => {
+      if (typeof gen.generate === "function") {
+        return gen.generate({
+          type: "quiet",
+          messages,
+          parameters,
+          ...opts.userId ? { userId: opts.userId } : {},
+          ...opts.chatId ? { chatId: opts.chatId } : {}
+        }, { signal });
+      }
+      return gen.generateQuiet({
+        messages,
+        parameters,
+        ...opts.userId ? { userId: opts.userId } : {},
+        ...opts.chatId ? { chatId: opts.chatId } : {}
+      }, { signal });
+    }, {
+      timeoutMs: opts.timeoutMs ?? 25000,
+      signal: opts.signal,
+      timeoutMessage: "Generation timed out"
+    });
+    return { ok: true, text: extractGenText(raw), error: null };
+  } catch (err) {
+    return {
+      ok: false,
+      text: "",
+      error: err instanceof Error ? err.message : "GENERATION_FAILED"
+    };
+  }
+}
 // src/v4/foundation/preset.ts
 var VARIABLE_KINDS = new Set([
   "select",
@@ -1305,6 +1366,71 @@ function publicCharacterView(character) {
     lastUpdatedTurn: copy.lastUpdatedTurn,
     lastPresentTurn: copy.lastPresentTurn,
     lastOffscreenTurn: copy.lastOffscreenTurn
+  };
+}
+// src/v4/engine/castHygiene.ts
+var PROVISIONAL_GRACE_TURNS = 3;
+function hasCastAttachments(story, char) {
+  if (char.pinned)
+    return true;
+  if (char.locks.bond || char.locks.spark || char.locks.heat)
+    return true;
+  if (char.meters.bond || char.meters.spark || char.meters.heat)
+    return true;
+  if (char.addresses.length > 0 || char.rawAddresses.length > 0)
+    return true;
+  if (char.roles.length > 0)
+    return true;
+  if (char.want || char.secret || char.thought || char.activity)
+    return true;
+  const needles = [char.name, ...char.aliases].map((n) => n.trim().toLowerCase()).filter((n) => n.length >= 2);
+  if (needles.length === 0)
+    return false;
+  const mentions = (text) => {
+    if (!text)
+      return false;
+    const low = text.toLowerCase();
+    return needles.some((n) => low.includes(n));
+  };
+  if (story.world.threads.some((t) => t.status === "active" && mentions(t.text)))
+    return true;
+  if (story.world.seeds.some((s) => s.status === "active" && (mentions(s.label) || mentions(s.detail))))
+    return true;
+  if (story.world.timers.some((t) => t.status === "active" && (mentions(t.label) || mentions(t.detail))))
+    return true;
+  return false;
+}
+function isProvisionalCharacter(story, char) {
+  if (char.presence === "present")
+    return false;
+  if (char.firstSeenTurn !== char.lastUpdatedTurn)
+    return false;
+  return !hasCastAttachments(story, char);
+}
+function sweepProvisionalCast(story, graceTurns = PROVISIONAL_GRACE_TURNS) {
+  const now = story.turn;
+  const kept = [];
+  const removed = [];
+  for (const char of story.cast.characters) {
+    const age = Math.max(0, now - char.firstSeenTurn);
+    if (age > graceTurns && isProvisionalCharacter(story, char)) {
+      removed.push(char.name);
+      continue;
+    }
+    kept.push(char);
+  }
+  if (removed.length === 0) {
+    return { story, removed };
+  }
+  return {
+    story: {
+      ...story,
+      cast: {
+        ...story.cast,
+        characters: kept
+      }
+    },
+    removed
   };
 }
 // src/v4/parsers/markup.ts
@@ -3901,6 +4027,13 @@ var SURPRISE_SOURCE_KEYS = [
   "setting",
   "mishap"
 ];
+var FLOATING_TAB_IDS = [
+  "home",
+  "cast",
+  "world",
+  "codex",
+  "more"
+];
 function normalizePromptPlacement(raw) {
   const rec = isRecord(raw) ? raw : {};
   const role = rec.role === "user" || rec.role === "assistant" ? rec.role : "system";
@@ -3960,6 +4093,7 @@ function createDefaultConfig() {
     composerSendMode: "insert",
     autoRevealSpoilers: false,
     floatingButton: true,
+    floatingTabs: [...FLOATING_TAB_IDS],
     touchScrollMode: "auto",
     promptDelivery: {
       delivery: "injection",
@@ -4132,6 +4266,19 @@ function normalizeConfig(raw) {
     base.autoRevealSpoilers = raw.autoRevealSpoilers;
   if (typeof raw.floatingButton === "boolean")
     base.floatingButton = raw.floatingButton;
+  if (Array.isArray(raw.floatingTabs)) {
+    const valid = new Set(FLOATING_TAB_IDS);
+    const seen = new Set;
+    const next = [];
+    for (const item of raw.floatingTabs) {
+      if (typeof item === "string" && valid.has(item) && !seen.has(item)) {
+        seen.add(item);
+        next.push(item);
+      }
+    }
+    if (next.length > 0)
+      base.floatingTabs = next;
+  }
   if (raw.touchScrollMode === "auto" || raw.touchScrollMode === "native" || raw.touchScrollMode === "guarded") {
     base.touchScrollMode = raw.touchScrollMode;
   }
@@ -5666,6 +5813,24 @@ function buildSourceId(messageId, swipeId, fallbackId) {
   return typeof swipeId === "number" && swipeId >= 0 ? `${base}:sw${swipeId}` : base;
 }
 // src/v4/bridge/presetBridge.ts
+function readTrackerStripMinDepth(preset) {
+  const ext = preset.extensions;
+  const scripts = Array.isArray(ext?.regex_scripts) ? ext.regex_scripts : [];
+  for (const s of scripts) {
+    if (!s || typeof s !== "object")
+      continue;
+    const rec = s;
+    if (rec.disabled)
+      continue;
+    const name = typeof rec.name === "string" ? rec.name.toLowerCase() : "";
+    if (name.includes("tracker") && name.includes("strip")) {
+      const depth = Number(rec.min_depth);
+      if (Number.isFinite(depth))
+        return depth;
+    }
+  }
+  return null;
+}
 function extractWeftVersionHint(name) {
   if (!name)
     return null;
@@ -5690,6 +5855,8 @@ function snapshotFromPresetDTO(preset, source) {
     schema,
     readings,
     byName,
+    trackerStripMinDepth: readTrackerStripMinDepth(preset),
+    rawPreset: preset,
     error: null
   };
 }
@@ -6076,6 +6243,18 @@ function detectPresetConflicts(snapshot, config) {
       fix: null
     });
   }
+  if (typeof snapshot.trackerStripMinDepth === "number" && snapshot.trackerStripMinDepth >= 5) {
+    conflicts.push({
+      id: "tracker_min_depth_tip",
+      severity: "info",
+      title: `Tracker regex keeps ${snapshot.trackerStripMinDepth} old blocks in context`,
+      detail: `Weft's "Tracker (strip older from AI context)" regex has min_depth >= 5. Lowering it to 2\u20133 in the preset editor can save tokens each turn while keeping the latest worked example.`,
+      variableName: null,
+      currentValue: snapshot.trackerStripMinDepth,
+      recommendedValue: 3,
+      fix: null
+    });
+  }
   const proposedFixes = conflicts.map((c) => c.fix).filter((f) => f !== null && f.name !== "relations" && f.name !== "tracker_mode");
   return {
     compatible: !conflicts.some((c) => c.severity === "conflict"),
@@ -6084,6 +6263,239 @@ function detectPresetConflicts(snapshot, config) {
     hasNpcLives: snapshot.hasNpcLives,
     conflicts,
     proposedFixes
+  };
+}
+// src/v4/bridge/samplePreview.ts
+var WEFT_SAMPLE_BLOCK_IDS = [
+  "b5d3a2e7-5ecc-5fa2-bd26-e212654d6cdd",
+  "f775973b-bad4-54db-aa41-c283e42c9c39",
+  "c3e8d8a9-45ca-5cdc-9fdf-6abd332178c2",
+  "c5aaaad5-79be-5fb2-9df1-9707cfcf1db8",
+  "d9181f2a-9adb-5bde-8edd-ab027762b4eb",
+  "c38934c9-af27-5a94-ac5a-a56bb6bbba2a",
+  "15c78385-1cff-5d37-bf91-ebe5c5f88660",
+  "4b6bace9-66ef-5647-be42-7d1740ec626c",
+  "4a48a901-5b7e-527a-ab23-5c120c94d492"
+];
+var WEFT_SAMPLE_BLOCK_NAMES = new Set([
+  "story dials",
+  "prose",
+  "dialogue",
+  "pacing",
+  "characters",
+  "relationship pace",
+  "forms of address",
+  "ban list",
+  "realism"
+]);
+function resolveSimpleVars(text, vars) {
+  return text.replace(/\{\{var::([a-zA-Z0-9_]+)\}\}/g, (_m, key) => vars[key] !== undefined && vars[key] !== null ? String(vars[key]) : "").replace(/\{\{user\}\}/g, "You").replace(/\{\{char\}\}/g, "Mara").replace(/\{\{if::[^}]*\}\}/g, "").replace(/\{\{\/if\}\}/g, "").replace(/\{\{else\}\}/g, "").replace(/\n{3,}/g, `
+
+`).trim();
+}
+function assembleWeftSampleSystemPrompt(preset, vars) {
+  const blocks = preset && Array.isArray(preset.blocks) ? preset.blocks : preset && Array.isArray(preset.prompts) ? preset.prompts : [];
+  const idSet = new Set(WEFT_SAMPLE_BLOCK_IDS);
+  const picked = [];
+  for (const b of blocks) {
+    if (!b || b.enabled === false || typeof b.content !== "string")
+      continue;
+    const bid = b.identifier || b.id || "";
+    const nm = String(b.name ?? "").trim().toLowerCase();
+    if (!idSet.has(bid) && !WEFT_SAMPLE_BLOCK_NAMES.has(nm))
+      continue;
+    const resolved = resolveSimpleVars(b.content, vars);
+    if (resolved)
+      picked.push(resolved);
+  }
+  if (picked.length === 0) {
+    const dialSummary = Object.entries(vars).filter(([, v]) => String(v).trim() !== "").slice(0, 14).map(([k, v]) => `- ${k}: ${v}`).join(`
+`);
+    picked.push(`Write literary, grounded slow-burn interactive fiction obeying these active dials:
+${dialSummary}`);
+  }
+  return picked.join(`
+
+`).slice(0, 7500);
+}
+async function generateSampleParagraph(opts) {
+  const system = assembleWeftSampleSystemPrompt(opts.preset, opts.presetVars);
+  const user = "Write ONE standalone sample paragraph (80\u2013110 words) of a quiet, charged moment between two acquaintances meeting in a rainy doorway \u2014 purely to demonstrate the voice, pacing, and dialogue style above. No tags, no tracker, no choices, no preamble.";
+  const res = await runQuietGeneration(opts.host, {
+    system,
+    user,
+    maxTokens: 320,
+    temperature: 0.75,
+    timeoutMs: 25000,
+    userId: opts.userId,
+    chatId: opts.chatId
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      text: "",
+      error: res.error === "GENERATION_UNAVAILABLE" ? "Host generation API is unavailable for Sample Preview." : res.error
+    };
+  }
+  const clean = res.text.replace(/<(think|thought|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, "").trim();
+  return { ok: Boolean(clean), text: clean, error: clean ? null : "Model returned an empty sample." };
+}
+// src/v4/director/blockRepair.ts
+var THINK_TAGS_RE = /<(think|thought|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi;
+var CODE_FENCE_RE = /```(?:xml|html|txt|text)?\s*([\s\S]*?)```/gi;
+var WORLD_STATE_RE = /<World_State\b[^>]*>[\s\S]*?<\/World_State>/i;
+var RELATIONS_RE = /<Relations\b[^>]*>[\s\S]*?<\/Relations>/i;
+function stripReasoningAndFences(raw) {
+  const withoutThink = String(raw ?? "").replace(THINK_TAGS_RE, "").trim();
+  const unwrapped = withoutThink.replace(CODE_FENCE_RE, "$1").trim();
+  return unwrapped;
+}
+function extractWeftBlocks(raw) {
+  const cleaned = stripReasoningAndFences(raw);
+  const wsMatch = cleaned.match(WORLD_STATE_RE);
+  const relMatch = cleaned.match(RELATIONS_RE);
+  const worldState = wsMatch ? wsMatch[0].trim() : null;
+  const relations = relMatch ? relMatch[0].trim() : null;
+  const parts = [worldState, relations].filter((p) => Boolean(p));
+  return {
+    combined: parts.join(`
+`),
+    worldState,
+    relations
+  };
+}
+function hasWeftStateBlock(content) {
+  return WORLD_STATE_RE.test(content) || RELATIONS_RE.test(content);
+}
+var WEFT_REPAIR_SYSTEM_PROMPT = [
+  "You are the STATE-BLOCK RECOVERY pass for Weft Slow Burn v1.4.1.",
+  "The latest reply dropped its machine-readable state block. Read the PROSE and PRIOR CONTEXT,",
+  "then reconstruct ONLY the exact XML blocks below \u2014 no preamble, no commentary, no code fence.",
+  "Use EXACT Weft v1.4.1 tags:",
+  '<World_State th="crimson" st="card">',
+  "<clock>[Weekday, D Mon, HH:MM \u2014 advance forward from prior clock; never go backward]</clock>",
+  "<place>[place | area]</place>",
+  "<weather>[weather, temperature, light]</weather>",
+  "<pc>",
+  "name: [PC name]",
+  "outfit: [clothing and state of dress]",
+  "pos: [posture and location]",
+  "cond: [visible condition]",
+  "carry: [items on hand]",
+  "</pc>",
+  "<npc>",
+  "name: [NPC name]",
+  "mood: [1-3 words]",
+  "think: [first-person inner thought, no quotes]",
+  "outfit: [clothing]",
+  "pos: [where, posture, action]",
+  "want: [scene goal]",
+  "bond: [0-100] | [stage word]",
+  "spark: [0-100] | [stage word]",
+  "</npc>",
+  "<off>[Away NPC: where/activity | bond N | spark N]</off>",
+  "<thread>[open tension or unanswered question]</thread>",
+  "<seed>[foreshadowing: what it hints at: turns]</seed>",
+  "<timer>[action/inaction: consequence: turns left]</timer>",
+  "</World_State>",
+  "Include <Relations><rp>...</rp></Relations> only if relationship roles or forms of address changed or were established.",
+  "Only include real named characters present in the prose or prior context. Invent nothing unsupported by the prose."
+].join(`
+`);
+function buildRepairUserPrompt(story, prose) {
+  const present = story.cast.characters.filter((c) => c.presence === "present").map((c) => {
+    const meters = [
+      c.meters.bond ? `bond ${c.meters.bond.value}` : "",
+      c.meters.spark ? `spark ${c.meters.spark.value}` : ""
+    ].filter(Boolean).join(", ");
+    return meters ? `${c.name} (${meters})` : c.name;
+  });
+  const away = story.cast.characters.filter((c) => c.presence === "offscreen").slice(0, 6).map((c) => c.name);
+  const threads = story.world.threads.filter((t) => t.status === "active").slice(0, 6).map((t) => t.text);
+  return [
+    "PRIOR CONTEXT:",
+    `- Turn: ${story.turn}`,
+    `- Clock: ${story.world.clock?.raw ?? "unknown"}`,
+    `- Place: ${story.world.place?.raw ?? "unknown"}`,
+    `- PC: ${story.cast.playerName ?? story.world.player.name ?? "unknown"}`,
+    ...present.length ? [`- Present NPCs: ${present.join("; ")}`] : [],
+    ...away.length ? [`- Away NPCs: ${away.join(", ")}`] : [],
+    ...threads.length ? [`- Open threads: ${threads.join(" | ")}`] : [],
+    "",
+    "PROSE TO RECOVER:",
+    prose.trim().slice(0, 8000)
+  ].join(`
+`);
+}
+async function repairTurnStateBlock(opts) {
+  const prose = opts.prose.trim();
+  if (!prose) {
+    return { ok: false, repairedBlock: null, story: null, attempts: 0, error: "No prose found for the latest reply." };
+  }
+  if (hasWeftStateBlock(prose)) {
+    return { ok: false, repairedBlock: null, story: null, attempts: 0, error: "Latest reply already contains a Weft state block." };
+  }
+  const user = buildRepairUserPrompt(opts.story, prose);
+  const budgets = [
+    { maxTokens: 900, temperature: 0.1 },
+    { maxTokens: 2200, temperature: 0.15 }
+  ];
+  let lastError = null;
+  for (let i = 0;i < budgets.length; i++) {
+    const res = await runQuietGeneration(opts.host, {
+      system: WEFT_REPAIR_SYSTEM_PROMPT,
+      user,
+      maxTokens: budgets[i].maxTokens,
+      temperature: budgets[i].temperature,
+      timeoutMs: 30000,
+      userId: opts.userId,
+      chatId: opts.chatId
+    });
+    if (!res.ok) {
+      if (res.error === "GENERATION_UNAVAILABLE") {
+        return {
+          ok: false,
+          repairedBlock: null,
+          story: null,
+          attempts: i + 1,
+          error: "Host generation API is unavailable for Repair Turn."
+        };
+      }
+      lastError = res.error;
+      continue;
+    }
+    const extracted = extractWeftBlocks(res.text);
+    if (!extracted.worldState && !extracted.relations) {
+      lastError = "Model reply did not include a valid <World_State> block.";
+      continue;
+    }
+    const parsed = parseWeftTurn(extracted.combined);
+    const reconciled = reconcileStoryTurn(opts.story, parsed, opts.story.turn + 1, {
+      sourceId: `${opts.sourceId}:repaired`
+    });
+    if (!reconciled.applied) {
+      return {
+        ok: false,
+        repairedBlock: extracted.combined,
+        story: null,
+        attempts: i + 1,
+        error: "Repaired block was already applied."
+      };
+    }
+    return {
+      ok: true,
+      repairedBlock: extracted.combined,
+      story: reconciled.state,
+      attempts: i + 1,
+      error: null
+    };
+  }
+  return {
+    ok: false,
+    repairedBlock: null,
+    story: null,
+    attempts: budgets.length,
+    error: lastError ?? "Could not reconstruct state block from prose."
   };
 }
 // src/v4/director/chronicle.ts
@@ -6271,6 +6683,172 @@ function rollVerifiedChoice(actionId, kind, randomInt) {
     natural: resolved.natural,
     directive
   };
+}
+// src/v4/director/factMerge.ts
+var FACT_MERGE_SYSTEM_PROMPT = [
+  "You reconcile a roleplay story's tracked entries (lore definitions or foreshadow seeds).",
+  "Group ONLY entries that state the SAME fact/seed phrased differently.",
+  "NEVER merge genuinely distinct entries even if they share a character name or topic.",
+  'Output STRICT JSON only: {"merge":[{"into":"<id to keep>","from":["<duplicate id>",...]}]}.',
+  "Use ids EXACTLY as given. Return an empty merge array when nothing is redundant."
+].join(`
+`);
+function buildFactMergePrompt(label, entries) {
+  const list = entries.map((e, i) => `${i + 1}. [${e.id}] ${e.text}`).join(`
+`);
+  return `${label}
+${list}
+
+Return the merge groups as JSON.`;
+}
+function parseFactMergeReply(raw) {
+  const cleaned = String(raw ?? "").replace(/<(think|thought|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/```(?:json)?\s*([\s\S]*?)```/gi, "$1").trim();
+  let v = null;
+  try {
+    v = JSON.parse(cleaned);
+  } catch {
+    const m = cleaned.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+    if (m) {
+      try {
+        v = JSON.parse(m[0]);
+      } catch {
+        return null;
+      }
+    }
+  }
+  const arr = Array.isArray(v) ? v : v && typeof v === "object" && Array.isArray(v.merge) ? v.merge : null;
+  if (!arr)
+    return null;
+  const out = [];
+  for (const g of arr) {
+    if (!g || typeof g !== "object")
+      continue;
+    const into = String(g.into ?? "").trim();
+    const from = Array.isArray(g.from) ? g.from.map((x) => String(x).trim()).filter(Boolean) : [];
+    if (into && from.length)
+      out.push({ into, from });
+  }
+  return out;
+}
+function validateFactMerges(groups, existingIds) {
+  if (!groups)
+    return [];
+  const known = new Set(existingIds);
+  const consumed = new Set;
+  const out = [];
+  for (const g of groups) {
+    if (!known.has(g.into) || consumed.has(g.into))
+      continue;
+    const from = [];
+    for (const fid of g.from) {
+      if (known.has(fid) && fid !== g.into && !consumed.has(fid)) {
+        from.push(fid);
+        consumed.add(fid);
+      }
+    }
+    if (from.length) {
+      consumed.add(g.into);
+      out.push({ into: g.into, from });
+    }
+  }
+  return out;
+}
+function applyLoreMerges(story, groups) {
+  if (groups.length === 0)
+    return { story, merged: 0 };
+  const drop = new Set;
+  const byKey = new Map(story.codex.lore.map((l) => [l.key, l]));
+  const extras = new Map;
+  const mentions = new Map;
+  for (const g of groups) {
+    const keep = byKey.get(g.into);
+    if (!keep)
+      continue;
+    const alt = new Set(keep.alternatives);
+    let totalMentions = keep.mentions;
+    for (const fid of g.from) {
+      const src = byKey.get(fid);
+      if (!src)
+        continue;
+      alt.add(src.term);
+      for (const a of src.alternatives)
+        alt.add(a);
+      totalMentions += src.mentions;
+      drop.add(fid);
+    }
+    alt.delete(keep.term);
+    extras.set(g.into, [...alt].slice(0, 8));
+    mentions.set(g.into, totalMentions);
+  }
+  if (drop.size === 0)
+    return { story, merged: 0 };
+  const lore = story.codex.lore.filter((l) => !drop.has(l.key)).map((l) => extras.has(l.key) ? { ...l, alternatives: extras.get(l.key), mentions: mentions.get(l.key) } : l);
+  return {
+    story: { ...story, codex: { ...story.codex, lore } },
+    merged: drop.size
+  };
+}
+function applySeedMerges(story, groups) {
+  if (groups.length === 0)
+    return { story, merged: 0 };
+  const drop = new Set;
+  const byId = new Map(story.world.seeds.map((s) => [s.id, s]));
+  const detailMap = new Map;
+  for (const g of groups) {
+    const keep = byId.get(g.into);
+    if (!keep)
+      continue;
+    const notes = keep.detail ? [keep.detail] : [];
+    for (const fid of g.from) {
+      const src = byId.get(fid);
+      if (!src)
+        continue;
+      if (src.detail && !notes.includes(src.detail))
+        notes.push(src.detail);
+      drop.add(fid);
+    }
+    detailMap.set(g.into, notes.length ? notes.join(" \xB7 ").slice(0, 320) : keep.detail);
+  }
+  if (drop.size === 0)
+    return { story, merged: 0 };
+  const seeds = story.world.seeds.filter((s) => !drop.has(s.id)).map((s) => detailMap.has(s.id) ? { ...s, detail: detailMap.get(s.id) } : s);
+  return {
+    story: { ...story, world: { ...story.world, seeds } },
+    merged: drop.size
+  };
+}
+async function runTidyMemory(opts) {
+  const entries = opts.scope === "lore" ? opts.story.codex.lore.slice(0, 40).map((l) => ({
+    id: l.key,
+    text: `${l.term}${l.definition ? `: ${l.definition}` : ""}`
+  })) : opts.story.world.seeds.filter((s) => s.status === "active").slice(0, 40).map((s) => ({
+    id: s.id,
+    text: `${s.label}${s.detail ? `: ${s.detail}` : ""}`
+  }));
+  if (entries.length < 2) {
+    return { ok: true, story: opts.story, merged: 0, error: null };
+  }
+  const res = await runQuietGeneration(opts.host, {
+    system: FACT_MERGE_SYSTEM_PROMPT,
+    user: buildFactMergePrompt(opts.scope === "lore" ? "Lore entries:" : "Active seeds:", entries),
+    maxTokens: 600,
+    temperature: 0.1,
+    timeoutMs: 25000,
+    userId: opts.userId,
+    chatId: opts.chatId
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      story: opts.story,
+      merged: 0,
+      error: res.error === "GENERATION_UNAVAILABLE" ? "Host generation API is unavailable for Tidy." : res.error
+    };
+  }
+  const rawGroups = parseFactMergeReply(res.text);
+  const valid = validateFactMerges(rawGroups, entries.map((e) => e.id));
+  const applied = opts.scope === "lore" ? applyLoreMerges(opts.story, valid) : applySeedMerges(opts.story, valid);
+  return { ok: true, story: applied.story, merged: applied.merged, error: null };
 }
 // src/v4/director/guardrails.ts
 var LENGTH_CAPS = {
@@ -7548,15 +8126,30 @@ async function runPreTurnDirector(input) {
   let recallSource = "deterministic";
   if ((genType === "normal" || genType === "regenerate") && Array.isArray(session.meta.directorQueue) && session.meta.directorQueue.length > 0) {
     const queueLines = [];
-    for (const note of session.meta.directorQueue.slice(0, 5)) {
+    let allOneShot = true;
+    for (const note of session.meta.directorQueue) {
+      if (queueLines.length >= 5)
+        break;
+      if (note.status === "done")
+        continue;
+      if (typeof note.whenTurn === "number" && session.story.turn + 1 < note.whenTurn) {
+        note.status = "dormant";
+        continue;
+      }
+      if (note.status === "dormant") {
+        note.status = "armed";
+      }
       const clean = note.text.trim();
       if (!clean)
         continue;
+      if (note.ttl !== undefined && note.ttl !== 1)
+        allOneShot = false;
       queueLines.push(`- ${clean}`);
       consumedDirectorNoteIds.push(note.id);
     }
     if (queueLines.length > 0) {
-      directiveLines.push(`[Director Queue \xB7 This Turn Only]
+      const header = allOneShot ? "[Director Queue \xB7 This Turn Only]" : "[Director Queue]";
+      directiveLines.push(`${header}
 ${queueLines.join(`
 `)}`);
     }
@@ -8055,13 +8648,16 @@ function buildDirectorPreview(session, config, presetVars = {}) {
     sections.push({ name: "Scene state header", chars: compactState.length, conditional: false });
   }
   if (Array.isArray(session.meta.directorQueue) && session.meta.directorQueue.length > 0) {
-    const queueLines = session.meta.directorQueue.slice(0, 5).map((n) => n.text.trim()).filter(Boolean).map((t) => `- ${t}`);
-    if (queueLines.length > 0) {
-      const qBlock = `[Director Queue \xB7 This Turn Only]
-${queueLines.join(`
+    const nextTurn = session.story.turn + 1;
+    const eligible = session.meta.directorQueue.filter((n) => n.status !== "done" && (typeof n.whenTurn !== "number" || nextTurn >= n.whenTurn) && n.text.trim()).slice(0, 5);
+    if (eligible.length > 0) {
+      const allOneShot = eligible.every((n) => n.ttl === undefined || n.ttl === 1);
+      const header = allOneShot ? "[Director Queue \xB7 This Turn Only]" : "[Director Queue]";
+      const qBlock = `${header}
+${eligible.map((n) => `- ${n.text.trim()}`).join(`
 `)}`;
       directiveLines.push(qBlock);
-      sections.push({ name: `Director Queue (${queueLines.length})`, chars: qBlock.length, conditional: false });
+      sections.push({ name: `Director Queue (${eligible.length})`, chars: qBlock.length, conditional: false });
     }
   }
   if (config.features.autoCorrect && config.ownership.audits !== "disabled") {
@@ -8170,7 +8766,7 @@ async function runPostTurnPipeline(input) {
       metersAdjusted: 0
     };
   }
-  session.story = reconciled.state;
+  session.story = sweepProvisionalCast(reconciled.state).story;
   session.auditFlags = session.auditFlags.filter((f) => f.turn < nextTurn);
   const weftDeltas = diffCharacterMeters(metersBeforeWeft, session.story, nextTurn, "weft");
   if (weftDeltas.length > 0) {
@@ -8191,7 +8787,22 @@ async function runPostTurnPipeline(input) {
   }
   if (input.consumedDirectorNoteIds && input.consumedDirectorNoteIds.length > 0 && Array.isArray(session.meta.directorQueue)) {
     const consumedSet = new Set(input.consumedDirectorNoteIds);
-    session.meta.directorQueue = session.meta.directorQueue.filter((n) => !consumedSet.has(n.id));
+    const nextQueue = [];
+    for (const note of session.meta.directorQueue) {
+      if (!consumedSet.has(note.id)) {
+        nextQueue.push(note);
+        continue;
+      }
+      if (note.ttl === 0) {
+        nextQueue.push({ ...note, status: "armed" });
+        continue;
+      }
+      const remaining = (typeof note.remainingTurns === "number" ? note.remainingTurns : note.ttl ?? 1) - 1;
+      if (remaining > 0) {
+        nextQueue.push({ ...note, status: "armed", remainingTurns: remaining });
+      }
+    }
+    session.meta.directorQueue = nextQueue;
   }
   if (input.sceneMode === "intimate") {
     session.meta.intimacyTurnCount = (session.meta.intimacyTurnCount ?? 0) + 1;
@@ -8545,6 +9156,161 @@ async function runPostTurnPipeline(input) {
     metersAdjusted
   };
 }
+// src/v4/director/threadCatchup.ts
+function findLaggingItems(story, minGapTurns = 2) {
+  const now = story.turn;
+  const hasTimeskip = story.world.timeskips.length > 0;
+  const threshold = hasTimeskip ? 1 : Math.max(1, minGapTurns);
+  const items = [];
+  for (const t of story.world.threads) {
+    if (t.status !== "active")
+      continue;
+    const gap = Math.max(0, now - t.lastSeenTurn);
+    if (gap >= threshold) {
+      items.push({
+        id: t.id,
+        kind: "thread",
+        label: t.text,
+        detail: null,
+        lastSeenTurn: t.lastSeenTurn,
+        gapTurns: gap
+      });
+    }
+  }
+  for (const s of story.world.seeds) {
+    if (s.status !== "active")
+      continue;
+    const gap = Math.max(0, now - s.lastSeenTurn);
+    if (gap >= threshold) {
+      items.push({
+        id: s.id,
+        kind: "seed",
+        label: s.label,
+        detail: s.detail,
+        lastSeenTurn: s.lastSeenTurn,
+        gapTurns: gap
+      });
+    }
+  }
+  return items.sort((a, b) => b.gapTurns - a.gapTurns || a.id.localeCompare(b.id)).slice(0, 8);
+}
+var CATCHUP_SYSTEM_PROMPT = [
+  "You author brief canon-locked catch-up beats for lagging plot threads and foreshadow seeds after elapsed story time.",
+  "CANON RULE: rely STRICTLY on the cast, locations, and thread descriptions provided below.",
+  "NEVER invent outside-canon characters, pregnancies, deaths, or facts not supported by this story.",
+  'Output STRICT JSON only: {"updates":[{"id":"<exact id>","note":"<1 crisp sentence of what plausibly progressed>"}]}.',
+  "Omit any item that should stay unchanged. No prose outside JSON."
+].join(`
+`);
+function buildCatchupUserPrompt(story, items, spanLabel) {
+  const cast = story.cast.characters.slice(0, 10).map((c) => `${c.name} (${c.presence}${c.activity ? `: ${c.activity}` : ""})`).join("; ");
+  const list = items.map((it) => `- [${it.id}] (${it.kind}, last T${it.lastSeenTurn}) ${it.label}${it.detail ? ` \u2014 ${it.detail}` : ""}`).join(`
+`);
+  return [
+    `Story Turn: ${story.turn} | Clock: ${story.world.clock?.raw ?? "unknown"} | Place: ${story.world.place?.raw ?? "unknown"}`,
+    ...spanLabel ? [`Elapsed Timeskip: ${spanLabel}`] : [],
+    ...cast ? [`Cast: ${cast}`] : [],
+    "",
+    "Lagging items:",
+    list
+  ].join(`
+`);
+}
+function parseCatchupReply(raw, items) {
+  const cleaned = String(raw ?? "").replace(/<(think|thought|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/```(?:json)?\s*([\s\S]*?)```/gi, "$1").trim();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const m = cleaned.match(/\{[\s\S]*\}/);
+    if (m) {
+      try {
+        parsed = JSON.parse(m[0]);
+      } catch {
+        return [];
+      }
+    }
+  }
+  const arr = parsed && typeof parsed === "object" && Array.isArray(parsed.updates) ? parsed.updates : [];
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const seen = new Set;
+  const out = [];
+  for (const row of arr) {
+    if (!row || typeof row !== "object")
+      continue;
+    const id = String(row.id ?? "").trim();
+    const note = String(row.note ?? "").trim().slice(0, 220);
+    const match = byId.get(id);
+    if (!match || !note || seen.has(id))
+      continue;
+    seen.add(id);
+    out.push({ id, kind: match.kind, note });
+  }
+  return out;
+}
+function applyCatchupUpdates(story, updates) {
+  if (updates.length === 0)
+    return { story, applied: 0 };
+  const map = new Map(updates.map((u) => [u.id, u.note]));
+  let applied = 0;
+  const threads = story.world.threads.map((t) => {
+    const note = map.get(t.id);
+    if (!note)
+      return t;
+    applied++;
+    return {
+      ...t,
+      text: `${t.text} [Catch-up T${story.turn}: ${note}]`.slice(0, 320),
+      lastSeenTurn: story.turn
+    };
+  });
+  const seeds = story.world.seeds.map((s) => {
+    const note = map.get(s.id);
+    if (!note)
+      return s;
+    applied++;
+    return {
+      ...s,
+      detail: s.detail ? `${s.detail} | T${story.turn}: ${note}`.slice(0, 320) : note,
+      lastSeenTurn: story.turn
+    };
+  });
+  if (applied === 0)
+    return { story, applied: 0 };
+  return {
+    story: {
+      ...story,
+      world: { ...story.world, threads, seeds }
+    },
+    applied
+  };
+}
+async function runThreadCatchup(opts) {
+  const items = findLaggingItems(opts.story, 2);
+  if (items.length === 0) {
+    return { ok: true, story: opts.story, applied: 0, error: null };
+  }
+  const res = await runQuietGeneration(opts.host, {
+    system: CATCHUP_SYSTEM_PROMPT,
+    user: buildCatchupUserPrompt(opts.story, items, opts.spanLabel),
+    maxTokens: 700,
+    temperature: 0.25,
+    timeoutMs: 25000,
+    userId: opts.userId,
+    chatId: opts.chatId
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      story: opts.story,
+      applied: 0,
+      error: res.error === "GENERATION_UNAVAILABLE" ? "Host generation API is unavailable for Catch-Up." : res.error
+    };
+  }
+  const updates = parseCatchupReply(res.text, items);
+  const next = applyCatchupUpdates(opts.story, updates);
+  return { ok: true, story: next.story, applied: next.applied, error: null };
+}
 // src/v4/backendHelpers.ts
 async function runPostTurnDirectorSafe(input) {
   try {
@@ -8805,6 +9571,8 @@ function attachWeftV4Backend(host) {
       directorQueue: session.meta.directorQueue ?? [],
       lastRecall: session.meta.lastRecall ?? null,
       recallLog: session.meta.recallLog ?? [],
+      provisionalCastIds: session.story.cast.characters.filter((c) => isProvisionalCharacter(session.story, c)).map((c) => c.id),
+      laggingCount: findLaggingItems(session.story, 2).length,
       worldPulse: collectWorldPulse(session.story, {
         maxItems: 6,
         includeOnCooldown: true,
@@ -8851,6 +9619,7 @@ function attachWeftV4Backend(host) {
         decisions: Boolean(host.decisions?.evaluate),
         presets: Boolean(host.presets?.getActive),
         chat: Boolean(host.chat?.getMessages),
+        generation: Boolean(host.generation?.generate || host.generation?.generateQuiet),
         decisionsV1: caps.decisions
       }
     };
@@ -9412,15 +10181,147 @@ function attachWeftV4Backend(host) {
           host.sendToFrontend({ type: "toast", level: "error", text: "Director Queue holds up to 5 notes." }, userId);
           return;
         }
+        const rawWhen = typeof payload.whenTurn === "number" && Number.isFinite(payload.whenTurn) && payload.whenTurn > 0 ? Math.floor(payload.whenTurn) : undefined;
+        const rawTtl = typeof payload.ttl === "number" && Number.isFinite(payload.ttl) && payload.ttl >= 0 ? Math.min(20, Math.floor(payload.ttl)) : 1;
+        const nextTurn = session.story.turn + 1;
+        const status = typeof rawWhen === "number" && nextTurn < rawWhen ? "dormant" : "armed";
         session.meta.directorQueue.push({
           id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           text,
           kind,
-          createdAt: new Date().toISOString()
+          createdAt: new Date().toISOString(),
+          status,
+          ...rawWhen ? { whenTurn: rawWhen } : {},
+          ttl: rawTtl,
+          ...rawTtl > 0 ? { remainingTurns: rawTtl } : {}
         });
         await safeSaveSession(session, userId);
-        host.sendToFrontend({ type: "toast", level: "ok", text: "Queued for next turn (one-shot)." }, userId);
+        const toastMsg = status === "dormant" ? `Scheduled for turn ${rawWhen}.` : rawTtl === 0 ? "Added sticky directive." : rawTtl > 1 ? `Queued for ${rawTtl} turns.` : "Queued for next turn (one-shot).";
+        host.sendToFrontend({ type: "toast", level: "ok", text: toastMsg }, userId);
         pushUpdate(session, userId);
+        return;
+      }
+      case "repair_turn": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        let prose = typeof session.meta.lastAssistantProse === "string" ? session.meta.lastAssistantProse : "";
+        let sourceMsgId;
+        if (host.chat?.getMessages) {
+          try {
+            const list = await host.chat.getMessages(realId, effectiveUserId);
+            const lastAssistant = [...list].reverse().find((m) => m.role === "assistant");
+            if (lastAssistant) {
+              const latest = getActiveMessageContent(lastAssistant);
+              if (latest.trim()) {
+                prose = latest;
+                sourceMsgId = lastAssistant.id;
+              }
+            }
+          } catch {}
+        }
+        const sourceId = sourceMsgId ?? `repair_${session.story.turn}_${Date.now()}`;
+        const res = await repairTurnStateBlock({
+          host,
+          story: session.story,
+          prose,
+          sourceId,
+          userId: effectiveUserId,
+          chatId: realId
+        });
+        if (!res.ok || !res.story) {
+          host.sendToFrontend({ type: "toast", level: "error", text: res.error ?? "Repair failed." }, userId);
+          return;
+        }
+        session.story = res.story;
+        await safeSaveSession(session, userId);
+        host.sendToFrontend({
+          type: "toast",
+          level: "ok",
+          text: `Repaired state block (T${session.story.turn}, ${res.attempts} pass${res.attempts > 1 ? "es" : ""}).`
+        }, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "catchup_threads": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        const lastSkip = session.story.world.timeskips[session.story.world.timeskips.length - 1];
+        const res = await runThreadCatchup({
+          host,
+          story: session.story,
+          spanLabel: lastSkip?.length ?? null,
+          userId: effectiveUserId,
+          chatId: realId
+        });
+        if (!res.ok) {
+          host.sendToFrontend({ type: "toast", level: "error", text: res.error ?? "Catch-up failed." }, userId);
+          return;
+        }
+        if (res.applied > 0) {
+          session.story = res.story;
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({
+            type: "toast",
+            level: "ok",
+            text: `Updated ${res.applied} lagging thread${res.applied > 1 ? "s" : ""}.`
+          }, userId);
+          pushUpdate(session, userId);
+        } else {
+          host.sendToFrontend({ type: "toast", level: "info", text: "No lagging threads needed updates." }, userId);
+        }
+        return;
+      }
+      case "tidy_memory": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const scope = payload.scope === "seeds" ? "seeds" : "lore";
+        const session = await store.getSession(realId);
+        const res = await runTidyMemory({
+          host,
+          story: session.story,
+          scope,
+          userId: effectiveUserId,
+          chatId: realId
+        });
+        if (!res.ok) {
+          host.sendToFrontend({ type: "toast", level: "error", text: res.error ?? "Tidy failed." }, userId);
+          return;
+        }
+        if (res.merged > 0) {
+          session.story = res.story;
+          await safeSaveSession(session, userId);
+          host.sendToFrontend({
+            type: "toast",
+            level: "ok",
+            text: `Merged ${res.merged} duplicate ${scope === "seeds" ? "seed" : "lore"} entr${res.merged > 1 ? "ies" : "y"}.`
+          }, userId);
+          pushUpdate(session, userId);
+        } else {
+          host.sendToFrontend({ type: "toast", level: "info", text: `No duplicate ${scope} entries found.` }, userId);
+        }
+        return;
+      }
+      case "generate_sample_preview": {
+        const realId = isRealChatId(chatId) ? chatId : undefined;
+        const preset = getCachedPreset(realId ?? "");
+        const res = await generateSampleParagraph({
+          host,
+          preset: preset.rawPreset ?? null,
+          presetVars: preset.byName,
+          userId: effectiveUserId,
+          chatId: realId
+        });
+        host.sendToFrontend({
+          type: "sample_preview",
+          ok: res.ok,
+          text: res.text,
+          error: res.error
+        }, userId);
         return;
       }
       case "queue_audit_fix": {

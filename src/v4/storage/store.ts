@@ -62,6 +62,14 @@ export interface DirectorNote {
   kind: "custom" | "pace" | "complication" | "atmosphere" | "comms" | "timer" | "guardrail";
   createdAt: string;
   sourceFlagId?: string;
+  /** Optional directive lifecycle fields (backwards-compatible with one-shot notes). */
+  status?: "dormant" | "armed" | "done";
+  /** If set, stays dormant until story turn >= whenTurn. */
+  whenTurn?: number;
+  /** Turns-to-live while armed (1 = one-shot, 0 = sticky until manually cleared). */
+  ttl?: number;
+  /** Remaining armed turns before auto-expiry. */
+  remainingTurns?: number;
 }
 
 export interface ChatRuntimeMeta {

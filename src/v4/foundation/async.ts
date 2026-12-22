@@ -119,3 +119,121 @@ export class CoalescedWork<T> {
     return this.flights.has(key);
   }
 }
+
+export interface QuietGenerationResult {
+  ok: boolean;
+  text: string;
+  error: string | null;
+}
+
+interface QuietGenHostLike {
+  generation?: {
+    generate?(
+      request: {
+        type?: "quiet" | string;
+        messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+        parameters?: Record<string, unknown>;
+        userId?: string;
+        chatId?: string;
+      },
+      opts?: { signal?: AbortSignal },
+    ): Promise<unknown>;
+    generateQuiet?(
+      request: {
+        messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+        parameters?: Record<string, unknown>;
+        userId?: string;
+        chatId?: string;
+      },
+      opts?: { signal?: AbortSignal },
+    ): Promise<unknown>;
+  };
+}
+
+function extractGenText(raw: unknown): string {
+  if (typeof raw === "string") return raw;
+  if (!raw || typeof raw !== "object") return "";
+  const rec = raw as Record<string, unknown>;
+  for (const key of ["content", "text", "response", "output", "message"]) {
+    const val = rec[key];
+    if (typeof val === "string" && val.trim()) return val;
+    if (val && typeof val === "object" && typeof (val as { content?: unknown }).content === "string") {
+      return (val as { content: string }).content;
+    }
+  }
+  return "";
+}
+
+/**
+ * Shared timeout-bounded quiet generation helper.
+ * Gracefully degrades when the host does not expose `generation`.
+ */
+export async function runQuietGeneration(
+  host: QuietGenHostLike,
+  opts: {
+    system: string;
+    user: string;
+    maxTokens?: number;
+    temperature?: number;
+    timeoutMs?: number;
+    userId?: string;
+    chatId?: string;
+    signal?: AbortSignal;
+    extraParameters?: Record<string, unknown>;
+  },
+): Promise<QuietGenerationResult> {
+  const gen = host.generation;
+  if (!gen || (typeof gen.generate !== "function" && typeof gen.generateQuiet !== "function")) {
+    return { ok: false, text: "", error: "GENERATION_UNAVAILABLE" };
+  }
+
+  const messages = [
+    { role: "system" as const, content: opts.system },
+    { role: "user" as const, content: opts.user },
+  ];
+  const parameters: Record<string, unknown> = {
+    max_tokens: opts.maxTokens ?? 1024,
+    temperature: opts.temperature ?? 0.2,
+    ...(opts.extraParameters ?? {}),
+  };
+
+  try {
+    const raw = await withDeadline(
+      signal => {
+        if (typeof gen.generate === "function") {
+          return gen.generate(
+            {
+              type: "quiet",
+              messages,
+              parameters,
+              ...(opts.userId ? { userId: opts.userId } : {}),
+              ...(opts.chatId ? { chatId: opts.chatId } : {}),
+            },
+            { signal },
+          );
+        }
+        return gen.generateQuiet!(
+          {
+            messages,
+            parameters,
+            ...(opts.userId ? { userId: opts.userId } : {}),
+            ...(opts.chatId ? { chatId: opts.chatId } : {}),
+          },
+          { signal },
+        );
+      },
+      {
+        timeoutMs: opts.timeoutMs ?? 25_000,
+        signal: opts.signal,
+        timeoutMessage: "Generation timed out",
+      },
+    );
+    return { ok: true, text: extractGenText(raw), error: null };
+  } catch (err) {
+    return {
+      ok: false,
+      text: "",
+      error: err instanceof Error ? err.message : "GENERATION_FAILED",
+    };
+  }
+}

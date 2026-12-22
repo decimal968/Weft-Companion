@@ -258,21 +258,33 @@ export async function runPreTurnDirector(input: {
   let promotedRecallId: string | null = null;
   let recallSource: "deterministic" | "decision" = "deterministic";
 
-  // 1c. One-shot Director's Queue (only normal/regenerate, consumed on successful GENERATION_ENDED)
+  // 1c. Director's Queue (supports scheduled `whenTurn` + `ttl` + `status`; consumed on successful GENERATION_ENDED)
   if (
     (genType === "normal" || genType === "regenerate") &&
     Array.isArray(session.meta.directorQueue) &&
     session.meta.directorQueue.length > 0
   ) {
     const queueLines: string[] = [];
-    for (const note of session.meta.directorQueue.slice(0, 5)) {
+    let allOneShot = true;
+    for (const note of session.meta.directorQueue) {
+      if (queueLines.length >= 5) break;
+      if (note.status === "done") continue;
+      if (typeof note.whenTurn === "number" && (session.story.turn + 1) < note.whenTurn) {
+        note.status = "dormant";
+        continue;
+      }
+      if (note.status === "dormant") {
+        note.status = "armed";
+      }
       const clean = note.text.trim();
       if (!clean) continue;
+      if (note.ttl !== undefined && note.ttl !== 1) allOneShot = false;
       queueLines.push(`- ${clean}`);
       consumedDirectorNoteIds.push(note.id);
     }
     if (queueLines.length > 0) {
-      directiveLines.push(`[Director Queue · This Turn Only]\n${queueLines.join("\n")}`);
+      const header = allOneShot ? "[Director Queue · This Turn Only]" : "[Director Queue]";
+      directiveLines.push(`${header}\n${queueLines.join("\n")}`);
     }
   }
 
@@ -905,15 +917,16 @@ export function buildDirectorPreview(
   }
 
   if (Array.isArray(session.meta.directorQueue) && session.meta.directorQueue.length > 0) {
-    const queueLines = session.meta.directorQueue
-      .slice(0, 5)
-      .map(n => n.text.trim())
-      .filter(Boolean)
-      .map(t => `- ${t}`);
-    if (queueLines.length > 0) {
-      const qBlock = `[Director Queue · This Turn Only]\n${queueLines.join("\n")}`;
+    const nextTurn = session.story.turn + 1;
+    const eligible = session.meta.directorQueue
+      .filter(n => n.status !== "done" && (typeof n.whenTurn !== "number" || nextTurn >= n.whenTurn) && n.text.trim())
+      .slice(0, 5);
+    if (eligible.length > 0) {
+      const allOneShot = eligible.every(n => n.ttl === undefined || n.ttl === 1);
+      const header = allOneShot ? "[Director Queue · This Turn Only]" : "[Director Queue]";
+      const qBlock = `${header}\n${eligible.map(n => `- ${n.text.trim()}`).join("\n")}`;
       directiveLines.push(qBlock);
-      sections.push({ name: `Director Queue (${queueLines.length})`, chars: qBlock.length, conditional: false });
+      sections.push({ name: `Director Queue (${eligible.length})`, chars: qBlock.length, conditional: false });
     }
   }
 

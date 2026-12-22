@@ -21,6 +21,7 @@ import {
   type FallSpeed,
 } from "../engine/meters";
 
+import { sweepProvisionalCast } from "../engine/castHygiene";
 import { reconcileStoryTurn } from "../engine/reconcile";
 
 import {
@@ -122,7 +123,7 @@ export async function runPostTurnPipeline(
     };
   }
 
-  session.story = reconciled.state;
+  session.story = sweepProvisionalCast(reconciled.state).story;
 
   // Flags at or after this turn belong to a reply that has been replaced
   session.auditFlags = session.auditFlags.filter(f => f.turn < nextTurn);
@@ -153,7 +154,24 @@ export async function runPostTurnPipeline(
     Array.isArray(session.meta.directorQueue)
   ) {
     const consumedSet = new Set(input.consumedDirectorNoteIds);
-    session.meta.directorQueue = session.meta.directorQueue.filter(n => !consumedSet.has(n.id));
+    const nextQueue: typeof session.meta.directorQueue = [];
+    for (const note of session.meta.directorQueue) {
+      if (!consumedSet.has(note.id)) {
+        nextQueue.push(note);
+        continue;
+      }
+      // Sticky note (ttl === 0) stays armed until cleared
+      if (note.ttl === 0) {
+        nextQueue.push({ ...note, status: "armed" });
+        continue;
+      }
+      const remaining = (typeof note.remainingTurns === "number" ? note.remainingTurns : (note.ttl ?? 1)) - 1;
+      if (remaining > 0) {
+        nextQueue.push({ ...note, status: "armed", remainingTurns: remaining });
+      }
+      // remaining <= 0 => completed & removed
+    }
+    session.meta.directorQueue = nextQueue;
   }
   if (input.sceneMode === "intimate") {
     session.meta.intimacyTurnCount = (session.meta.intimacyTurnCount ?? 0) + 1;

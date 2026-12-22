@@ -15,10 +15,12 @@ import { attributeModifier } from "../parsers/mechanics";
 import {
   COMPANION_THEMES,
   DECISION_PROFILES,
+  FLOATING_TAB_IDS,
   formatPromptPlacementLabel,
   HOME_CARD_IDS,
   HOME_PRESETS,
   SURPRISE_SOURCE_KEYS,
+  type FloatingTabId,
   type HomeCardId,
 } from "../runtime/config";
 import { THEME_PALETTES } from "./themes";
@@ -42,6 +44,9 @@ export interface UiLocalState {
   decisionTestMessage: string | null;
   decisionTestOk: boolean | null;
   promptPreview: DirectorPromptPreview | null;
+  samplePreviewText: string | null;
+  samplePreviewError: string | null;
+  showProvisional: boolean;
   timeskipSpan: string;
   timeskipActivity: string;
   pendingDeleteId: string | null;
@@ -350,17 +355,34 @@ export function renderHeader(state: BackendStatePayload | null): string {
   `;
 }
 
-export function renderNav(active: NavTab, state: BackendStatePayload | null): string {
+const NAV_TAB_LABELS: Record<FloatingTabId, string> = {
+  home: "Director",
+  cast: "Cast",
+  world: "World",
+  codex: "Codex",
+  more: "Settings",
+};
+
+export function renderNav(
+  active: NavTab,
+  state: BackendStatePayload | null,
+  mode: "drawer" | "floating" = "drawer",
+): string {
   const openFlags = state?.auditFlags.filter(f => !f.dismissed).length ?? 0;
   const conflictCount = state?.conflicts.conflicts.filter(c => c.severity === "conflict").length ?? 0;
   const queueCount = state?.directorQueue?.length ?? 0;
-  const items: { id: NavTab; label: string; icon: string; badge: number }[] = [
-    { id: "home", label: "Director", icon: ICONS.home, badge: openFlags > 0 ? openFlags : active !== "home" ? queueCount : 0 },
-    { id: "cast", label: "Cast", icon: ICONS.cast, badge: 0 },
-    { id: "world", label: "World", icon: ICONS.world, badge: 0 },
-    { id: "codex", label: "Codex", icon: ICONS.codex, badge: 0 },
-    { id: "more", label: "Settings", icon: ICONS.more, badge: conflictCount },
-  ];
+  const byId: Record<NavTab, { id: NavTab; label: string; icon: string; badge: number }> = {
+    home: { id: "home", label: "Director", icon: ICONS.home, badge: openFlags > 0 ? openFlags : active !== "home" ? queueCount : 0 },
+    cast: { id: "cast", label: "Cast", icon: ICONS.cast, badge: 0 },
+    world: { id: "world", label: "World", icon: ICONS.world, badge: 0 },
+    codex: { id: "codex", label: "Codex", icon: ICONS.codex, badge: 0 },
+    more: { id: "more", label: "Settings", icon: ICONS.more, badge: conflictCount },
+  };
+  const order: NavTab[] =
+    mode === "floating" && state?.config?.floatingTabs?.length
+      ? state.config.floatingTabs
+      : [...FLOATING_TAB_IDS];
+  const items = order.map(id => byId[id]).filter(Boolean);
 
   return items
     .map(
@@ -530,22 +552,37 @@ export function renderHome(state: BackendStatePayload): string {
       ? `<div class="wc-tile console">
            <div class="wc-head">
              <span class="wc-eyebrow" style="color:var(--wc-accent-text)">Director&rsquo;s Queue</span>
-             ${
-               queue.length
-                 ? `<span class="wc-row" style="gap:5px"><span class="wc-tag accent">${queue.length} armed</span><button class="wc-btn ghost xs" data-action="clear_director_queue" type="button">Clear</button></span>`
-                 : `<span class="wc-mono wc-mute">secret · one-shot</span>`
-             }
+             <span class="wc-row" style="gap:5px">
+               ${
+                 state.capabilities.generation
+                   ? `<button class="wc-btn ghost xs" data-action="repair_turn" type="button" title="Rebuild missing Weft state block from latest reply">${ICONS.refresh} Repair</button>`
+                   : ""
+               }
+               ${
+                 queue.length
+                   ? `<span class="wc-tag accent">${queue.length}</span><button class="wc-btn ghost xs" data-action="clear_director_queue" type="button">Clear</button>`
+                   : `<span class="wc-mono wc-mute">secret</span>`
+               }
+             </span>
            </div>
            ${
              queue.length
                ? `<div class="wc-stack" style="gap:6px">
                     ${queue
-                      .map(
-                        n => `<div class="wc-queue-item${n.kind === "guardrail" ? " guardrail" : ""}">
-                          <span style="min-width:0;flex:1">${n.kind === "guardrail" ? `<span class="wc-tag warn" style="margin-right:5px">Fix</span>` : ""}${esc(n.text)}</span>
+                      .map(n => {
+                        const sched =
+                          n.status === "dormant" && typeof n.whenTurn === "number"
+                            ? `<span class="wc-tag" style="margin-right:4px">T${esc(n.whenTurn)}</span>`
+                            : n.ttl === 0
+                              ? `<span class="wc-tag ok" style="margin-right:4px">sticky</span>`
+                              : (n.remainingTurns ?? n.ttl ?? 1) > 1
+                                ? `<span class="wc-tag accent" style="margin-right:4px">${esc(n.remainingTurns ?? n.ttl)}t</span>`
+                                : "";
+                        return `<div class="wc-queue-item${n.kind === "guardrail" ? " guardrail" : ""}">
+                          <span style="min-width:0;flex:1">${n.kind === "guardrail" ? `<span class="wc-tag warn" style="margin-right:5px">Fix</span>` : ""}${sched}${esc(n.text)}</span>
                           <button class="wc-btn ghost xs" style="min-height:22px;padding:0 5px" data-action="remove_director_note" data-id="${esc(n.id)}" type="button" aria-label="Remove queued note">&times;</button>
-                        </div>`,
-                      )
+                        </div>`;
+                      })
                       .join("")}
                   </div>`
                : ""
@@ -553,6 +590,10 @@ export function renderHome(state: BackendStatePayload): string {
            <div class="wc-nowrap">
              <input class="wc-input" id="wc-director-note-input" data-bind="directorNote" type="text" maxlength="280" placeholder="Nudge next turn…" aria-label="Director note for next turn" />
              <button class="wc-btn primary sm" data-action="queue_director_note" type="button">Queue</button>
+           </div>
+           <div class="wc-row" style="gap:6px">
+             <label class="wc-row wc-mono wc-mute" style="gap:4px">Turn <input class="wc-input" id="wc-director-when-input" style="width:54px;min-height:28px;padding:0 6px;text-align:center" type="number" min="1" placeholder="next" title="Optional turn number to trigger (blank = next turn)" aria-label="Trigger turn number" /></label>
+             <label class="wc-row wc-mono wc-mute" style="gap:4px">TTL <input class="wc-input" id="wc-director-ttl-input" style="width:50px;min-height:28px;padding:0 6px;text-align:center" type="number" min="0" max="20" placeholder="1t" title="Turns to stay armed (0 = sticky)" aria-label="Turns to stay armed" /></label>
            </div>
            <div class="wc-chip-row">
              <button class="wc-chip" data-action="quick_director_note" data-kind="pace" data-text="Slow down and linger on this moment without rushing or skipping ahead." type="button">Slow down</button>
@@ -757,8 +798,10 @@ export function renderHome(state: BackendStatePayload): string {
 
 export function renderCastList(state: BackendStatePayload, ui: UiLocalState): string {
   const q = ui.castSearch.trim().toLowerCase();
+  const provisional = new Set(state.provisionalCastIds ?? []);
   const list = state.rawCast.characters
     .filter(c => {
+      if (!ui.showProvisional && !q && provisional.has(c.id)) return false;
       if (ui.castFilter === "present" && c.presence !== "present") return false;
       if (ui.castFilter === "offscreen" && c.presence !== "offscreen") return false;
       if (ui.castFilter === "pinned" && !c.pinned) return false;
@@ -860,7 +903,9 @@ export function renderCastList(state: BackendStatePayload, ui: UiLocalState): st
 }
 
 export function renderCast(state: BackendStatePayload, ui: UiLocalState): string {
-  const all = state.rawCast.characters;
+  const provisional = new Set(state.provisionalCastIds ?? []);
+  const all = state.rawCast.characters.filter(c => ui.showProvisional || !provisional.has(c.id));
+  const hiddenProvCount = provisional.size;
   const presentCount = all.filter(c => c.presence === "present").length;
   const offCount = all.filter(c => c.presence === "offscreen").length;
   const pinCount = all.filter(c => c.pinned).length;
@@ -885,6 +930,14 @@ export function renderCast(state: BackendStatePayload, ui: UiLocalState): string
           )
           .join("")}
       </div>
+      ${
+        hiddenProvCount > 0
+          ? `<div class="wc-row-between" style="padding:0 2px">
+               <span class="wc-mute">${hiddenProvCount} provisional mention${hiddenProvCount > 1 ? "s" : ""}</span>
+               <button class="wc-link-btn" data-action="toggle_show_provisional" type="button">${ui.showProvisional ? "Hide" : "Show"}</button>
+             </div>`
+          : ""
+      }
     </div>
     <details class="wc-fold" data-section="cast_add"${addOpen}>
       <summary><span>${ICONS.plus} Add Character</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
@@ -983,7 +1036,14 @@ export function renderWorld(state: BackendStatePayload, ui: UiLocalState): strin
     <div class="wc-tile">
       <div class="wc-head">
         <span class="wc-eyebrow">Plot Threads</span>
-        <span class="wc-mono wc-mute">${w.threads.length}</span>
+        <span class="wc-row" style="gap:6px">
+          ${
+            state.laggingCount > 0 && state.capabilities.generation
+              ? `<button class="wc-btn ghost xs" data-action="catchup_threads" type="button">Catch-Up (${state.laggingCount})</button>`
+              : ""
+          }
+          <span class="wc-mono wc-mute">${w.threads.length}</span>
+        </span>
       </div>
       <div class="wc-nowrap">
         <input class="wc-input" id="wc-add-thread-text" placeholder="Add plot thread…" aria-label="New thread" />
@@ -1011,7 +1071,14 @@ export function renderWorld(state: BackendStatePayload, ui: UiLocalState): strin
     <div class="wc-tile">
       <div class="wc-head">
         <span class="wc-eyebrow">Timers &amp; Seeds</span>
-        <span class="wc-mono wc-mute">${w.timers.length + w.seeds.length}</span>
+        <span class="wc-row" style="gap:6px">
+          ${
+            w.seeds.filter(s => s.status === "active").length >= 2 && state.capabilities.generation
+              ? `<button class="wc-btn ghost xs" data-action="tidy_memory" data-scope="seeds" type="button">Tidy</button>`
+              : ""
+          }
+          <span class="wc-mono wc-mute">${w.timers.length + w.seeds.length}</span>
+        </span>
       </div>
       <div class="wc-nowrap">
         <input class="wc-input" id="wc-add-timer-label" placeholder="Timer label…" style="flex:1" aria-label="Timer label" />
@@ -1175,7 +1242,13 @@ export function renderCodexList(state: BackendStatePayload, ui: UiLocalState): s
   if (ui.codexTab === "lore") {
     const lore = cx.lore.filter(l => !q || l.key.includes(q) || (l.definition ?? "").toLowerCase().includes(q));
     return lore.length
-      ? `<div class="wc-tile"><div class="wc-ledger">${lore
+      ? `<div class="wc-tile">
+          ${
+            cx.lore.length >= 2 && state.capabilities.generation
+              ? `<div class="wc-head"><span class="wc-eyebrow">Lore Glossary</span><button class="wc-btn ghost xs" data-action="tidy_memory" data-scope="lore" type="button">Tidy Duplicates</button></div>`
+              : ""
+          }
+          <div class="wc-ledger">${lore
           .map(
             (l, i) => `<div class="wc-ledger-row${i >= 6 ? " wc-lazy" : ""}">
               <div class="wc-ledger-main">
@@ -1545,6 +1618,18 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
       }
 
       <div class="wc-group-wrap">
+        <span class="wc-group-label">Sample Paragraph Preview</span>
+        <div class="wc-group">
+          <div class="wc-group-row col" style="gap:8px">
+            <div class="wc-group-row-sub">Assembles only Weft&rsquo;s prose-shaping blocks with current dials (no history, card, or trackers).</div>
+            <button class="wc-btn sm" data-action="generate_sample_preview" type="button"${busy("generate_sample_preview")}${state.capabilities.generation ? "" : " disabled"}>${state.capabilities.generation ? (ui.samplePreviewText ? `${ICONS.refresh} Regenerate Sample` : `${ICONS.bolt} Generate Sample`) : "Host generation unavailable"}</button>
+            ${ui.samplePreviewError ? `<div class="wc-tag danger">${esc(ui.samplePreviewError)}</div>` : ""}
+            ${ui.samplePreviewText ? `<div class="wc-preview-box"><div class="wc-subtle" style="color:var(--wc-text);line-height:1.55">${esc(ui.samplePreviewText)}</div></div>` : ""}
+          </div>
+        </div>
+      </div>
+
+      <div class="wc-group-wrap">
         <span class="wc-group-label">Live Preset Variables</span>
         <div class="wc-search-wrap">
           <span class="wc-search-ico">${ICONS.search}</span>
@@ -1610,6 +1695,35 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
                   m =>
                     `<button class="wc-seg-pill${(cfg.touchScrollMode ?? "auto") === m ? " active" : ""}" data-action="set_touch_scroll_mode" data-value="${m}" type="button">${m[0].toUpperCase() + m.slice(1)}</button>`,
                 )
+                .join("")}
+            </div>
+          </div>
+          <div class="wc-group-row col" style="gap:6px">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Floating Window Tabs</span>
+              <span class="wc-group-row-sub">Show, hide, or reorder tabs in pop-out mode</span>
+            </div>
+            <div class="wc-stack-sm" style="width:100%;gap:4px">
+              ${[...(cfg.floatingTabs ?? FLOATING_TAB_IDS), ...FLOATING_TAB_IDS.filter(id => !(cfg.floatingTabs ?? FLOATING_TAB_IDS).includes(id))]
+                .map((id, idx, _arr) => {
+                  const activeTabs = cfg.floatingTabs ?? [...FLOATING_TAB_IDS];
+                  const shown = activeTabs.includes(id);
+                  const pos = activeTabs.indexOf(id);
+                  return `<div class="wc-row-between" style="gap:6px">
+                    <label class="wc-row" style="gap:7px;cursor:pointer;font-size:0.78rem">
+                      <input type="checkbox" data-action="toggle_float_tab" data-tab="${id}"${shown ? " checked" : ""} />
+                      <span>${NAV_TAB_LABELS[id]}</span>
+                    </label>
+                    ${
+                      shown
+                        ? `<span class="wc-row" style="gap:3px">
+                             <button class="wc-btn ghost xs" style="min-height:24px;padding:0 6px" data-action="move_float_tab" data-tab="${id}" data-dir="-1" type="button"${pos <= 0 ? " disabled" : ""} aria-label="Move ${NAV_TAB_LABELS[id]} up">↑</button>
+                             <button class="wc-btn ghost xs" style="min-height:24px;padding:0 6px" data-action="move_float_tab" data-tab="${id}" data-dir="1" type="button"${pos >= activeTabs.length - 1 ? " disabled" : ""} aria-label="Move ${NAV_TAB_LABELS[id]} down">↓</button>
+                           </span>`
+                        : `<span class="wc-mono wc-mute">hidden</span>`
+                    }
+                  </div>`;
+                })
                 .join("")}
             </div>
           </div>

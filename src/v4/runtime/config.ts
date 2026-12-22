@@ -69,6 +69,16 @@ export const SURPRISE_SOURCE_KEYS = [
 
 export type SurpriseSourceKey = typeof SURPRISE_SOURCE_KEYS[number];
 
+export const FLOATING_TAB_IDS = [
+  "home",
+  "cast",
+  "world",
+  "codex",
+  "more",
+] as const;
+
+export type FloatingTabId = typeof FLOATING_TAB_IDS[number];
+
 export type ComposerSendMode = "insert" | "send" | "preview";
 export type MemoryRecallMode = "full" | "state_only";
 export type TouchScrollMode = "auto" | "native" | "guarded";
@@ -195,6 +205,7 @@ export interface CompanionConfig {
   composerSendMode: ComposerSendMode;
   autoRevealSpoilers: boolean;
   floatingButton: boolean;
+  floatingTabs: FloatingTabId[];
   touchScrollMode: TouchScrollMode;
   promptDelivery: PromptDeliveryConfig;
   memoryRecallMode: MemoryRecallMode;
@@ -258,6 +269,7 @@ export function createDefaultConfig(): CompanionConfig {
     composerSendMode: "insert",
     autoRevealSpoilers: false,
     floatingButton: true,
+    floatingTabs: [...FLOATING_TAB_IDS],
     touchScrollMode: "auto",
     promptDelivery: {
       delivery: "injection",
@@ -431,6 +443,18 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
   }
   if (typeof raw.autoRevealSpoilers === "boolean") base.autoRevealSpoilers = raw.autoRevealSpoilers;
   if (typeof raw.floatingButton === "boolean") base.floatingButton = raw.floatingButton;
+  if (Array.isArray(raw.floatingTabs)) {
+    const valid = new Set<string>(FLOATING_TAB_IDS);
+    const seen = new Set<FloatingTabId>();
+    const next: FloatingTabId[] = [];
+    for (const item of raw.floatingTabs) {
+      if (typeof item === "string" && valid.has(item) && !seen.has(item as FloatingTabId)) {
+        seen.add(item as FloatingTabId);
+        next.push(item as FloatingTabId);
+      }
+    }
+    if (next.length > 0) base.floatingTabs = next;
+  }
   if (raw.touchScrollMode === "auto" || raw.touchScrollMode === "native" || raw.touchScrollMode === "guarded") {
     base.touchScrollMode = raw.touchScrollMode;
   }

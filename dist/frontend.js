@@ -2778,6 +2778,13 @@ var SURPRISE_SOURCE_KEYS = [
   "setting",
   "mishap"
 ];
+var FLOATING_TAB_IDS = [
+  "home",
+  "cast",
+  "world",
+  "codex",
+  "more"
+];
 function formatPromptPlacementLabel(placement) {
   const pos = placement.position === "pre_history" ? "before chat history" : placement.position === "prompt_end" ? "after prompt" : placement.position === "in_history" ? `at depth ${placement.depth}` : "after chat history";
   return `${placement.role} · ${pos}`;
@@ -3132,17 +3139,26 @@ function renderHeader(state) {
     <button class="wc-icon-btn" data-action="refresh_state" type="button" aria-label="Refresh state and preset" title="Sync">${ICONS.refresh}</button>
   `;
 }
-function renderNav(active, state) {
+var NAV_TAB_LABELS = {
+  home: "Director",
+  cast: "Cast",
+  world: "World",
+  codex: "Codex",
+  more: "Settings"
+};
+function renderNav(active, state, mode = "drawer") {
   const openFlags = state?.auditFlags.filter((f) => !f.dismissed).length ?? 0;
   const conflictCount = state?.conflicts.conflicts.filter((c) => c.severity === "conflict").length ?? 0;
   const queueCount = state?.directorQueue?.length ?? 0;
-  const items = [
-    { id: "home", label: "Director", icon: ICONS.home, badge: openFlags > 0 ? openFlags : active !== "home" ? queueCount : 0 },
-    { id: "cast", label: "Cast", icon: ICONS.cast, badge: 0 },
-    { id: "world", label: "World", icon: ICONS.world, badge: 0 },
-    { id: "codex", label: "Codex", icon: ICONS.codex, badge: 0 },
-    { id: "more", label: "Settings", icon: ICONS.more, badge: conflictCount }
-  ];
+  const byId = {
+    home: { id: "home", label: "Director", icon: ICONS.home, badge: openFlags > 0 ? openFlags : active !== "home" ? queueCount : 0 },
+    cast: { id: "cast", label: "Cast", icon: ICONS.cast, badge: 0 },
+    world: { id: "world", label: "World", icon: ICONS.world, badge: 0 },
+    codex: { id: "codex", label: "Codex", icon: ICONS.codex, badge: 0 },
+    more: { id: "more", label: "Settings", icon: ICONS.more, badge: conflictCount }
+  };
+  const order = mode === "floating" && state?.config?.floatingTabs?.length ? state.config.floatingTabs : [...FLOATING_TAB_IDS];
+  const items = order.map((id) => byId[id]).filter(Boolean);
   return items.map((item) => `
         <button class="wc-nav-btn${active === item.id ? " active" : ""}" data-nav="${item.id}" type="button" aria-label="${item.label}" aria-selected="${active === item.id ? "true" : "false"}">
           ${item.icon}
@@ -3265,17 +3281,27 @@ function renderHome(state) {
   const directorHtml = state.chatId !== "__preview__" ? `<div class="wc-tile console">
            <div class="wc-head">
              <span class="wc-eyebrow" style="color:var(--wc-accent-text)">Director&rsquo;s Queue</span>
-             ${queue.length ? `<span class="wc-row" style="gap:5px"><span class="wc-tag accent">${queue.length} armed</span><button class="wc-btn ghost xs" data-action="clear_director_queue" type="button">Clear</button></span>` : `<span class="wc-mono wc-mute">secret · one-shot</span>`}
+             <span class="wc-row" style="gap:5px">
+               ${state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="repair_turn" type="button" title="Rebuild missing Weft state block from latest reply">${ICONS.refresh} Repair</button>` : ""}
+               ${queue.length ? `<span class="wc-tag accent">${queue.length}</span><button class="wc-btn ghost xs" data-action="clear_director_queue" type="button">Clear</button>` : `<span class="wc-mono wc-mute">secret</span>`}
+             </span>
            </div>
            ${queue.length ? `<div class="wc-stack" style="gap:6px">
-                    ${queue.map((n) => `<div class="wc-queue-item${n.kind === "guardrail" ? " guardrail" : ""}">
-                          <span style="min-width:0;flex:1">${n.kind === "guardrail" ? `<span class="wc-tag warn" style="margin-right:5px">Fix</span>` : ""}${esc(n.text)}</span>
+                    ${queue.map((n) => {
+    const sched = n.status === "dormant" && typeof n.whenTurn === "number" ? `<span class="wc-tag" style="margin-right:4px">T${esc(n.whenTurn)}</span>` : n.ttl === 0 ? `<span class="wc-tag ok" style="margin-right:4px">sticky</span>` : (n.remainingTurns ?? n.ttl ?? 1) > 1 ? `<span class="wc-tag accent" style="margin-right:4px">${esc(n.remainingTurns ?? n.ttl)}t</span>` : "";
+    return `<div class="wc-queue-item${n.kind === "guardrail" ? " guardrail" : ""}">
+                          <span style="min-width:0;flex:1">${n.kind === "guardrail" ? `<span class="wc-tag warn" style="margin-right:5px">Fix</span>` : ""}${sched}${esc(n.text)}</span>
                           <button class="wc-btn ghost xs" style="min-height:22px;padding:0 5px" data-action="remove_director_note" data-id="${esc(n.id)}" type="button" aria-label="Remove queued note">&times;</button>
-                        </div>`).join("")}
+                        </div>`;
+  }).join("")}
                   </div>` : ""}
            <div class="wc-nowrap">
              <input class="wc-input" id="wc-director-note-input" data-bind="directorNote" type="text" maxlength="280" placeholder="Nudge next turn…" aria-label="Director note for next turn" />
              <button class="wc-btn primary sm" data-action="queue_director_note" type="button">Queue</button>
+           </div>
+           <div class="wc-row" style="gap:6px">
+             <label class="wc-row wc-mono wc-mute" style="gap:4px">Turn <input class="wc-input" id="wc-director-when-input" style="width:54px;min-height:28px;padding:0 6px;text-align:center" type="number" min="1" placeholder="next" title="Optional turn number to trigger (blank = next turn)" aria-label="Trigger turn number" /></label>
+             <label class="wc-row wc-mono wc-mute" style="gap:4px">TTL <input class="wc-input" id="wc-director-ttl-input" style="width:50px;min-height:28px;padding:0 6px;text-align:center" type="number" min="0" max="20" placeholder="1t" title="Turns to stay armed (0 = sticky)" aria-label="Turns to stay armed" /></label>
            </div>
            <div class="wc-chip-row">
              <button class="wc-chip" data-action="quick_director_note" data-kind="pace" data-text="Slow down and linger on this moment without rushing or skipping ahead." type="button">Slow down</button>
@@ -3417,7 +3443,10 @@ function renderHome(state) {
 }
 function renderCastList(state, ui) {
   const q = ui.castSearch.trim().toLowerCase();
+  const provisional = new Set(state.provisionalCastIds ?? []);
   const list = state.rawCast.characters.filter((c) => {
+    if (!ui.showProvisional && !q && provisional.has(c.id))
+      return false;
     if (ui.castFilter === "present" && c.presence !== "present")
       return false;
     if (ui.castFilter === "offscreen" && c.presence !== "offscreen")
@@ -3501,7 +3530,9 @@ function renderCastList(state, ui) {
   }).join("");
 }
 function renderCast(state, ui) {
-  const all = state.rawCast.characters;
+  const provisional = new Set(state.provisionalCastIds ?? []);
+  const all = state.rawCast.characters.filter((c) => ui.showProvisional || !provisional.has(c.id));
+  const hiddenProvCount = provisional.size;
   const presentCount = all.filter((c) => c.presence === "present").length;
   const offCount = all.filter((c) => c.presence === "offscreen").length;
   const pinCount = all.filter((c) => c.pinned).length;
@@ -3520,6 +3551,10 @@ function renderCast(state, ui) {
     ["pinned", "Pin", pinCount]
   ].map(([id, label, count]) => `<button class="wc-tab${ui.castFilter === id ? " active" : ""}" data-action="cast_filter" data-filter="${id}" type="button" aria-pressed="${ui.castFilter === id ? "true" : "false"}">${label} <span class="wc-tab-n">${count}</span></button>`).join("")}
       </div>
+      ${hiddenProvCount > 0 ? `<div class="wc-row-between" style="padding:0 2px">
+               <span class="wc-mute">${hiddenProvCount} provisional mention${hiddenProvCount > 1 ? "s" : ""}</span>
+               <button class="wc-link-btn" data-action="toggle_show_provisional" type="button">${ui.showProvisional ? "Hide" : "Show"}</button>
+             </div>` : ""}
     </div>
     <details class="wc-fold" data-section="cast_add"${addOpen}>
       <summary><span>${ICONS.plus} Add Character</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
@@ -3598,7 +3633,10 @@ function renderWorld(state, ui) {
     <div class="wc-tile">
       <div class="wc-head">
         <span class="wc-eyebrow">Plot Threads</span>
-        <span class="wc-mono wc-mute">${w.threads.length}</span>
+        <span class="wc-row" style="gap:6px">
+          ${state.laggingCount > 0 && state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="catchup_threads" type="button">Catch-Up (${state.laggingCount})</button>` : ""}
+          <span class="wc-mono wc-mute">${w.threads.length}</span>
+        </span>
       </div>
       <div class="wc-nowrap">
         <input class="wc-input" id="wc-add-thread-text" placeholder="Add plot thread…" aria-label="New thread" />
@@ -3618,7 +3656,10 @@ function renderWorld(state, ui) {
     <div class="wc-tile">
       <div class="wc-head">
         <span class="wc-eyebrow">Timers &amp; Seeds</span>
-        <span class="wc-mono wc-mute">${w.timers.length + w.seeds.length}</span>
+        <span class="wc-row" style="gap:6px">
+          ${w.seeds.filter((s) => s.status === "active").length >= 2 && state.capabilities.generation ? `<button class="wc-btn ghost xs" data-action="tidy_memory" data-scope="seeds" type="button">Tidy</button>` : ""}
+          <span class="wc-mono wc-mute">${w.timers.length + w.seeds.length}</span>
+        </span>
       </div>
       <div class="wc-nowrap">
         <input class="wc-input" id="wc-add-timer-label" placeholder="Timer label…" style="flex:1" aria-label="Timer label" />
@@ -3742,7 +3783,9 @@ function renderCodexList(state, ui) {
   }
   if (ui.codexTab === "lore") {
     const lore = cx.lore.filter((l) => !q || l.key.includes(q) || (l.definition ?? "").toLowerCase().includes(q));
-    return lore.length ? `<div class="wc-tile"><div class="wc-ledger">${lore.map((l, i) => `<div class="wc-ledger-row${i >= 6 ? " wc-lazy" : ""}">
+    return lore.length ? `<div class="wc-tile">
+          ${cx.lore.length >= 2 && state.capabilities.generation ? `<div class="wc-head"><span class="wc-eyebrow">Lore Glossary</span><button class="wc-btn ghost xs" data-action="tidy_memory" data-scope="lore" type="button">Tidy Duplicates</button></div>` : ""}
+          <div class="wc-ledger">${lore.map((l, i) => `<div class="wc-ledger-row${i >= 6 ? " wc-lazy" : ""}">
               <div class="wc-ledger-main">
                 <span class="wc-ledger-title">${esc(l.term)}</span>
                 <span class="wc-subtle">${esc(l.definition ?? "Mentioned without definition.")}</span>
@@ -4013,6 +4056,18 @@ function renderMore(state, ui) {
              </div>` : ""}
 
       <div class="wc-group-wrap">
+        <span class="wc-group-label">Sample Paragraph Preview</span>
+        <div class="wc-group">
+          <div class="wc-group-row col" style="gap:8px">
+            <div class="wc-group-row-sub">Assembles only Weft&rsquo;s prose-shaping blocks with current dials (no history, card, or trackers).</div>
+            <button class="wc-btn sm" data-action="generate_sample_preview" type="button"${busy("generate_sample_preview")}${state.capabilities.generation ? "" : " disabled"}>${state.capabilities.generation ? ui.samplePreviewText ? `${ICONS.refresh} Regenerate Sample` : `${ICONS.bolt} Generate Sample` : "Host generation unavailable"}</button>
+            ${ui.samplePreviewError ? `<div class="wc-tag danger">${esc(ui.samplePreviewError)}</div>` : ""}
+            ${ui.samplePreviewText ? `<div class="wc-preview-box"><div class="wc-subtle" style="color:var(--wc-text);line-height:1.55">${esc(ui.samplePreviewText)}</div></div>` : ""}
+          </div>
+        </div>
+      </div>
+
+      <div class="wc-group-wrap">
         <span class="wc-group-label">Live Preset Variables</span>
         <div class="wc-search-wrap">
           <span class="wc-search-ico">${ICONS.search}</span>
@@ -4070,6 +4125,29 @@ function renderMore(state, ui) {
             </div>
             <div class="wc-seg-pills" role="group" aria-label="Touch scroll mode">
               ${["auto", "native", "guarded"].map((m) => `<button class="wc-seg-pill${(cfg.touchScrollMode ?? "auto") === m ? " active" : ""}" data-action="set_touch_scroll_mode" data-value="${m}" type="button">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}
+            </div>
+          </div>
+          <div class="wc-group-row col" style="gap:6px">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Floating Window Tabs</span>
+              <span class="wc-group-row-sub">Show, hide, or reorder tabs in pop-out mode</span>
+            </div>
+            <div class="wc-stack-sm" style="width:100%;gap:4px">
+              ${[...cfg.floatingTabs ?? FLOATING_TAB_IDS, ...FLOATING_TAB_IDS.filter((id) => !(cfg.floatingTabs ?? FLOATING_TAB_IDS).includes(id))].map((id, idx, _arr) => {
+      const activeTabs = cfg.floatingTabs ?? [...FLOATING_TAB_IDS];
+      const shown = activeTabs.includes(id);
+      const pos = activeTabs.indexOf(id);
+      return `<div class="wc-row-between" style="gap:6px">
+                    <label class="wc-row" style="gap:7px;cursor:pointer;font-size:0.78rem">
+                      <input type="checkbox" data-action="toggle_float_tab" data-tab="${id}"${shown ? " checked" : ""} />
+                      <span>${NAV_TAB_LABELS[id]}</span>
+                    </label>
+                    ${shown ? `<span class="wc-row" style="gap:3px">
+                             <button class="wc-btn ghost xs" style="min-height:24px;padding:0 6px" data-action="move_float_tab" data-tab="${id}" data-dir="-1" type="button"${pos <= 0 ? " disabled" : ""} aria-label="Move ${NAV_TAB_LABELS[id]} up">↑</button>
+                             <button class="wc-btn ghost xs" style="min-height:24px;padding:0 6px" data-action="move_float_tab" data-tab="${id}" data-dir="1" type="button"${pos >= activeTabs.length - 1 ? " disabled" : ""} aria-label="Move ${NAV_TAB_LABELS[id]} down">↓</button>
+                           </span>` : `<span class="wc-mono wc-mute">hidden</span>`}
+                  </div>`;
+    }).join("")}
             </div>
           </div>
         </div>
@@ -4242,6 +4320,9 @@ class WeftJournalShell {
     decisionTestMessage: null,
     decisionTestOk: null,
     promptPreview: null,
+    samplePreviewText: null,
+    samplePreviewError: null,
+    showProvisional: false,
     timeskipSpan: "",
     timeskipActivity: "",
     pendingDeleteId: null,
@@ -4319,6 +4400,7 @@ class WeftJournalShell {
     this.mode = mode;
     this.mountRoot = target;
     this.shellEl.classList.toggle("wc-floating-mode", mode === "floating");
+    this.navEl.innerHTML = renderNav(this.ui.tab, this.state, mode);
     target.appendChild(this.shellEl);
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -4446,6 +4528,17 @@ class WeftJournalShell {
     this.ui.openSections.add("more_prompt_delivery");
     this.renderBody();
   }
+  setSamplePreview(ok, text, error) {
+    this.ui.busyActions.delete("generate_sample_preview");
+    const timer = this.busyTimers.get("generate_sample_preview");
+    if (timer) {
+      clearTimeout(timer);
+      this.busyTimers.delete("generate_sample_preview");
+    }
+    this.ui.samplePreviewText = ok ? text : null;
+    this.ui.samplePreviewError = ok ? null : error ?? "Could not generate sample.";
+    this.renderBody();
+  }
   showToast(level, text) {
     if (this.ui.busyActions.size > 0) {
       this.clearAllBusy();
@@ -4500,7 +4593,7 @@ class WeftJournalShell {
   }
   render() {
     this.headerEl.innerHTML = renderHeader(this.state);
-    this.navEl.innerHTML = renderNav(this.ui.tab, this.state);
+    this.navEl.innerHTML = renderNav(this.ui.tab, this.state, this.mode);
     this.renderBody();
   }
   renderBody() {
@@ -4699,6 +4792,47 @@ ${text}` : text, { at: "end" });
           return;
         this.send({ type: "preview_prompt", chatId: this.state.chatId });
         return;
+      case "repair_turn":
+        if (!this.markBusy("repair_turn"))
+          return;
+        this.send({ type: "repair_turn", chatId: this.state.chatId });
+        return;
+      case "catchup_threads":
+        if (!this.markBusy("catchup_threads"))
+          return;
+        this.send({ type: "catchup_threads", chatId: this.state.chatId });
+        return;
+      case "tidy_memory": {
+        const scope = target.dataset.scope === "seeds" ? "seeds" : "lore";
+        if (!this.markBusy("tidy_memory"))
+          return;
+        this.send({ type: "tidy_memory", chatId: this.state.chatId, scope });
+        return;
+      }
+      case "generate_sample_preview":
+        if (!this.markBusy("generate_sample_preview"))
+          return;
+        this.ui.samplePreviewError = null;
+        this.send({ type: "generate_sample_preview", chatId: this.state.chatId });
+        return;
+      case "toggle_show_provisional":
+        this.ui.showProvisional = !this.ui.showProvisional;
+        this.renderBody();
+        return;
+      case "move_float_tab": {
+        const tabId = target.dataset.tab;
+        const dir = Number(target.dataset.dir);
+        if (!tabId || dir !== -1 && dir !== 1)
+          return;
+        const cur = [...this.state.config.floatingTabs ?? FLOATING_TAB_IDS];
+        const idx = cur.indexOf(tabId);
+        const swap = idx + dir;
+        if (idx < 0 || swap < 0 || swap >= cur.length)
+          return;
+        [cur[idx], cur[swap]] = [cur[swap], cur[idx]];
+        this.send({ type: "update_config", config: { ...this.state.config, floatingTabs: cur } });
+        return;
+      }
       case "set_composer_mode_btn":
         if (!target.dataset.value)
           return;
@@ -4896,14 +5030,28 @@ ${text}` : text, { at: "end" });
         return;
       case "queue_director_note": {
         const input = this.bodyEl.querySelector("#wc-director-note-input");
+        const whenEl = this.bodyEl.querySelector("#wc-director-when-input");
+        const ttlEl = this.bodyEl.querySelector("#wc-director-ttl-input");
         const text = input?.value.trim() ?? "";
         if (!text) {
           this.showToast("error", "Enter a nudge for the next turn.");
           return;
         }
-        this.send({ type: "queue_director_note", text, kind: "custom" });
+        const whenVal = whenEl?.value.trim() ? Number(whenEl.value.trim()) : undefined;
+        const ttlVal = ttlEl?.value.trim() ? Number(ttlEl.value.trim()) : undefined;
+        this.send({
+          type: "queue_director_note",
+          text,
+          kind: "custom",
+          ...Number.isFinite(whenVal) && whenVal > 0 ? { whenTurn: Math.floor(whenVal) } : {},
+          ...Number.isFinite(ttlVal) && ttlVal >= 0 ? { ttl: Math.floor(ttlVal) } : {}
+        });
         if (input)
           input.value = "";
+        if (whenEl)
+          whenEl.value = "";
+        if (ttlEl)
+          ttlEl.value = "";
         return;
       }
       case "quick_director_note": {
@@ -5139,6 +5287,26 @@ ${text}` : text, { at: "end" });
         type: "update_config",
         config: { ...this.state.config, floatingButton: el.checked }
       });
+    } else if (action === "toggle_float_tab" && el instanceof HTMLInputElement) {
+      const tabId = el.dataset.tab;
+      if (!tabId)
+        return;
+      const cur = new Set(this.state.config.floatingTabs ?? FLOATING_TAB_IDS);
+      if (el.checked)
+        cur.add(tabId);
+      else if (cur.size > 1)
+        cur.delete(tabId);
+      else {
+        el.checked = true;
+        this.showToast("info", "Keep at least one tab visible.");
+        return;
+      }
+      const activeTabs = this.state.config.floatingTabs ?? FLOATING_TAB_IDS;
+      const next = [
+        ...activeTabs.filter((id) => cur.has(id)),
+        ...FLOATING_TAB_IDS.filter((id) => cur.has(id) && !activeTabs.includes(id))
+      ];
+      this.send({ type: "update_config", config: { ...this.state.config, floatingTabs: next } });
     } else if (action === "set_prompt_position" && el instanceof HTMLSelectElement) {
       const pos = el.value === "pre_history" || el.value === "prompt_end" || el.value === "in_history" ? el.value : "post_history";
       this.send({
@@ -5191,18 +5359,22 @@ ${text}` : text, { at: "end" });
       const modules = this.state.modules.map((m) => m.id === id ? { ...m, content: el.value } : m);
       this.send({ type: "save_modules", modules });
     } else if (action === "set_preset_var_switch" && el instanceof HTMLInputElement) {
+      this.ui.samplePreviewText = null;
       this.send({
         type: "set_preset_vars",
         changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.checked ? 1 : 0 }]
       });
     } else if (action === "set_preset_var_select" && el instanceof HTMLSelectElement) {
+      this.ui.samplePreviewText = null;
       this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.value }] });
     } else if (action === "set_preset_var_number" && el instanceof HTMLInputElement) {
       const num = Number(el.value);
       if (Number.isFinite(num)) {
+        this.ui.samplePreviewText = null;
         this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: num }] });
       }
     } else if (action === "set_preset_var_text" && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+      this.ui.samplePreviewText = null;
       this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.value }] });
     }
   };
@@ -5398,6 +5570,8 @@ function setup(ctx) {
       shell?.setDecisionTest(Boolean(payload.ok), String(payload.message ?? ""));
     } else if (type === "prompt_preview" && payload.preview) {
       shell?.setPromptPreview(payload.preview);
+    } else if (type === "sample_preview") {
+      shell?.setSamplePreview(Boolean(payload.ok), String(payload.text ?? ""), payload.error ? String(payload.error) : null);
     } else if (type === "backup_export" && typeof payload.json === "string") {
       shell?.exportBackupJson(payload.json);
     }

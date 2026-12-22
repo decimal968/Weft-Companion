@@ -10,8 +10,8 @@
  */
 
 import type { BackendStatePayload } from "../backendApp";
-import type { CompanionTheme, HomeCardId, HomePreset } from "../runtime/config";
-import { HOME_LAYOUT_PRESETS } from "../runtime/config";
+import type { CompanionTheme, FloatingTabId, HomeCardId, HomePreset } from "../runtime/config";
+import { FLOATING_TAB_IDS, HOME_LAYOUT_PRESETS } from "../runtime/config";
 import type { SpindleFrontendHost } from "../runtime/hostTypes";
 import { formatDiceTag } from "../director/dice";
 import type { DirectorPromptPreview } from "../director/interceptor";
@@ -68,6 +68,9 @@ export class WeftJournalShell {
     decisionTestMessage: null,
     decisionTestOk: null,
     promptPreview: null,
+    samplePreviewText: null,
+    samplePreviewError: null,
+    showProvisional: false,
     timeskipSpan: "",
     timeskipActivity: "",
     pendingDeleteId: null,
@@ -159,6 +162,7 @@ export class WeftJournalShell {
     this.mode = mode;
     this.mountRoot = target;
     this.shellEl.classList.toggle("wc-floating-mode", mode === "floating");
+    this.navEl.innerHTML = renderNav(this.ui.tab, this.state, mode);
     target.appendChild(this.shellEl);
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -293,6 +297,18 @@ export class WeftJournalShell {
     this.renderBody();
   }
 
+  setSamplePreview(ok: boolean, text: string, error: string | null): void {
+    this.ui.busyActions.delete("generate_sample_preview");
+    const timer = this.busyTimers.get("generate_sample_preview");
+    if (timer) {
+      clearTimeout(timer);
+      this.busyTimers.delete("generate_sample_preview");
+    }
+    this.ui.samplePreviewText = ok ? text : null;
+    this.ui.samplePreviewError = ok ? null : (error ?? "Could not generate sample.");
+    this.renderBody();
+  }
+
   showToast(level: "ok" | "error" | "info", text: string): void {
     if (this.ui.busyActions.size > 0) {
       this.clearAllBusy();
@@ -348,7 +364,7 @@ export class WeftJournalShell {
 
   private render(): void {
     this.headerEl.innerHTML = renderHeader(this.state);
-    this.navEl.innerHTML = renderNav(this.ui.tab, this.state);
+    this.navEl.innerHTML = renderNav(this.ui.tab, this.state, this.mode);
     this.renderBody();
   }
 
@@ -563,6 +579,47 @@ export class WeftJournalShell {
         this.send({ type: "preview_prompt", chatId: this.state.chatId });
         return;
 
+      case "repair_turn":
+        if (!this.markBusy("repair_turn")) return;
+        this.send({ type: "repair_turn", chatId: this.state.chatId });
+        return;
+
+      case "catchup_threads":
+        if (!this.markBusy("catchup_threads")) return;
+        this.send({ type: "catchup_threads", chatId: this.state.chatId });
+        return;
+
+      case "tidy_memory": {
+        const scope = target.dataset.scope === "seeds" ? "seeds" : "lore";
+        if (!this.markBusy("tidy_memory")) return;
+        this.send({ type: "tidy_memory", chatId: this.state.chatId, scope });
+        return;
+      }
+
+      case "generate_sample_preview":
+        if (!this.markBusy("generate_sample_preview")) return;
+        this.ui.samplePreviewError = null;
+        this.send({ type: "generate_sample_preview", chatId: this.state.chatId });
+        return;
+
+      case "toggle_show_provisional":
+        this.ui.showProvisional = !this.ui.showProvisional;
+        this.renderBody();
+        return;
+
+      case "move_float_tab": {
+        const tabId = target.dataset.tab as FloatingTabId | undefined;
+        const dir = Number(target.dataset.dir);
+        if (!tabId || (dir !== -1 && dir !== 1)) return;
+        const cur = [...(this.state.config.floatingTabs ?? FLOATING_TAB_IDS)];
+        const idx = cur.indexOf(tabId);
+        const swap = idx + dir;
+        if (idx < 0 || swap < 0 || swap >= cur.length) return;
+        [cur[idx], cur[swap]] = [cur[swap], cur[idx]];
+        this.send({ type: "update_config", config: { ...this.state.config, floatingTabs: cur } });
+        return;
+      }
+
       case "set_composer_mode_btn":
         if (!target.dataset.value) return;
         this.send({ type: "update_config", config: { ...this.state.config, composerSendMode: target.dataset.value } });
@@ -764,13 +821,25 @@ export class WeftJournalShell {
 
       case "queue_director_note": {
         const input = this.bodyEl.querySelector<HTMLInputElement>("#wc-director-note-input");
+        const whenEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-director-when-input");
+        const ttlEl = this.bodyEl.querySelector<HTMLInputElement>("#wc-director-ttl-input");
         const text = input?.value.trim() ?? "";
         if (!text) {
           this.showToast("error", "Enter a nudge for the next turn.");
           return;
         }
-        this.send({ type: "queue_director_note", text, kind: "custom" });
+        const whenVal = whenEl?.value.trim() ? Number(whenEl.value.trim()) : undefined;
+        const ttlVal = ttlEl?.value.trim() ? Number(ttlEl.value.trim()) : undefined;
+        this.send({
+          type: "queue_director_note",
+          text,
+          kind: "custom",
+          ...(Number.isFinite(whenVal) && (whenVal as number) > 0 ? { whenTurn: Math.floor(whenVal as number) } : {}),
+          ...(Number.isFinite(ttlVal) && (ttlVal as number) >= 0 ? { ttl: Math.floor(ttlVal as number) } : {}),
+        });
         if (input) input.value = "";
+        if (whenEl) whenEl.value = "";
+        if (ttlEl) ttlEl.value = "";
         return;
       }
 
@@ -1019,6 +1088,23 @@ export class WeftJournalShell {
         type: "update_config",
         config: { ...this.state.config, floatingButton: el.checked },
       });
+    } else if (action === "toggle_float_tab" && el instanceof HTMLInputElement) {
+      const tabId = el.dataset.tab as FloatingTabId | undefined;
+      if (!tabId) return;
+      const cur = new Set<FloatingTabId>(this.state.config.floatingTabs ?? FLOATING_TAB_IDS);
+      if (el.checked) cur.add(tabId);
+      else if (cur.size > 1) cur.delete(tabId);
+      else {
+        el.checked = true;
+        this.showToast("info", "Keep at least one tab visible.");
+        return;
+      }
+      const activeTabs = this.state.config.floatingTabs ?? FLOATING_TAB_IDS;
+      const next = [
+        ...activeTabs.filter(id => cur.has(id)),
+        ...FLOATING_TAB_IDS.filter(id => cur.has(id) && !activeTabs.includes(id)),
+      ];
+      this.send({ type: "update_config", config: { ...this.state.config, floatingTabs: next } });
     } else if (action === "set_prompt_position" && el instanceof HTMLSelectElement) {
       const pos =
         el.value === "pre_history" || el.value === "prompt_end" || el.value === "in_history"
@@ -1072,18 +1158,22 @@ export class WeftJournalShell {
       const modules = this.state.modules.map(m => (m.id === id ? { ...m, content: el.value } : m));
       this.send({ type: "save_modules", modules });
     } else if (action === "set_preset_var_switch" && el instanceof HTMLInputElement) {
+      this.ui.samplePreviewText = null;
       this.send({
         type: "set_preset_vars",
         changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.checked ? 1 : 0 }],
       });
     } else if (action === "set_preset_var_select" && el instanceof HTMLSelectElement) {
+      this.ui.samplePreviewText = null;
       this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.value }] });
     } else if (action === "set_preset_var_number" && el instanceof HTMLInputElement) {
       const num = Number(el.value);
       if (Number.isFinite(num)) {
+        this.ui.samplePreviewText = null;
         this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: num }] });
       }
     } else if (action === "set_preset_var_text" && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+      this.ui.samplePreviewText = null;
       this.send({ type: "set_preset_vars", changes: [{ blockId: el.dataset.block, name: el.dataset.name, value: el.value }] });
     }
   };

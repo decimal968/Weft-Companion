@@ -180,6 +180,27 @@ export interface SpindleBackendHost {
     getMessages(chatId: string, userId?: string): Promise<SpindleChatMessage[]>;
     updateMessage?(chatId: string, messageId: string, patch: Partial<SpindleChatMessage>, userId?: string): Promise<unknown>;
   };
+  generation?: {
+    generate?(
+      request: {
+        type?: "quiet" | string;
+        messages: SpindleLlmMessage[];
+        parameters?: Record<string, unknown>;
+        userId?: string;
+        chatId?: string;
+      },
+      opts?: { signal?: AbortSignal },
+    ): Promise<unknown>;
+    generateQuiet?(
+      request: {
+        messages: SpindleLlmMessage[];
+        parameters?: Record<string, unknown>;
+        userId?: string;
+        chatId?: string;
+      },
+      opts?: { signal?: AbortSignal },
+    ): Promise<unknown>;
+  };
   registerInterceptor(
     handler: (
       messages: SpindleLlmMessage[],

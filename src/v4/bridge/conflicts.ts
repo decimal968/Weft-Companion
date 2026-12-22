@@ -181,6 +181,24 @@ export function detectPresetConflicts(
     });
   }
 
+  // 6. Token-saving tip when Tracker strip regex keeps 5+ old <World_State> blocks in context
+  if (
+    typeof snapshot.trackerStripMinDepth === "number" &&
+    snapshot.trackerStripMinDepth >= 5
+  ) {
+    conflicts.push({
+      id: "tracker_min_depth_tip",
+      severity: "info",
+      title: `Tracker regex keeps ${snapshot.trackerStripMinDepth} old blocks in context`,
+      detail:
+        "Weft's \"Tracker (strip older from AI context)\" regex has min_depth >= 5. Lowering it to 2–3 in the preset editor can save tokens each turn while keeping the latest worked example.",
+      variableName: null,
+      currentValue: snapshot.trackerStripMinDepth,
+      recommendedValue: 3,
+      fix: null,
+    });
+  }
+
   const proposedFixes = conflicts
     .map(c => c.fix)
     .filter((f): f is VariableChange => f !== null && f.name !== "relations" && f.name !== "tracker_mode");
