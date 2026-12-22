@@ -388,4 +388,56 @@ await test("renderMore Guide sub-tab renders plain-English guide and jump links"
   assert.ok(guideHtml.includes('data-section="more_ownership"'));
 });
 
+await test("reset_settings creates backup, preserves optional AI connection, and restores cleanly", async () => {
+  const storageMap = new Map();
+  const sent = [];
+  let onMsg = null;
+  const host = {
+    log: { info() {}, warn() {}, error() {} },
+    storage: {
+      async getJson(k, o) {
+        return storageMap.has(k) ? storageMap.get(k) : o?.fallback;
+      },
+      async setJson(k, v) {
+        storageMap.set(k, structuredClone(v));
+      },
+    },
+    registerInterceptor() {},
+    sendToFrontend(p) {
+      sent.push(p);
+    },
+    onFrontendMessage(fn) {
+      onMsg = fn;
+    },
+  };
+
+  attachWeftV4Backend(host);
+  await onMsg({ type: "get_state", chatId: "chat_reset" });
+  const cfg = createDefaultConfig();
+  cfg.theme = "aurora";
+  cfg.decisionConnectionId = "conn_openrouter";
+  cfg.decisionModel = "pplx-decider";
+  cfg.features.lengthGuardrail = false;
+  await onMsg({ type: "update_config", chatId: "chat_reset", config: cfg });
+
+  await onMsg({ type: "reset_settings", chatId: "chat_reset", keepConnection: true });
+  const afterKeep = [...sent].reverse().find(m => m.type === "state_updated");
+  assert.equal(afterKeep.config.theme, "nocturne");
+  assert.equal(afterKeep.config.features.lengthGuardrail, true);
+  assert.equal(afterKeep.config.decisionConnectionId, "conn_openrouter");
+  assert.equal(afterKeep.config.decisionModel, "pplx-decider");
+  const fullBk = afterKeep.backups.find(b => b.kind === "full");
+  assert.ok(fullBk);
+
+  await onMsg({ type: "restore_backup", chatId: "chat_reset", backupId: fullBk.id });
+  const restored = [...sent].reverse().find(m => m.type === "state_updated");
+  assert.equal(restored.config.theme, "aurora");
+  assert.equal(restored.config.features.lengthGuardrail, false);
+
+  await onMsg({ type: "reset_settings", chatId: "chat_reset", keepConnection: false });
+  const afterFull = [...sent].reverse().find(m => m.type === "state_updated");
+  assert.equal(afterFull.config.decisionConnectionId, "");
+  assert.equal(afterFull.config.decisionModel, "");
+});
+
 console.log(`v4-platform: ${passed} passed`);

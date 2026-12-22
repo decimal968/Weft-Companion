@@ -50,6 +50,7 @@ export class WeftJournalShell {
   private state: BackendStatePayload | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private deleteResetTimer: ReturnType<typeof setTimeout> | null = null;
+  private resetConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly busyTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private measureRaf: number | null = null;
   private searchRaf: number | null = null;
@@ -76,6 +77,8 @@ export class WeftJournalShell {
     timeskipSpan: "",
     timeskipActivity: "",
     pendingDeleteId: null,
+    confirmResetSettings: false,
+    resetKeepConnection: true,
     busyActions: new Set(),
   };
 
@@ -340,6 +343,7 @@ export class WeftJournalShell {
   destroy(): void {
     if (this.toastTimer) clearTimeout(this.toastTimer);
     if (this.deleteResetTimer) clearTimeout(this.deleteResetTimer);
+    if (this.resetConfirmTimer) clearTimeout(this.resetConfirmTimer);
     for (const timer of this.busyTimers.values()) clearTimeout(timer);
     this.busyTimers.clear();
     for (const timer of this.settleTimers) clearTimeout(timer);
@@ -1051,6 +1055,32 @@ export class WeftJournalShell {
         this.send({ type: "export_backup" });
         return;
 
+      case "reset_settings": {
+        if (!this.ui.confirmResetSettings) {
+          this.ui.confirmResetSettings = true;
+          if (this.resetConfirmTimer) clearTimeout(this.resetConfirmTimer);
+          this.resetConfirmTimer = setTimeout(() => {
+            if (this.ui.confirmResetSettings) {
+              this.ui.confirmResetSettings = false;
+              this.renderBody();
+            }
+          }, 4000);
+          this.renderBody();
+          return;
+        }
+        this.ui.confirmResetSettings = false;
+        if (this.resetConfirmTimer) {
+          clearTimeout(this.resetConfirmTimer);
+          this.resetConfirmTimer = null;
+        }
+        if (!this.markBusy("reset_settings")) return;
+        this.send({
+          type: "reset_settings",
+          keepConnection: this.ui.resetKeepConnection !== false,
+        });
+        return;
+      }
+
       case "import_backup": {
         const box = this.bodyEl.querySelector<HTMLTextAreaElement>("#wc-import-backup-json");
         const json = box?.value.trim() ?? "";
@@ -1134,6 +1164,8 @@ export class WeftJournalShell {
         type: "update_config",
         config: { ...this.state.config, dialogueColors: el.checked },
       });
+    } else if (action === "toggle_reset_keep_conn" && el instanceof HTMLInputElement) {
+      this.ui.resetKeepConnection = el.checked;
     } else if (action === "toggle_world_book_enabled" && el instanceof HTMLInputElement) {
       const cur = this.state.config.worldBookContext;
       this.send({

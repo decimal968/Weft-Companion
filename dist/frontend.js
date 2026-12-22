@@ -4552,7 +4552,7 @@ function renderMore(state, ui) {
                       <span class="wc-group-row-title">${esc(b.reason)}</span>
                       <span class="wc-mono wc-mute">${esc(b.kind)} · ${esc(b.createdAt.slice(0, 16).replace("T", " "))}</span>
                     </div>
-                    ${b.kind === "preset" || b.kind === "chat" && isRealChat ? `<button class="wc-btn ghost xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>` : ""}
+                    ${b.kind === "preset" || b.kind === "full" || b.kind === "chat" && isRealChat ? `<button class="wc-btn ghost xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>` : ""}
                   </div>`).join("")}</div>` : ""}
         <details class="wc-fold" data-section="more_import_backup"${open("more_import_backup")}>
           <summary><span>Import JSON Backup</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
@@ -4561,6 +4561,22 @@ function renderMore(state, ui) {
             <button class="wc-btn sm primary" data-action="import_backup" type="button"${busy("import_backup")}>Validate &amp; Import</button>
           </div>
         </details>
+      </div>
+
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Reset Settings</span>
+        <div class="wc-group">
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Keep AI connection &amp; model</span>
+              <span class="wc-group-row-sub">Saves a backup first and keeps all chat memory safe.</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_reset_keep_conn"${ui.resetKeepConnection !== false ? " checked" : ""} aria-label="Keep AI connection and model when resetting" />
+          </div>
+          <div class="wc-group-row">
+            <button class="wc-btn sm ${ui.confirmResetSettings ? "danger" : ""} wc-btn-grow" data-action="reset_settings" type="button"${busy("reset_settings")}>${ui.confirmResetSettings ? "Tap again to confirm reset" : "Reset to Defaults"}</button>
+          </div>
+        </div>
       </div>
 
       <details class="wc-fold" data-section="more_diag"${open("more_diag")}>
@@ -4976,6 +4992,7 @@ class WeftJournalShell {
   state = null;
   toastTimer = null;
   deleteResetTimer = null;
+  resetConfirmTimer = null;
   busyTimers = new Map;
   measureRaf = null;
   searchRaf = null;
@@ -5002,6 +5019,8 @@ class WeftJournalShell {
     timeskipSpan: "",
     timeskipActivity: "",
     pendingDeleteId: null,
+    confirmResetSettings: false,
+    resetKeepConnection: true,
     busyActions: new Set
   };
   constructor(host, root) {
@@ -5242,6 +5261,8 @@ class WeftJournalShell {
       clearTimeout(this.toastTimer);
     if (this.deleteResetTimer)
       clearTimeout(this.deleteResetTimer);
+    if (this.resetConfirmTimer)
+      clearTimeout(this.resetConfirmTimer);
     for (const timer of this.busyTimers.values())
       clearTimeout(timer);
     this.busyTimers.clear();
@@ -5927,6 +5948,33 @@ ${text}` : text, { at: "end" });
       case "export_backup":
         this.send({ type: "export_backup" });
         return;
+      case "reset_settings": {
+        if (!this.ui.confirmResetSettings) {
+          this.ui.confirmResetSettings = true;
+          if (this.resetConfirmTimer)
+            clearTimeout(this.resetConfirmTimer);
+          this.resetConfirmTimer = setTimeout(() => {
+            if (this.ui.confirmResetSettings) {
+              this.ui.confirmResetSettings = false;
+              this.renderBody();
+            }
+          }, 4000);
+          this.renderBody();
+          return;
+        }
+        this.ui.confirmResetSettings = false;
+        if (this.resetConfirmTimer) {
+          clearTimeout(this.resetConfirmTimer);
+          this.resetConfirmTimer = null;
+        }
+        if (!this.markBusy("reset_settings"))
+          return;
+        this.send({
+          type: "reset_settings",
+          keepConnection: this.ui.resetKeepConnection !== false
+        });
+        return;
+      }
       case "import_backup": {
         const box = this.bodyEl.querySelector("#wc-import-backup-json");
         const json = box?.value.trim() ?? "";
@@ -6006,6 +6054,8 @@ ${text}` : text, { at: "end" });
         type: "update_config",
         config: { ...this.state.config, dialogueColors: el.checked }
       });
+    } else if (action === "toggle_reset_keep_conn" && el instanceof HTMLInputElement) {
+      this.ui.resetKeepConnection = el.checked;
     } else if (action === "toggle_world_book_enabled" && el instanceof HTMLInputElement) {
       const cur = this.state.config.worldBookContext;
       this.send({

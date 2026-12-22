@@ -52,6 +52,8 @@ export interface UiLocalState {
   timeskipSpan: string;
   timeskipActivity: string;
   pendingDeleteId: string | null;
+  confirmResetSettings?: boolean;
+  resetKeepConnection?: boolean;
   busyActions: Set<string>;
 }
 
@@ -1888,7 +1890,7 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
                       <span class="wc-group-row-title">${esc(b.reason)}</span>
                       <span class="wc-mono wc-mute">${esc(b.kind)} · ${esc(b.createdAt.slice(0, 16).replace("T", " "))}</span>
                     </div>
-                    ${b.kind === "preset" || (b.kind === "chat" && isRealChat) ? `<button class="wc-btn ghost xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>` : ""}
+                    ${b.kind === "preset" || b.kind === "full" || (b.kind === "chat" && isRealChat) ? `<button class="wc-btn ghost xs" data-action="restore_backup" data-id="${esc(b.id)}" type="button">Restore</button>` : ""}
                   </div>`,
                 )
                 .join("")}</div>`
@@ -1901,6 +1903,24 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
             <button class="wc-btn sm primary" data-action="import_backup" type="button"${busy("import_backup")}>Validate &amp; Import</button>
           </div>
         </details>
+      </div>
+
+      <div class="wc-group-wrap">
+        <span class="wc-group-label">Reset Settings</span>
+        <div class="wc-group">
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Keep AI connection &amp; model</span>
+              <span class="wc-group-row-sub">Saves a backup first and keeps all chat memory safe.</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_reset_keep_conn"${ui.resetKeepConnection !== false ? " checked" : ""} aria-label="Keep AI connection and model when resetting" />
+          </div>
+          <div class="wc-group-row">
+            <button class="wc-btn sm ${ui.confirmResetSettings ? "danger" : ""} wc-btn-grow" data-action="reset_settings" type="button"${busy("reset_settings")}>${
+              ui.confirmResetSettings ? "Tap again to confirm reset" : "Reset to Defaults"
+            }</button>
+          </div>
+        </div>
       </div>
 
       <details class="wc-fold" data-section="more_diag"${open("more_diag")}>

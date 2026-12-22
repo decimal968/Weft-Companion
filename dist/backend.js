@@ -10904,6 +10904,43 @@ ${content.slice(-800)}`, resolvedUserId);
         pushUpdate(await getSessionOrPreview(chatId), userId);
         return;
       }
+      case "reset_settings": {
+        const keepConnection = payload.keepConnection !== false;
+        const prevCfg = store.getConfig();
+        const prevMods = store.getModules();
+        try {
+          await store.createBackup("full", "Before resetting settings", {
+            config: prevCfg,
+            modules: prevMods
+          });
+          const nextCfg = createDefaultConfig();
+          if (keepConnection) {
+            nextCfg.decisionConnectionId = prevCfg.decisionConnectionId;
+            nextCfg.decisionModel = prevCfg.decisionModel;
+          }
+          await store.saveConfig(nextCfg);
+          await store.saveModules(createDefaultModules());
+          worldBookEntryCache = null;
+          if (worldBookCatalog.supported && nextCfg.worldBookContext.mode === "auto" && isRealChatId(chatId)) {
+            const ids = await detectForChat(chatId, effectiveUserId);
+            if (ids.length > 0)
+              await getLinkedWorldBookEntries(ids, effectiveUserId, true);
+            else {
+              worldBookCatalog.entryCount = 0;
+              worldBookCatalog.lastMatchedCount = 0;
+            }
+          }
+          host.sendToFrontend({
+            type: "toast",
+            level: "ok",
+            text: keepConnection ? "Settings reset to defaults (backup saved, AI connection kept)." : "Settings reset to defaults (backup saved)."
+          }, userId);
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: `Reset failed: ${sanitizeErrorMessage(err)}` }, userId);
+        }
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
       case "restore_backup": {
         const backupId = typeof payload.backupId === "string" ? payload.backupId : "";
         const backup = store.getBackupById(backupId);
@@ -10917,6 +10954,24 @@ ${content.slice(-800)}`, resolvedUserId);
             presetCache.set(isRealChatId(chatId) ? chatId : "__default__", result.snapshot);
           host.sendToFrontend({ type: "toast", level: result.ok ? "ok" : "error", text: result.ok ? "Preset backup restored." : result.error ?? "Restore failed" }, userId);
           pushUpdate(await getSessionOrPreview(chatId), userId);
+          return;
+        }
+        if (backup.kind === "full") {
+          try {
+            const raw = backup.payload;
+            if (!raw || typeof raw !== "object" || !raw.config || typeof raw.config !== "object") {
+              throw new Error("Backup payload is missing settings.");
+            }
+            await store.saveConfig(raw.config);
+            if (Array.isArray(raw.modules)) {
+              await store.saveModules(raw.modules);
+            }
+            worldBookEntryCache = null;
+            host.sendToFrontend({ type: "toast", level: "ok", text: "Settings backup restored." }, userId);
+            pushUpdate(await getSessionOrPreview(chatId), userId);
+          } catch (err) {
+            host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Restore failed" }, userId);
+          }
           return;
         }
         if (backup.kind === "chat") {
