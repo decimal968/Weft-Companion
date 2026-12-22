@@ -1414,7 +1414,7 @@ ${buildV4Styles()}`;
           st.textContent = `:host{all:initial;display:block;width:100%;height:100%;}
 ${buildV4Styles()}
 .wc-float-root{position:relative !important;inset:auto !important;width:100% !important;height:100% !important;}
-.wc-fab{position:relative !important;left:0 !important;top:0 !important;width:100% !important;height:100% !important;}`;
+.wc-fab{position:relative !important;left:0 !important;top:0 !important;width:100% !important;height:auto !important;aspect-ratio:1 !important;}`;
           orbShadow.appendChild(st);
           const inner = document.createElement("div");
           inner.className = "wc-float-root";
@@ -4580,6 +4580,18 @@ ${buildV4Styles()}`;
     this.navEl.innerHTML = renderNav(this.ui.tab, this.state, this.mode);
     this.renderBody();
   }
+  redrawInPlace() {
+    const top = this.bodyEl.scrollTop;
+    this.renderBody();
+    this.bodyEl.scrollTop = top;
+    const short = top - this.bodyEl.scrollTop;
+    if (short <= 0)
+      return;
+    const spacer = document.createElement("div");
+    spacer.style.height = `${short}px`;
+    this.bodyEl.appendChild(spacer);
+    this.bodyEl.scrollTop = top;
+  }
   renderBody() {
     const prevScroll = this.bodyEl.scrollTop;
     const activeEl = this.getActiveElement();
@@ -4620,6 +4632,7 @@ ${buildV4Styles()}`;
         el.value = value;
     }
     this.bodyEl.scrollTop = this.scrollByTab.get(this.ui.tab) ?? prevScroll;
+    this.scrollByTab.delete(this.ui.tab);
     if (!activeBind && activeId) {
       this.bodyEl.querySelector(`#${CSS.escape(activeId)}`)?.focus();
     }
@@ -4656,6 +4669,7 @@ ${buildV4Styles()}`;
       return;
     this.scrollByTab.set(this.ui.tab, this.bodyEl.scrollTop);
     this.ui.tab = tab;
+    this.bodyEl.scrollTop = 0;
     this.navEl.innerHTML = renderNav(tab, this.state, this.mode);
     this.renderBody();
     this.scheduleMeasure();
@@ -4924,15 +4938,15 @@ ${text}` : text, { at: "end" });
         return;
       case "home_view":
         this.ui.homeView = target.dataset.sub;
-        this.renderBody();
+        this.redrawInPlace();
         return;
       case "board_view":
         this.ui.boardView = target.dataset.sub;
-        this.renderBody();
+        this.redrawInPlace();
         return;
       case "world_view":
         this.ui.worldView = target.dataset.sub;
-        this.renderBody();
+        this.redrawInPlace();
         return;
       case "codex_tab":
         this.ui.codexTab = target.dataset.sub ?? "inventory";
@@ -5688,10 +5702,12 @@ ${text}` : text, { at: "end" });
       return;
     if (details.open) {
       this.ui.openSections.add(key);
+      const before = details.getBoundingClientRect().top;
       details.parentElement?.querySelectorAll(":scope > details.wc-fold[open]").forEach((other) => {
         if (other !== details)
           other.open = false;
       });
+      this.bodyEl.scrollTop += details.getBoundingClientRect().top - before;
     } else
       this.ui.openSections.delete(key);
   };

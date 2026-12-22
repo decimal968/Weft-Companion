@@ -368,7 +368,7 @@ export class WeftFloatingLauncher {
         if (typeof orbHost.attachShadow === "function") {
           orbShadow = orbHost.attachShadow({ mode: "open" });
           const st = document.createElement("style");
-          st.textContent = `:host{all:initial;display:block;width:100%;height:100%;}\n${buildV4Styles()}\n.wc-float-root{position:relative !important;inset:auto !important;width:100% !important;height:100% !important;}\n.wc-fab{position:relative !important;left:0 !important;top:0 !important;width:100% !important;height:100% !important;}`;
+          st.textContent = `:host{all:initial;display:block;width:100%;height:100%;}\n${buildV4Styles()}\n.wc-float-root{position:relative !important;inset:auto !important;width:100% !important;height:100% !important;}\n.wc-fab{position:relative !important;left:0 !important;top:0 !important;width:100% !important;height:auto !important;aspect-ratio:1 !important;}`;
           orbShadow.appendChild(st);
           const inner = document.createElement("div");
           inner.className = "wc-float-root";

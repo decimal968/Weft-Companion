@@ -398,6 +398,18 @@ export class WeftJournalShell {
     this.renderBody();
   }
 
+  private redrawInPlace(): void {
+    const top = this.bodyEl.scrollTop;
+    this.renderBody();
+    this.bodyEl.scrollTop = top;
+    const short = top - this.bodyEl.scrollTop;
+    if (short <= 0) return;
+    const spacer = document.createElement("div");
+    spacer.style.height = `${short}px`;
+    this.bodyEl.appendChild(spacer);
+    this.bodyEl.scrollTop = top;
+  }
+
   private renderBody(): void {
     const prevScroll = this.bodyEl.scrollTop;
     const activeEl = this.getActiveElement() as HTMLElement | null;
@@ -443,6 +455,7 @@ export class WeftJournalShell {
       if (el) el.value = value;
     }
     this.bodyEl.scrollTop = this.scrollByTab.get(this.ui.tab) ?? prevScroll;
+    this.scrollByTab.delete(this.ui.tab);
     if (!activeBind && activeId) {
       this.bodyEl.querySelector<HTMLElement>(`#${CSS.escape(activeId)}`)?.focus();
     }
@@ -480,6 +493,7 @@ export class WeftJournalShell {
     if (this.ui.tab === tab) return;
     this.scrollByTab.set(this.ui.tab, this.bodyEl.scrollTop);
     this.ui.tab = tab;
+    this.bodyEl.scrollTop = 0;
     this.navEl.innerHTML = renderNav(tab, this.state, this.mode);
     this.renderBody();
     this.scheduleMeasure();
@@ -756,17 +770,17 @@ export class WeftJournalShell {
 
       case "home_view":
         this.ui.homeView = target.dataset.sub as HomeView;
-        this.renderBody();
+        this.redrawInPlace();
         return;
 
       case "board_view":
         this.ui.boardView = target.dataset.sub;
-        this.renderBody();
+        this.redrawInPlace();
         return;
 
       case "world_view":
         this.ui.worldView = target.dataset.sub as WorldView;
-        this.renderBody();
+        this.redrawInPlace();
         return;
 
       case "codex_tab":
@@ -1538,9 +1552,11 @@ export class WeftJournalShell {
     if (!details || !key) return;
     if (details.open) {
       this.ui.openSections.add(key);
+      const before = details.getBoundingClientRect().top;
       details.parentElement?.querySelectorAll<HTMLDetailsElement>(":scope > details.wc-fold[open]").forEach(other => {
         if (other !== details) other.open = false;
       });
+      this.bodyEl.scrollTop += details.getBoundingClientRect().top - before;
     }
     else this.ui.openSections.delete(key);
   };
