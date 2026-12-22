@@ -228,7 +228,7 @@ export class WeftFloatingLauncher {
     winHeadEl.innerHTML = `
       <span class="wc-float-brand">
         <span class="wc-float-grip" aria-hidden="true"></span>
-        <span class="wc-float-title">Weft Companion</span>
+        <span class="wc-float-title">Weft</span>
         <span class="wc-float-meta"></span>
       </span>
       <span class="wc-float-actions">
@@ -530,7 +530,7 @@ export class WeftFloatingLauncher {
 
     if (this.winTitleMetaEl) {
       const turn = payload.publicView?.turn ?? 0;
-      this.winTitleMetaEl.textContent = `T${turn}`;
+      this.winTitleMetaEl.textContent = `turn ${turn}`;
     }
   }
 

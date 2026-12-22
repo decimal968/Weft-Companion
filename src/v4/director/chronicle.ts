@@ -56,7 +56,7 @@ export interface PreviouslyOnRecap {
   plainText: string;
 }
 
-export const MAX_METER_HISTORY = 40;
+export const MAX_METER_HISTORY = 400;
 
 const METER_KEYS: readonly RelationshipMeter[] = ["bond", "spark", "heat"];
 

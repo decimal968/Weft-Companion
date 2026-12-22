@@ -70,6 +70,8 @@ export interface DirectorNote {
   ttl?: number;
   /** Remaining armed turns before auto-expiry. */
   remainingTurns?: number;
+  /** Reply that last spent a turn of this note, so regenerating it is free. */
+  lastUsedMessageId?: string;
 }
 
 export interface ChatRuntimeMeta {
@@ -92,6 +94,14 @@ export interface ChatRuntimeMeta {
   worldTickCooldowns?: Record<string, number>;
   lastWorldTick?: LastWorldTickSummary | null;
   meterHistory?: MeterDeltaEntry[];
+  aiMeters?: import("../engine/aiMeters").AiMeterLog;
+  knowledge?: import("../engine/knowledge").SecretEntry[];
+  knowSuggestions?: import("../engine/knowledge").KnowSuggestion[];
+  promises?: import("../engine/promises").PromiseThread[];
+  /** State before the last automatic rebuild, until kept, undone or a new reply arrives. */
+  rollback?: { before: StoryMemory; lines: string[] } | null;
+  forkDiff?: { title: string; lines: string[] } | null;
+  pages?: { id: string; who: string; kind: "diary" | "text"; text: string; turn: number }[];
 }
 
 export interface ChatCheckpoint {
@@ -216,7 +226,9 @@ export function findCheckpointBefore(
 ): StoryMemory | null {
   const idx = session.checkpoints.findIndex(cp => cp.messageId === targetMessageId);
   if (idx < 0) return null;
-  if (idx === 0) return createStoryMemory();
+  // Only the first turn has a known "before" state. A later oldest checkpoint
+  // (after trimming or a rebuild) must not roll the story back to empty.
+  if (idx === 0) return session.checkpoints[0].turn <= 1 ? createStoryMemory() : null;
   return JSON.parse(JSON.stringify(session.checkpoints[idx - 1].story)) as StoryMemory;
 }
 

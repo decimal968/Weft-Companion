@@ -7,7 +7,7 @@
 import { clamp, isRecord, nonEmptyString, probability } from "../foundation/common";
 import type { MechanicOwnership } from "../engine/meters";
 
-export const COMPANION_VERSION = "4.6.0";
+export const COMPANION_VERSION = "4.7.0";
 
 export const COMPANION_THEMES = [
   "nocturne",
@@ -72,6 +72,7 @@ export type SurpriseSourceKey = typeof SURPRISE_SOURCE_KEYS[number];
 export const FLOATING_TAB_IDS = [
   "home",
   "cast",
+  "threads",
   "world",
   "codex",
   "more",
@@ -263,6 +264,8 @@ export interface CompanionConfig {
   autoRevealSpoilers: boolean;
   floatingButton: boolean;
   floatingTabs: FloatingTabId[];
+  /** Set once the Threads tab has been offered to a saved tab order. */
+  threadsTabAdded: boolean;
   dialogueColors: boolean;
   touchScrollMode: TouchScrollMode;
   promptDelivery: PromptDeliveryConfig;
@@ -330,6 +333,7 @@ export function createDefaultConfig(): CompanionConfig {
     autoRevealSpoilers: false,
     floatingButton: true,
     floatingTabs: [...FLOATING_TAB_IDS],
+    threadsTabAdded: true,
     dialogueColors: true,
     touchScrollMode: "auto",
     promptDelivery: {
@@ -529,6 +533,10 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
         seen.add(item as FloatingTabId);
         next.push(item as FloatingTabId);
       }
+    }
+    // Orders saved before the Threads tab existed get it once, next to Cast
+    if (raw.threadsTabAdded !== true && next.includes("cast") && !next.includes("threads")) {
+      next.splice(next.indexOf("cast") + 1, 0, "threads");
     }
     if (next.length > 0) base.floatingTabs = next;
   }

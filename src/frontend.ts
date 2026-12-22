@@ -20,7 +20,7 @@ export function setup(ctx: SpindleFrontendHost): () => void {
     id: "weft_companion",
     title: "Weft Companion",
     shortName: "Weft",
-    description: "Crimson Journal: live cast, world clock, codex, actions, preset bridge and Decision Director.",
+    description: "The loom behind your story: live cast, scene clock, codex, preset bridge and Decision Director.",
     keywords: ["weft", "slowburn", "journal", "codex", "relations", "timeskip", "cyoa"],
     iconSvg: ICONS.inputAction,
   });
@@ -68,7 +68,7 @@ export function setup(ctx: SpindleFrontendHost): () => void {
   // Extras input-bar shortcut to open the companion drawer quickly
   const inputAction = ctx.ui?.registerInputBarAction?.({
     id: "weft_open",
-    label: "Weft Journal",
+    label: "Weft Companion",
     iconSvg: ICONS.inputAction,
     enabled: true,
   });

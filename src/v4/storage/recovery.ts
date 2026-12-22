@@ -11,6 +11,7 @@ import {
   reconcileStoryTurn,
   type StoryMemory,
 } from "../engine/reconcile";
+import { replayAiMeters, type AiMeterLog } from "../engine/aiMeters";
 import type { SpindleChatMessage } from "../runtime/hostTypes";
 
 export type RecoveryMode = "quick" | "recent" | "full" | "selective";
@@ -23,6 +24,8 @@ export interface RecoveryOptions {
   messageIds?: string[];
   /** Optional baseline state when rebuilding selectively. */
   baseline?: StoryMemory;
+  /** Decision-model meter changes to replay on top of the parsed text. */
+  aiMeters?: AiMeterLog;
 }
 
 export interface RecoveryResult {
@@ -83,6 +86,7 @@ export function recoverStoryFromMessages(
 
     const parsed = parseWeftTurn(text);
     if (!parsed.hasStructure) {
+      replayAiMeters(story, options.aiMeters, msg, text);
       skippedEmpty++;
       continue;
     }
@@ -97,6 +101,7 @@ export function recoverStoryFromMessages(
       appliedTurns++;
       nextTurn++;
     }
+    replayAiMeters(story, options.aiMeters, msg, text);
     for (const w of result.warnings) warnings.add(w);
   }
 
@@ -117,7 +122,11 @@ export function recoverStoryFromMessages(
 export function preserveManualState(
   previous: StoryMemory,
   rebuilt: StoryMemory,
+  opts?: { lockedOnly?: boolean },
 ): StoryMemory {
+  // Rollback drops statuses set by the replaced reply; only user-locked ones carry over.
+  const keepStatus = (item: { locked?: boolean; status: string }) =>
+    Boolean(item.locked) || (!opts?.lockedOnly && item.status !== "active");
   const next = JSON.parse(JSON.stringify(rebuilt)) as StoryMemory;
 
   // 1. Cast manual characters, pins, aliases, and locked fields
@@ -192,7 +201,7 @@ export function preserveManualState(
     const existing = next.world.threads.find(t => t.key === prevThread.key);
     if (!existing && prevThread.manual) {
       next.world.threads.push({ ...prevThread });
-    } else if (existing && (prevThread.locked || prevThread.status !== "active")) {
+    } else if (existing && keepStatus(prevThread)) {
       existing.status = prevThread.status;
       existing.locked = prevThread.locked;
       if (existing.status !== "active") inactiveThreadKeys.add(existing.key);
@@ -209,7 +218,7 @@ export function preserveManualState(
     const existing = next.world.timers.find(t => t.key === prevTimer.key);
     if (!existing && prevTimer.manual) {
       next.world.timers.push({ ...prevTimer });
-    } else if (existing && (prevTimer.locked || prevTimer.status !== "active")) {
+    } else if (existing && keepStatus(prevTimer)) {
       existing.status = prevTimer.status;
       existing.locked = prevTimer.locked;
       if (existing.status !== "active") inactiveTimerKeys.add(existing.key);

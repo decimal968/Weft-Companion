@@ -6,6 +6,9 @@
  * testable outside the live host.
  */
 
+import { runQuietGeneration } from "./foundation/async";
+import { diffStories } from "./engine/storyDiff";
+import { cycleState } from "./engine/knowledge";
 import {
   CoalescedWork,
   Diagnostics,
@@ -166,6 +169,12 @@ export interface DecisionCatalogState {
 }
 
 export interface BackendStatePayload {
+  knowledge?: import("./engine/knowledge").SecretEntry[];
+  knowSuggestions?: import("./engine/knowledge").KnowSuggestion[];
+  promises?: import("./engine/promises").PromiseThread[];
+  rollback?: string[] | null;
+  forkDiff?: { title: string; lines: string[] } | null;
+  pages?: { id: string; who: string; kind: "diary" | "text"; text: string; turn: number }[];
   type: "init_state" | "state_updated";
   reason?: "chat_switch";
   chatId: string;
@@ -745,6 +754,12 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       lastError: session.meta.lastError ?? null,
       auditFlags: session.auditFlags,
       directorQueue: session.meta.directorQueue ?? [],
+      knowledge: session.meta.knowledge ?? [],
+      knowSuggestions: session.meta.knowSuggestions ?? [],
+      promises: session.meta.promises ?? [],
+      rollback: session.meta.rollback?.lines ?? null,
+      forkDiff: session.meta.forkDiff ?? null,
+      pages: session.meta.pages ?? [],
       lastRecall: session.meta.lastRecall ?? null,
       recallLog: session.meta.recallLog ?? [],
       provisionalCastIds: session.story.cast.characters
@@ -981,7 +996,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn ||
       session.decisionLog.length !== prevLogLen
     ) {
-      await safeSaveSession(session);
+      await safeSaveSession(session, resolvedUserId);
       if (session.meta.lastError && session.meta.lastError !== prevLastError) {
         const latest = session.decisionLog[0];
         notifyDecisionFailure(session.meta.lastError, latest?.errorCode ?? "ERROR", resolvedUserId);
@@ -1059,9 +1074,20 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
 
     // If regenerate, swipe, or continue replaces an existing message, roll back to prior checkpoint first
     if ((kind === "regenerate" || kind === "swipe" || kind === "continue") && messageId) {
-      const prior = findCheckpointBefore(session, messageId);
+      let prior = findCheckpointBefore(session, messageId);
+      // No usable checkpoint: rebuild from the messages before this one so it is not counted twice
+      if (!prior && host.chat?.getMessages) {
+        try {
+          const list = await host.chat.getMessages(chatId, resolvedUserId);
+          const at = list.findIndex(m => m.id === messageId);
+          if (at >= 0) prior = recoverStoryFromMessages(list.slice(0, at), { mode: "full", aiMeters: session.meta.aiMeters }).story;
+        } catch {
+          // Keep the current story
+        }
+      }
       if (prior) {
-        session.story = prior;
+        // Keep edits, pins and locks the player made since the checkpoint
+        session.story = preserveManualState(session.story, prior, { lockedOnly: true });
       }
     }
 
@@ -1147,10 +1173,17 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const uid = resolveUserId(chatId, undefined);
     const list = messages ?? (await host.chat!.getMessages(chatId, uid));
     const session = await store.getSession(chatId);
-    const recovered = recoverStoryFromMessages(list, { mode: "full" });
+    const previous = session.meta.rollback?.before ?? session.story;
+    const recovered = recoverStoryFromMessages(list, { mode: "full", aiMeters: session.meta.aiMeters });
     session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
     rebaseMetaAfterRecovery(session, "full");
     clearCheckpoints(session);
+    session.meta.knowSuggestions = [];
+    const lines = diffStories(previous, session.story);
+    session.meta.rollback = lines.length ? { before: previous, lines } : null;
+    // Drop warnings and meter history left over from deleted or replaced replies
+    session.auditFlags = session.auditFlags.filter(f => f.turn <= session.story.turn);
+    session.meta.meterHistory = (session.meta.meterHistory ?? []).filter(e => e.turn <= session.story.turn);
     await safeSaveSession(session, uid);
     diagnostics.record("recovery", "ready", `REBUILT_${recovered.appliedTurns}`);
     pushUpdate(session, uid);
@@ -1189,13 +1222,13 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     if (!isRealChatId(chatId)) {
       activeChatId = "";
       await refreshPreset("", undefined, payload.userId);
-      pushUpdate(createChatSession("__preview__"), undefined, "init_state", "chat_switch");
+      pushUpdate(createChatSession("__preview__"), resolveUserId(undefined, payload.userId), "init_state", "chat_switch");
       return;
     }
     activeChatId = chatId;
     const session = await store.getSession(chatId);
     await refreshPreset(chatId, undefined, payload.userId);
-    pushUpdate(session, undefined, "init_state", "chat_switch");
+    pushUpdate(session, resolveUserId(chatId, payload.userId), "init_state", "chat_switch");
   });
 
   subscribe("PRESET_CHANGED", async payload => {
@@ -1203,12 +1236,12 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const presetId = typeof payload.presetId === "string" ? payload.presetId : null;
     if (!isRealChatId(activeChatId)) {
       await refreshPreset("", presetId, payload.userId);
-      pushUpdate(createChatSession("__preview__"));
+      pushUpdate(createChatSession("__preview__"), resolveUserId(undefined, payload.userId));
       return;
     }
     await refreshPreset(activeChatId, presetId, payload.userId);
     const session = await store.getSession(activeChatId);
-    pushUpdate(session);
+    pushUpdate(session, resolveUserId(activeChatId, payload.userId));
   });
 
   // Frontend bridge
@@ -2030,11 +2063,12 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
             ? payload.mode
             : "full") as RecoveryMode;
           const messages = await host.chat.getMessages(realId, effectiveUserId);
+          const session = await store.getSession(realId);
           const recovered = recoverStoryFromMessages(messages, {
+            aiMeters: session.meta.aiMeters,
             mode,
             limit: typeof payload.limit === "number" ? payload.limit : undefined,
           });
-          const session = await store.getSession(realId);
           await store.createBackup("chat", `Before ${mode} recovery`, session);
           session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
           rebaseMetaAfterRecovery(session, mode);
@@ -2267,6 +2301,137 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         } catch (err) {
           host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update RPG state" }, userId);
         }
+        return;
+      }
+
+      case "edit_knowledge": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        const list = (session.meta.knowledge ??= []);
+        const entry = list.find(s => s.id === payload.id);
+        const person = session.story.cast.characters.find(c => c.id === payload.characterId);
+        const add = (text: string, states: Record<string, "knows">, hidden: boolean) => {
+          if (text && list.length < 40 && !list.some(s => s.text === text)) {
+            list.push({ id: `sec_${Date.now()}_${list.length}`, text: text.slice(0, 300), states, hidden });
+          }
+        };
+        if (payload.op === "add") add(String(payload.text ?? "").trim(), {}, false);
+        else if (payload.op === "import" && person?.secret) add(person.secret.trim(), { [person.name]: "knows" }, true);
+        else if (payload.op === "cycle" && entry && person) cycleState(entry, person);
+        else if (payload.op === "remove") session.meta.knowledge = list.filter(s => s.id !== payload.id);
+        else if (payload.op === "accept" || payload.op === "dismiss") {
+          const idea = session.meta.knowSuggestions?.find(k => k.id === payload.id);
+          const target = list.find(s => s.id === idea?.secretId);
+          if (idea && target && payload.op === "accept") target.states[idea.name] = idea.state;
+          session.meta.knowSuggestions = (session.meta.knowSuggestions ?? []).filter(k => k.id !== payload.id);
+        }
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "edit_promise": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        const list = (session.meta.promises ??= []);
+        const found = list.find(p => p.id === payload.id);
+        const text = typeof payload.text === "string" ? payload.text.trim().slice(0, 160) : "";
+        const who = typeof payload.who === "string" ? payload.who.trim().slice(0, 60) : "";
+        if (payload.op === "add" && text && who && list.length < 30) {
+          list.push({ id: `pr_${Date.now()}`, who, text, turn: session.story.turn, done: false });
+        } else if (payload.op === "toggle" && found) found.done = !found.done;
+        else if (payload.op === "remove") session.meta.promises = list.filter(p => p.id !== payload.id);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "rollback_keep":
+      case "rollback_undo": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        if (type === "rollback_undo" && session.meta.rollback) {
+          session.story = session.meta.rollback.before;
+          clearCheckpoints(session);
+        }
+        session.meta.rollback = null;
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "fork_compare": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        const load = (id: unknown) => {
+          if (id === "now") return { name: "Now", story: session.story };
+          const backup = typeof id === "string" ? store.getBackupById(id) : null;
+          const saved = backup?.payload as ChatSessionRecord | undefined;
+          return saved?.chatId === realId && saved.story ? { name: backup!.reason.replace(/^Bookmark:\s*/i, ""), story: saved.story } : null;
+        };
+        const a = load(payload.a);
+        const b = load(payload.b);
+        if (!a || !b) {
+          host.sendToFrontend({ type: "toast", level: "info", text: "That save point belongs to another chat." }, userId);
+          return;
+        }
+        session.meta.forkDiff = { title: `${a.name} → ${b.name}`, lines: diffStories(a.story, b.story) };
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "page_write": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        const who = session.story.cast.characters.find(c => c.id === payload.characterId);
+        if (!who) return;
+        const kind = payload.kind === "text" ? "text" : "diary";
+        const say = (level: "info" | "error", text: string) => host.sendToFrontend({ type: "toast", level, text }, userId);
+        say("info", `Writing ${who.name}'s page…`);
+        const result = await runQuietGeneration(host, {
+          system: `You write a short ${kind === "text" ? "text message a character typed but never sent" : "private diary scrap"} for a roleplay character who is offscreen. Under 90 words, in their own voice. Do not invent major plot events or decide anything for the player. Output only the page.`,
+          user: JSON.stringify({
+            character: who.name,
+            role: who.roles[0],
+            mood: who.mood,
+            want: who.want,
+            thought: who.thought,
+            secret: who.secret,
+            bond: who.meters.bond?.value,
+            time: session.story.world.clock?.raw,
+            place: session.story.world.place?.raw,
+          }),
+          maxTokens: 600,
+          temperature: 0.8,
+          userId: effectiveUserId,
+        });
+        const text = result.text.trim();
+        if (!result.ok || !text) {
+          say("error", "Could not write the page. Try again.");
+          return;
+        }
+        session.meta.pages = [
+          { id: `pg_${Date.now()}`, who: who.name, kind, text: text.slice(0, 800), turn: session.story.turn } as const,
+          ...(session.meta.pages ?? []),
+        ].slice(0, 10);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "page_remove": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        session.meta.pages = (session.meta.pages ?? []).filter(p => p.id !== payload.id);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
         return;
       }
 

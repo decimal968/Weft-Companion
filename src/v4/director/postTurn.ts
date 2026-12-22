@@ -1,3 +1,5 @@
+import { knowledgeQuestions, KNOW_CRITERIA } from "../engine/knowledge";
+import { recordAiMeters, type AiMeterChange } from "../engine/aiMeters";
 /**
  * Weft Companion v4
  * Post-turn pipeline:
@@ -129,6 +131,11 @@ export async function runPostTurnPipeline(
 
   session.story = autoMergeDuplicateCast(sweepProvisionalCast(reconciled.state).story).story;
 
+  session.meta.rollback = null;
+
+  // Suggestions from a replaced version of this reply no longer apply
+  session.meta.knowSuggestions = (session.meta.knowSuggestions ?? []).filter(k => k.messageId !== messageId);
+
   // Flags at or after this turn belong to a reply that has been replaced
   session.auditFlags = session.auditFlags.filter(f => f.turn < nextTurn);
 
@@ -169,9 +176,13 @@ export async function runPostTurnPipeline(
         nextQueue.push({ ...note, status: "armed" });
         continue;
       }
+      if (messageId && note.lastUsedMessageId === messageId) {
+        nextQueue.push(note);
+        continue;
+      }
       const remaining = (typeof note.remainingTurns === "number" ? note.remainingTurns : (note.ttl ?? 1)) - 1;
       if (remaining > 0) {
-        nextQueue.push({ ...note, status: "armed", remainingTurns: remaining });
+        nextQueue.push({ ...note, status: "armed", remainingTurns: remaining, lastUsedMessageId: messageId });
       }
       // remaining <= 0 => completed & removed
     }
@@ -407,6 +418,11 @@ export async function runPostTurnPipeline(
       }
     }
 
+    const knowAsks = messageId ? knowledgeQuestions(session.meta.knowledge, session.story.cast.characters) : [];
+    for (const ask of knowAsks) {
+      questions[ask.key] = { type: "choice", instructions: ask.instructions, criteria: KNOW_CRITERIA };
+    }
+
     if (Object.keys(questions).length > 0) {
       let postRetries = 0;
       const started = Date.now();
@@ -467,6 +483,8 @@ export async function runPostTurnPipeline(
         const milestone = Boolean(milestoneAns && milestoneAns.probability >= config.thresholds.milestone);
         const rawScores: string[] = [];
 
+        const aiChanges: AiMeterChange[] = [];
+
         const applyNpcScores = (
           npc: typeof primaryNpc,
           mapping: readonly [string, "bond" | "spark" | "heat"][],
@@ -503,6 +521,7 @@ export async function runPostTurnPipeline(
                 stage: relationshipStage(meter, decision.next.value),
               };
               liveNpc.lastUpdatedTurn = nextTurn;
+              aiChanges.push({ name: liveNpc.name, meter, delta: decision.appliedDelta, state: { ...liveNpc.meters[meter]! } });
               metersAdjusted++;
               localAdjusted++;
             }
@@ -538,6 +557,20 @@ export async function runPostTurnPipeline(
           ],
           false,
         );
+
+        if (messageId) recordAiMeters((session.meta.aiMeters ??= {}), messageId, content, aiChanges);
+
+        for (const ask of knowAsks) {
+          const found = readChoiceAnswer(answers[ask.key], ["no", "suspects", "knows"]);
+          if (!found || found.confidence < 0.7) continue;
+          const state: "knows" | "suspects" | null = found.choice === "knows" ? "knows" : found.choice === "suspects" && !ask.current ? "suspects" : null;
+          if (!state || !messageId) continue;
+          const others: NonNullable<typeof session.meta.knowSuggestions> = (session.meta.knowSuggestions ?? []).filter(k => !(k.secretId === ask.secretId && k.name === ask.name));
+          session.meta.knowSuggestions = [
+            ...others,
+            { id: `ks_${messageId}_${ask.key}`, secretId: ask.secretId, name: ask.name, state, messageId } as const,
+          ].slice(-10);
+        }
 
         let paidOffLabel: string | null = null;
         if (payoffKeyMap.size > 0 && answers.timer_paid_off) {
@@ -601,6 +634,10 @@ export async function runPostTurnPipeline(
         });
       }
     }
+  }
+
+  if (messageId) {
+    recordCheckpoint(session, messageId, session.story);
   }
 
   return {

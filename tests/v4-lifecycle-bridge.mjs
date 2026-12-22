@@ -534,6 +534,14 @@ await test("Audit regression: lifecycle handles started-before-interceptor & bac
   assert.equal(tracker.peek("c1")?.generationId, "fg-1");
 });
 
+await test("Regression: oldest checkpoint after a later turn never rolls back to an empty story", () => {
+  const session = createChatSession("c2");
+  const s = createStoryMemory();
+  s.turn = 30;
+  recordCheckpoint(session, "only-msg", s);
+  assert.equal(findCheckpointBefore(session, "only-msg"), null);
+});
+
 await test("Audit regression: first-turn regeneration rollback returns Turn 0 story", () => {
   const session = createChatSession("c1");
   const s1 = createStoryMemory();

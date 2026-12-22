@@ -1,10 +1,22 @@
-# Weft Companion v4.6.0
+# Weft Companion v4.7.0
 
 **Think of it like this:** the **Weft Slow Burn** preset is the writer and rulebook. **Weft Companion** is the behind-the-scenes assistant that helps the AI stay consistent, remember old details, keep characters alive offscreen, and catch mistakes—without clogging up your chat.
 
 It runs inside **Lumiverse (Spindle)** and works with **Weft Slow Burn v1.4.2 (Companion)**, **v1.4.1**, and **v1.3.x**.
 
 ---
+
+## What's new in 4.7.0
+
+A full redesign of the interface, built around the name: a loom. Story logic, saved data and settings are unchanged.
+
+- **Scene cloth:** the current scene is a woven banner dyed by the story's time of day, with rain, snow, mist, cloud or stars taken from the weather. The story arc is one thread with five knots (tap a knot to move the arc).
+- **Woven meters:** Bond, Spark, Heat, HP and friends are threads being woven. Each character has a swatch in the same colour as their dialogue.
+- **Less clutter:** the Director tab's look-back panels are one tabbed logbook (Changes, Recall, Previously On…, Save Points). World is split into Loose ends, History and Set the scene. Cast meter controls are now one row per meter with −, value, + and lock.
+- **New themes:** 13 dye lots (Neel, Sindoor, Morpankh, Rani, Mehendi, Jamun, Firoza, Geru, Megh, Kajal, Haldi, Khadi, Chikan). Your saved theme carries over to its new dye.
+- **New type and icons:** Anton and Cardo (bundled, SIL Open Font License), a sewn-button launcher and new tab icons.
+- **Lighter on phones:** no blur effects, no tiny 8px text. The only looping animation is rain or snow, and it respects reduced motion.
+- **Fixes:** the floating window no longer resets your tab order when you switch tabs; half-typed notes and fields survive background updates; look-back panels no longer snap shut on every update.
 
 ## What's new in 4.6.0
 
@@ -36,14 +48,14 @@ Long roleplays usually break in the same ways: the AI forgets a promise from 20 
 
 The extension opens as a floating, draggable, resizable window over your chat (toggleable in **Settings → Look**):
 
-- **Director** — Your control hub: current scene (`Arc ·` & `Scene ·`), **Director's Queue** for secret nudges, **Turn Deltas** (what just changed), **Cast Chemistry** snapshot, active **World Pulse** alerts, **Guardrail** warnings, and a spoiler-safe **Previously On…** recap (powered by your latest LumiBooks chapter when available).
-- **Cast** — Full list of characters, Bond/Spark/Heat meters, moods, forms of address, visible lock/unlock pills, and a toggle to hide/show temporary background characters.
-- **World** — Timeline, **Looks Resolved in LumiBooks** hints, plot threads (with **Catch-Up** to refresh stale ones), ticking timers & seeds (with **Tidy** to clean clutter), and phone/social history.
+- **Director** — Your control hub: the scene cloth (clock, place, weather, arc), **Guardrail** warnings, **Director's Queue** for secret nudges, who is in the room, ticking timers, and the logbook (turn changes, recall, a spoiler-safe **Previously On…** recap, save points).
+- **Cast** — Full list of characters with Bond/Spark/Heat meters. Open one for details, private notes, meter adjustment and locks.
+- **World** — **Loose ends** (**Looks Resolved in LumiBooks** hints, World Pulse, plot threads, timers & seeds), **History** (relationship chronicle and timeline), and **Set the scene** (phase, clock, place, weather, timeskip).
 - **Codex** — Saved lore (plus read-only **From LumiBooks Codex** with spoiler-gated secrets), documents, RPG stats/inventory/quests, and **Tidy Duplicates** for messy lore entries.
 - **Settings** — Organized into 5 sub-tabs:
   - **AI:** Pick your Decision connection & model, test it, toggle **Quality Guardrails** / **Length Warnings**, manage auto-detected **World Book Memory** (LumiBooks / Codex), opt into native **Memory Cortex**, choose **Auto Inject** or **Macro Mode** (`{{weft_director}}`), preview the exact block (**Review Exact Block**), and view the **Recall Retrieval Log**.
   - **Preset:** Two-way live sync with your Weft preset, **Merge & Fix Conflicts**, and a **Sample Preview** to see how your preset settings affect the prompt.
-  - **Look:** Themes (**Nocturne**, **Aurora**, **Dusk**, **Paper**, plus 9 more), floating button toggle, tab order, touch scrolling mode, and optional **Character Dialogue Colors** (`[spk=Name]...[/spk]` in v1.4.2).
+  - **Look:** 13 dye-lot themes, floating button toggle, tab order, touch scrolling mode, and optional **Character Dialogue Colors** (`[spk=Name]...[/spk]` in v1.4.2).
   - **System:** **Mechanic Ownership**, backups (including `full` backup restore), **Reset Settings**, chat recovery, and diagnostics.
   - **Guide:** Plain-English beginner walkthrough inside the extension.
 
@@ -87,7 +99,7 @@ Found under **Settings → System → Mechanic Ownership**. These 3 switches dec
 
 ```bash
 bun install
-bun run check   # typecheck + all 19 v4 test suites
+bun run check   # typecheck + all 21 v4 test suites
 bun run build   # builds dist/backend.js and dist/frontend.js
 ```
 

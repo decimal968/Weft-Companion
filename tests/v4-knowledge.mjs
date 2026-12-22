@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { knowledgeDirective, cycleState } from "../src/v4/engine/knowledge.ts";
+import { recordAiMeters, replayAiMeters } from "../src/v4/engine/aiMeters.ts";
+
+const maya = { name: "Maya", aliases: [], presence: "present" };
+const secret = { id: "s", text: "The letter was forged", states: {} };
+assert.match(knowledgeDirective([secret], [maya]), /Unaware: Maya/);
+cycleState(secret, maya);
+cycleState(secret, maya);
+assert.equal(secret.states.Maya, "knows");
+assert.equal(knowledgeDirective([secret], [maya]), null);
+
+const log = {};
+recordAiMeters(log, "m1", "Hello there.", [{ name: "Maya", meter: "bond", delta: 2, state: { value: 12 } }]);
+const story = { cast: { characters: [{ ...maya, meters: { bond: { value: 10 } } }] } };
+replayAiMeters(story, log, { id: "m1" }, "Hello there.");
+assert.equal(story.cast.characters[0].meters.bond.value, 12);
+// A different swipe must not inherit another swipe's change
+replayAiMeters(story, log, { id: "m1", swipes: ["a", "b"] }, "Something else.");
+assert.equal(story.cast.characters[0].meters.bond.value, 12);
+console.log("knowledge + AI meter replay: ok");
+const { knowledgeQuestions } = await import("../src/v4/engine/knowledge.ts");
+const open = { id: "t", text: "x", states: {} };
+assert.equal(knowledgeQuestions([open], [maya]).length, 1);
+assert.equal(knowledgeQuestions([secret], [maya]).length, 0);
+console.log("knowledge questions: ok");
+const { promiseDirective } = await import("../src/v4/engine/promises.ts");
+const { buildClothSvg } = await import("../src/v4/ui/extras.ts");
+assert.match(promiseDirective([{ id: "p", who: "Maya", text: "call", turn: 1, done: false }], [maya], 5), /open for 4 turns/);
+assert.equal(promiseDirective([], [maya], 5), null);
+assert.match(buildClothSvg([{ turn: 1, characterName: "Maya", meter: "bond", before: 10, after: 12 }]), /<polyline/);
+console.log("promises + cloth: ok");
+const { diffStories } = await import("../src/v4/engine/storyDiff.ts");
+const mk = bond => ({ turn: 2, cast: { characters: [{ name: "Maya", meters: { bond: { value: bond } } }] }, world: { threads: [], timers: [] } });
+assert.deepEqual(diffStories(mk(10), mk(8)), ["Maya: bond 10 → 8"]);
+assert.deepEqual(diffStories(mk(8), mk(8)), []);
+console.log("story diff: ok");
+const { normalizeConfig } = await import("../src/v4/runtime/config.ts");
+assert.deepEqual(normalizeConfig({ floatingTabs: ["home", "cast"] }).floatingTabs, ["home", "cast", "threads"]);
+assert.deepEqual(normalizeConfig({ floatingTabs: ["home", "cast"], threadsTabAdded: true }).floatingTabs, ["home", "cast"]);
+const { renderThreads, renderNav } = await import("../src/v4/ui/views.ts");
+const state = { rawCast: { characters: [{ ...maya, id: "c", meters: {}, presence: "offscreen", lastPresentTurn: 1 }] }, publicView: { turn: 12 }, config: {}, backups: [], auditFlags: [] };
+assert.match(renderThreads(state, { openSections: new Set(), revealedSpoilers: new Set() }), /Who knows what[\s\S]*Offscreen pages/);
+assert.match(renderNav("threads", null, "drawer"), /data-nav="threads"/);
+console.log("threads tab: ok");

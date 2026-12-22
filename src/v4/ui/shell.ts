@@ -1,5 +1,5 @@
 /**
- * Weft Companion v4.1 — Optimized Incremental Crimson Journal Shell
+ * Weft Companion v4.7 — Loom shell
  *
  * Key mobile fixes:
  * - Dynamically measures drawer top offset against visualViewport / innerHeight
@@ -9,15 +9,18 @@
  * - Zero heavy reflows, zero listener leaks, full cleanup on destroy().
  */
 
+import { buildClothSvg } from "./extras";
 import type { BackendStatePayload } from "../backendApp";
 import type { CompanionTheme, FloatingTabId, HomeCardId, HomePreset } from "../runtime/config";
 import { FLOATING_TAB_IDS, HOME_LAYOUT_PRESETS } from "../runtime/config";
 import type { SpindleFrontendHost } from "../runtime/hostTypes";
 import { formatDiceTag } from "../director/dice";
 import type { DirectorPromptPreview } from "../director/interceptor";
+import { buildFontFaces } from "./fonts";
 import { buildV4Styles } from "./styles";
 import { themeStyleVars } from "./themes";
 import {
+  headerIsQuiet,
   renderCast,
   renderCastList,
   renderCodex,
@@ -31,12 +34,30 @@ import {
   renderWorldBookList,
   type CastFilter,
   type CodexSubTab,
+  type HomeView,
   type NavTab,
+  renderThreads,
   type SettingsSubTab,
   type UiLocalState,
+  type WorldView,
 } from "./views";
 
 const STYLE_ID = "weft-companion-v4-styles";
+
+/** Inputs the person composes in; a background state update must not wipe them. */
+const DRAFT_INPUT_IDS = [
+  "wc-secret-text", "wc-promise-text", "wc-promise-who", "wc-page-who", "wc-fork-a", "wc-fork-b",
+  "wc-director-note-input",
+  "wc-director-when-input",
+  "wc-director-ttl-input",
+  "wc-bookmark-label",
+  "wc-add-thread-text",
+  "wc-add-timer-label",
+  "wc-add-timer-turns",
+  "wc-add-npc-name",
+  "wc-add-npc-role",
+  "wc-import-backup-json",
+] as const;
 
 export class WeftJournalShell {
   private readonly host: SpindleFrontendHost;
@@ -145,12 +166,12 @@ export class WeftJournalShell {
     if (typeof document === "undefined") return;
     const existing = document.getElementById(STYLE_ID);
     if (existing) {
-      existing.textContent = buildV4Styles();
+      existing.textContent = `${buildFontFaces()}\n${buildV4Styles()}`;
       return;
     }
     const style = document.createElement("style");
     style.id = STYLE_ID;
-    style.textContent = buildV4Styles();
+    style.textContent = `${buildFontFaces()}\n${buildV4Styles()}`;
     document.head.appendChild(style);
   }
 
@@ -371,6 +392,7 @@ export class WeftJournalShell {
   }
 
   private render(): void {
+    this.headerEl.className = `wc-top${headerIsQuiet(this.state) ? " quiet" : ""}`;
     this.headerEl.innerHTML = renderHeader(this.state);
     this.navEl.innerHTML = renderNav(this.ui.tab, this.state, this.mode);
     this.renderBody();
@@ -384,9 +406,14 @@ export class WeftJournalShell {
       activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement
         ? activeEl.selectionStart
         : null;
+    const activeId = activeEl?.id ?? "";
+    const drafts = DRAFT_INPUT_IDS.map(id => {
+      const el = this.bodyEl.querySelector<HTMLInputElement>(`#${id}`);
+      return [id, el?.value ?? ""] as const;
+    }).filter(([, value]) => value !== "");
 
     if (!this.state) {
-      this.bodyEl.innerHTML = `<div class="wc-card wc-empty"><strong>Loading Weft Companion…</strong><div class="wc-subtle">Connecting to Lumiverse backend.</div></div>`;
+      this.bodyEl.innerHTML = `<div class="wc-tile wc-empty"><div class="wc-story">Threading the loom…</div><div class="wc-mute">Connecting to the Lumiverse backend.</div></div>`;
       return;
     }
 
@@ -396,6 +423,9 @@ export class WeftJournalShell {
         break;
       case "cast":
         this.bodyEl.innerHTML = renderCast(this.state, this.ui);
+        break;
+      case "threads":
+        this.bodyEl.innerHTML = renderThreads(this.state, this.ui);
         break;
       case "world":
         this.bodyEl.innerHTML = renderWorld(this.state, this.ui);
@@ -408,7 +438,14 @@ export class WeftJournalShell {
         break;
     }
 
+    for (const [id, value] of drafts) {
+      const el = this.bodyEl.querySelector<HTMLInputElement>(`#${id}`);
+      if (el) el.value = value;
+    }
     this.bodyEl.scrollTop = this.scrollByTab.get(this.ui.tab) ?? prevScroll;
+    if (!activeBind && activeId) {
+      this.bodyEl.querySelector<HTMLElement>(`#${CSS.escape(activeId)}`)?.focus();
+    }
     if (activeBind) {
       const restored = this.bodyEl.querySelector(`[data-bind="${activeBind}"]`) as HTMLInputElement | null;
       if (restored) {
@@ -443,7 +480,7 @@ export class WeftJournalShell {
     if (this.ui.tab === tab) return;
     this.scrollByTab.set(this.ui.tab, this.bodyEl.scrollTop);
     this.ui.tab = tab;
-    this.navEl.innerHTML = renderNav(tab, this.state);
+    this.navEl.innerHTML = renderNav(tab, this.state, this.mode);
     this.renderBody();
     this.scheduleMeasure();
   }
@@ -717,6 +754,16 @@ export class WeftJournalShell {
         this.renderBody();
         return;
 
+      case "home_view":
+        this.ui.homeView = target.dataset.sub as HomeView;
+        this.renderBody();
+        return;
+
+      case "world_view":
+        this.ui.worldView = target.dataset.sub as WorldView;
+        this.renderBody();
+        return;
+
       case "codex_tab":
         this.ui.codexTab = (target.dataset.sub as CodexSubTab) ?? "inventory";
         this.renderBody();
@@ -957,6 +1004,94 @@ export class WeftJournalShell {
         this.send({ type: "queue_director_note", text, kind });
         return;
       }
+
+      case "know_reveal": {
+        const id = target.dataset.id;
+        if (!id) return;
+        if (!this.ui.revealedSpoilers.delete(id)) this.ui.revealedSpoilers.add(id);
+        this.renderBody();
+        return;
+      }
+
+      case "rollback_keep":
+      case "rollback_undo":
+        this.send({ type: action });
+        return;
+
+      case "fork_compare": {
+        const pick = (id: string) => this.bodyEl.querySelector<HTMLSelectElement>(id)?.value;
+        this.send({ type: "fork_compare", a: pick("#wc-fork-a"), b: pick("#wc-fork-b") });
+        return;
+      }
+
+      case "page_write":
+        this.send({
+          type: "page_write",
+          characterId: this.bodyEl.querySelector<HTMLSelectElement>("#wc-page-who")?.value,
+          kind: target.dataset.kind,
+        });
+        return;
+
+      case "page_remove":
+        this.send({ type: "page_remove", id: target.dataset.id });
+        return;
+
+      case "tug_thread":
+        this.send({
+          type: "queue_director_note",
+          text: `${target.dataset.name} has been absent a while. Bring them back naturally: a message, a visit or a mention with weight.`,
+        });
+        return;
+
+      case "promise_nudge": {
+        const p = this.state.promises?.find(x => x.id === target.dataset.id);
+        if (p) this.send({ type: "queue_director_note", text: `Let ${p.who}'s promise surface this turn: ${p.text}` });
+        return;
+      }
+
+      case "promise_add": {
+        const who = this.bodyEl.querySelector<HTMLSelectElement>("#wc-promise-who")?.value ?? "";
+        const input = this.bodyEl.querySelector<HTMLInputElement>("#wc-promise-text");
+        const text = input?.value.trim() ?? "";
+        if (!who || !text) return;
+        this.send({ type: "edit_promise", op: "add", who, text });
+        if (input) input.value = "";
+        return;
+      }
+
+      case "promise_toggle":
+      case "promise_remove":
+        this.send({ type: "edit_promise", op: action.slice(8), id: target.dataset.id });
+        return;
+
+      case "cloth_save": {
+        const svg = buildClothSvg(this.state.meterHistory);
+        if (!svg) return;
+        const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "weft-cloth.svg";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return;
+      }
+
+      case "know_add": {
+        const input = this.bodyEl.querySelector<HTMLInputElement>("#wc-secret-text");
+        const text = input?.value.trim() ?? "";
+        if (!text) return;
+        this.send({ type: "edit_knowledge", op: "add", text });
+        if (input) input.value = "";
+        return;
+      }
+
+      case "know_cycle":
+      case "know_import":
+      case "know_remove":
+      case "know_accept":
+      case "know_dismiss":
+        this.send({ type: "edit_knowledge", op: action.slice(5), id: target.dataset.id, characterId: target.dataset.character });
+        return;
 
       case "remove_director_note":
         if (!target.dataset.id) return;

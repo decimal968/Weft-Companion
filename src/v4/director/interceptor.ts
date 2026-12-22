@@ -10,6 +10,8 @@
  * - Fully usable with zero Decision calls in Deterministic mode.
  */
 
+import { promiseDirective } from "../engine/promises";
+import { knowledgeDirective } from "../engine/knowledge";
 import { sanitizeErrorMessage } from "../foundation/common";
 import {
   evaluateWithBudget,
@@ -295,6 +297,13 @@ export async function runPreTurnDirector(input: {
       directiveLines.push(`${header}\n${queueLines.join("\n")}`);
     }
   }
+
+  // Secrets that someone in the room must not know
+  const knowledge = knowledgeDirective(session.meta.knowledge, session.story.cast.characters);
+  if (knowledge) directiveLines.push(knowledge);
+
+  const promises = promiseDirective(session.meta.promises, session.story.cast.characters, session.story.turn);
+  if (promises) directiveLines.push(promises);
 
   // 1d. Correct what went wrong in the last reply without waiting for a tap
   if (

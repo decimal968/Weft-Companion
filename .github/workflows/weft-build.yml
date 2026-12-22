@@ -130,6 +130,9 @@ jobs:
       - name: Weft v4 Co-GM whisper, trends, save points and duplicate hint tests
         run: bun tests/v4-experience.mjs
 
+      - name: Weft v4 knowledge map and meter replay tests
+        run: bun tests/v4-knowledge.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

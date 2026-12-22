@@ -200,6 +200,108 @@ async function runQuietGeneration(host, opts) {
     };
   }
 }
+
+// src/v4/engine/storyDiff.ts
+function diffStories(from, to) {
+  const lines = [];
+  if (from.turn !== to.turn)
+    lines.push(`Turn ${from.turn} \u2192 ${to.turn}`);
+  const key = (s) => s.trim().toLowerCase();
+  const before = new Map(from.cast.characters.map((c) => [key(c.name), c]));
+  for (const c of to.cast.characters) {
+    const old = before.get(key(c.name));
+    before.delete(key(c.name));
+    if (!old) {
+      lines.push(`${c.name}: added`);
+      continue;
+    }
+    const changes = [];
+    for (const meter of ["bond", "spark", "heat"]) {
+      const a = old.meters[meter]?.value ?? null;
+      const b = c.meters[meter]?.value ?? null;
+      if (a !== b)
+        changes.push(`${meter} ${a ?? "\u2014"} \u2192 ${b ?? "\u2014"}`);
+    }
+    if ((old.secret ?? "") !== (c.secret ?? ""))
+      changes.push("private notes differ");
+    if (changes.length)
+      lines.push(`${c.name}: ${changes.join(", ")}`);
+  }
+  for (const c of before.values())
+    lines.push(`${c.name}: removed`);
+  const items = (label, a, b) => {
+    const old = new Map(a.map((i) => [i.key, i.status]));
+    for (const i of b) {
+      const status = old.get(i.key);
+      old.delete(i.key);
+      if (status === undefined)
+        lines.push(`${label} added: ${i.key}`);
+      else if (status !== i.status)
+        lines.push(`${label} ${i.key}: ${status} \u2192 ${i.status}`);
+    }
+    for (const k of old.keys())
+      lines.push(`${label} removed: ${k}`);
+  };
+  items("Thread", from.world.threads, to.world.threads);
+  items("Timer", from.world.timers, to.world.timers);
+  return lines.slice(0, 30);
+}
+
+// src/v4/engine/knowledge.ts
+function stateFor(entry, person) {
+  const names = [person.name, ...person.aliases].map((n) => n.toLowerCase());
+  return Object.entries(entry.states).find(([n]) => names.includes(n.toLowerCase()))?.[1];
+}
+function cycleState(entry, person) {
+  const current = stateFor(entry, person);
+  const names = [person.name, ...person.aliases].map((n) => n.toLowerCase());
+  for (const key of Object.keys(entry.states))
+    if (names.includes(key.toLowerCase()))
+      delete entry.states[key];
+  if (!current)
+    entry.states[person.name] = "suspects";
+  else if (current === "suspects")
+    entry.states[person.name] = "knows";
+}
+function knowledgeDirective(secrets, cast) {
+  const present = cast.filter((c) => c.presence === "present");
+  const lines = [];
+  for (const s of secrets ?? []) {
+    const unaware = present.filter((c) => !stateFor(s, c)).map((c) => c.name);
+    if (!unaware.length)
+      continue;
+    const by = (k) => Object.keys(s.states).filter((n) => s.states[n] === k).join(", ");
+    lines.push(`- Secret: ${s.text} | Knows: ${by("knows") || "no character"}${by("suspects") ? ` | Suspects only: ${by("suspects")}` : ""} | Unaware: ${unaware.join(", ")}`);
+    if (lines.length >= 5)
+      break;
+  }
+  return lines.length ? `[Who Knows What] Unaware characters must not act on, mention or hint that they know these.
+${lines.join(`
+`)}` : null;
+}
+function knowledgeQuestions(secrets, cast) {
+  const asks = [];
+  for (const s of secrets ?? []) {
+    for (const person of cast.filter((c) => c.presence === "present")) {
+      const current = stateFor(s, person);
+      if (current === "knows" || asks.length >= 4)
+        continue;
+      asks.push({
+        key: `know_${asks.length}`,
+        secretId: s.id,
+        name: person.name,
+        current,
+        instructions: `Secret: "${s.text}". Going only by what happens in this reply and the player input, did ${person.name} find out about it?`
+      });
+    }
+  }
+  return asks;
+}
+var KNOW_CRITERIA = {
+  no: "Nothing shown that would reveal it to this character.",
+  suspects: "The character noticed a clue and plausibly suspects it.",
+  knows: "The character was told it or plainly witnessed it."
+};
 // src/v4/foundation/preset.ts
 var VARIABLE_KINDS = new Set([
   "select",
@@ -4366,7 +4468,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.6.0";
+var COMPANION_VERSION = "4.7.0";
 var COMPANION_THEMES = [
   "nocturne",
   "aurora",
@@ -4415,6 +4517,7 @@ var SURPRISE_SOURCE_KEYS = [
 var FLOATING_TAB_IDS = [
   "home",
   "cast",
+  "threads",
   "world",
   "codex",
   "more"
@@ -4518,6 +4621,7 @@ function createDefaultConfig() {
     autoRevealSpoilers: false,
     floatingButton: true,
     floatingTabs: [...FLOATING_TAB_IDS],
+    threadsTabAdded: true,
     dialogueColors: true,
     touchScrollMode: "auto",
     promptDelivery: {
@@ -4717,6 +4821,9 @@ function normalizeConfig(raw) {
         seen.add(item);
         next.push(item);
       }
+    }
+    if (raw.threadsTabAdded !== true && next.includes("cast") && !next.includes("threads")) {
+      next.splice(next.indexOf("cast") + 1, 0, "threads");
     }
     if (next.length > 0)
       base.floatingTabs = next;
@@ -4950,7 +5057,7 @@ function findCheckpointBefore(session, targetMessageId) {
   if (idx < 0)
     return null;
   if (idx === 0)
-    return createStoryMemory();
+    return session.checkpoints[0].turn <= 1 ? createStoryMemory() : null;
   return JSON.parse(JSON.stringify(session.checkpoints[idx - 1].story));
 }
 function clearCheckpoints(session) {
@@ -5975,6 +6082,257 @@ function parseWeftTurn(input) {
   };
 }
 
+// src/v4/director/guardrails.ts
+function isLengthGuardrailFlag(flag) {
+  return flag.kind === "slop" && (flag.id.endsWith("_slop_len") || /prose words \(target\s*\u2264/i.test(flag.message));
+}
+function isAuditFlagEnabled(flag, features) {
+  if (!features)
+    return true;
+  if (flag.kind === "slop" && features.slopTelemetry === false)
+    return false;
+  if (features.lengthGuardrail === false && isLengthGuardrailFlag(flag))
+    return false;
+  return true;
+}
+var LENGTH_CAPS = {
+  tiny: 150,
+  brief: 150,
+  short: 250,
+  medium: 400,
+  long: 600,
+  xl: 900
+};
+var PROSE_STRIP_BLOCKS = "scene|choices|prop|World_State|Relations|Timeskip|Status|NPC_Inner_Chatter|codex|lore|item|phone|discord|twitter|document|dice|quests?|inventory|think|thinking|details|place|weather|timer|seed|thread";
+var SLOP_PATTERNS = [
+  {
+    label: "contrastive-negation",
+    strictOnly: true,
+    regex: /\bnot\s+[a-z'\u2019-]+(?:\s+[a-z'\u2019-]+){0,3},\s*(?:but|just|only)\s+[a-z'\u2019-]+/i
+  },
+  { label: "ozone-cliche", regex: /\b(?:smell|scent)\s+of\s+ozone\b/i },
+  { label: "breath-didnt-know", regex: /\bbreath\s+(?:he|she|they|you)\s+didn['\u2019]t\s+(?:know|realize)\b/i },
+  { label: "shiver-spine", regex: /\bsends?\s+a\s+shiver\s+down\b/i },
+  { label: "testament-to", regex: /\ba\s+testament\s+to\b/i },
+  { label: "unspoken-understanding", regex: /\bunspoken\s+(?:understanding|agreement|promise)\b/i },
+  { label: "electricity-air", regex: /\belectricity\s+(?:crackl|hum|arc)/i },
+  {
+    label: "stock-cliche",
+    regex: /\b(?:moth\s+to\s+a\s+flame|cat\s+that\s+got\s+the\s+cream|predatory\s+grin|knuckles\s+turned?\s+white|barely\s+above\s+a\s+whisper)\b/i
+  },
+  { label: "purple-filler", regex: /\b(?:a\s+(?:tapestry|symphony)\s+of|ministrations)\b/i }
+];
+var SURPRISE_PROMPTS = {
+  anatomy: "Reveal one grounded physical detail, tell, scar, or involuntary habit of an active character that fits the moment.",
+  powers: "Let an established ability, skill, or weird world mechanic flare up or behave in a minor unexpected way.",
+  personality: "Have an active character show an unexpected but consistent facet \u2014 humor, stubbornness, pettiness, or quiet tenderness.",
+  initiative: "Have an NPC take a concrete independent action (ask, decide, interrupt, or leave) instead of passively waiting for the player.",
+  setting: "Shift the immediate environment with a tangible complication \u2014 weather, a bystander, noise, lighting, or an inconvenient arrival.",
+  mishap: "Introduce a small, believable setback or minor accident (dropped item, missed cue, jammed latch, wrong wording) that adds friction."
+};
+function clipText(text, maxLen) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen)
+    return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
+}
+function captureExcerpt(prose, index, matchLen, maxLen = 110) {
+  const pad = 26;
+  const start = Math.max(0, index - pad);
+  const end = Math.min(prose.length, index + matchLen + pad);
+  let slice = prose.slice(start, end).replace(/\s+/g, " ").trim();
+  if (start > 0)
+    slice = `\u2026${slice}`;
+  if (end < prose.length)
+    slice = `${slice}\u2026`;
+  return clipText(slice, maxLen);
+}
+function extractVisibleProse(content) {
+  if (!content)
+    return "";
+  return content.replace(new RegExp(`<(${PROSE_STRIP_BLOCKS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, "gi"), " ").replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim();
+}
+function splitSentences(prose) {
+  return prose.split(/(?<=[.!?])\s+|\n+/).map((s) => s.replace(/^["\u201C'\u2018*_\s]+|["\u201D'\u2019*_\s]+$/g, "").trim()).filter((s) => s.length >= 12);
+}
+function normalizeForEcho(sentence) {
+  return sentence.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+}
+function openingKey(sentence) {
+  const words = sentence.toLowerCase().replace(/[^a-z0-9'\u2019\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (words.length < 3)
+    return null;
+  return `${words[0]} ${words[1]}`;
+}
+function analyzeProseGuardrails(input) {
+  const prose = extractVisibleProse(input.content);
+  const wordCount = prose ? prose.split(/\s+/).filter(Boolean).length : 0;
+  const findings = [];
+  const replyLenKey = String(input.replyLengthKey ?? "off").toLowerCase();
+  const wordCap = LENGTH_CAPS[replyLenKey];
+  if (input.checkLength !== false && wordCap && wordCount > Math.round(wordCap * 1.35)) {
+    findings.push({
+      code: "len",
+      kind: "slop",
+      message: `Reply ran ~${wordCount} prose words (target \u2264${wordCap} for '${replyLenKey}').`,
+      excerpt: null,
+      suggestedFix: clipText(`Length guardrail: Keep this reply tight and under ${wordCap} prose words ('${replyLenKey}'). Cut filler and stop cleanly on one beat.`, 260)
+    });
+  }
+  const antiSlopRaw = String(input.antiSlopLevel ?? "").trim().toLowerCase();
+  const checkStyle = antiSlopRaw !== "off";
+  const strictMode = antiSlopRaw === "" || antiSlopRaw === "strict";
+  if (checkStyle && prose) {
+    const hitLabels = [];
+    let firstExcerpt = null;
+    for (const pattern of SLOP_PATTERNS) {
+      if (pattern.strictOnly && !strictMode)
+        continue;
+      const match = pattern.regex.exec(prose);
+      if (match) {
+        hitLabels.push(pattern.label);
+        if (!firstExcerpt) {
+          firstExcerpt = captureExcerpt(prose, match.index, match[0].length);
+        }
+      }
+    }
+    if (hitLabels.length > 0) {
+      const labelList = hitLabels.slice(0, 3).join(", ");
+      const hasContrastive = hitLabels.includes("contrastive-negation");
+      findings.push({
+        code: "cliche",
+        kind: "slop",
+        message: `Style clich\xE9 hit (${labelList}).`,
+        excerpt: firstExcerpt,
+        suggestedFix: clipText(hasContrastive ? `Style guardrail: Avoid contrastive negation ('not X, just/but Y') and stock clich\xE9s (${labelList}). Use concrete sensory verbs and plain phrasing.` : `Style guardrail: Avoid stock AI clich\xE9s (${labelList}). Replace them with specific, grounded sensory detail.`, 260)
+      });
+    }
+    const sentences = splitSentences(prose);
+    const openerCounts = new Map;
+    let runOpener = null;
+    let runCount = 0;
+    let worstRepeated = null;
+    for (const sentence of sentences) {
+      const key = openingKey(sentence);
+      if (!key) {
+        runOpener = null;
+        runCount = 0;
+        continue;
+      }
+      const prev = openerCounts.get(key);
+      const nextCount = (prev?.count ?? 0) + 1;
+      openerCounts.set(key, { count: nextCount, sample: prev?.sample ?? sentence });
+      if (key === runOpener) {
+        runCount++;
+      } else {
+        runOpener = key;
+        runCount = 1;
+      }
+      if (runCount >= 3 || nextCount >= 4) {
+        if (!worstRepeated || nextCount > worstRepeated.count) {
+          worstRepeated = { key, count: Math.max(runCount, nextCount), sample: sentence };
+        }
+      }
+    }
+    if (worstRepeated) {
+      findings.push({
+        code: "opener",
+        kind: "slop",
+        message: `Repeated sentence opener "${worstRepeated.key}\u2026" (${worstRepeated.count}\xD7).`,
+        excerpt: clipText(worstRepeated.sample, 110),
+        suggestedFix: clipText(`Variety guardrail: Stop repeating the sentence opener "${worstRepeated.key}\u2026". Vary sentence rhythm and lead with concrete action or dialogue.`, 260)
+      });
+    }
+    if (input.previousProse && input.previousProse.trim()) {
+      const prevNormalized = new Set(splitSentences(input.previousProse).map(normalizeForEcho).filter((s) => s.length >= 32));
+      let echoed = null;
+      for (const sentence of sentences) {
+        const norm = normalizeForEcho(sentence);
+        if (norm.length >= 32 && prevNormalized.has(norm)) {
+          echoed = sentence;
+          break;
+        }
+      }
+      if (echoed) {
+        findings.push({
+          code: "echo",
+          kind: "slop",
+          message: "Repeated a sentence verbatim from the previous turn.",
+          excerpt: clipText(echoed, 110),
+          suggestedFix: "Anti-repetition guardrail: Do NOT recycle phrasing, opening beats, or closing lines from the previous reply. Advance the scene with fresh wording."
+        });
+      }
+    }
+  }
+  return { prose, wordCount, findings };
+}
+function buildAuditFixNote(flag, opts) {
+  const stored = flag.suggestedFix?.trim();
+  if (stored)
+    return clipText(stored, 280);
+  switch (flag.kind) {
+    case "godmode":
+      return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
+    case "omniscience":
+      return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
+    case "address_slip":
+      return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
+    case "backbone_fold":
+      return "Temperament guardrail: Hold guarded or stubborn NPCs to their actual wants and boundaries. Do not let them yield quickly just to appease the player.";
+    case "semantic_loop":
+      return "Freshness guardrail: Advance the scene with a new beat, action, or angle instead of rephrasing or looping the previous turn's dialogue and emotions.";
+    case "clock": {
+      const anchor = opts?.expectedClock?.trim();
+      return anchor ? clipText(`Timeline guardrail: Keep the scene clock anchored at or forward from ${anchor}. Do not move time backward.`, 280) : "Timeline guardrail: Keep the scene clock strictly moving forward from the previous turn. Do not jump backward in time.";
+    }
+    case "dice_arithmetic":
+      return "Roll guardrail: Recheck dice arithmetic strictly (raw d20 + modifier = total) and report exact numbers in <dice>.";
+    case "formula":
+      return clipText(`Stats guardrail: Align <Status> resource maximums with the expected RPG formula (${flag.message}).`, 280);
+    case "slop":
+    default:
+      return "Style guardrail: Write tight, grounded prose without stock clich\xE9s, contrastive negation ('not X, just Y'), or recycled phrasing from the previous turn.";
+  }
+}
+
+// src/v4/engine/aiMeters.ts
+function fingerprint(content) {
+  const text = extractVisibleProse(content).replace(/\s+/g, " ").trim();
+  let h = 5381;
+  for (let i = 0;i < text.length; i++)
+    h = (h << 5) + h + text.charCodeAt(i) | 0;
+  return `${text.length}:${h >>> 0}`;
+}
+function recordAiMeters(log, messageId, content, changes) {
+  if (!messageId || !changes.length)
+    return;
+  const fp = fingerprint(content);
+  log[messageId] = [...(log[messageId] ?? []).filter((r) => r.fp !== fp), { fp, changes }].slice(-8);
+  const ids = Object.keys(log);
+  for (const old of ids.slice(0, Math.max(0, ids.length - 400)))
+    delete log[old];
+}
+function replayAiMeters(story, log, msg, content) {
+  const records = log?.[msg.id];
+  if (!records?.length)
+    return;
+  const fp = fingerprint(content);
+  const record = records.find((r) => r.fp === fp) ?? ((msg.swipes?.length ?? 0) <= 1 ? records[records.length - 1] : undefined);
+  for (const change of record?.changes ?? []) {
+    const who = change.name.toLowerCase();
+    const char = story.cast.characters.find((c) => c.name.toLowerCase() === who || c.aliases.some((a) => a.toLowerCase() === who));
+    if (!char)
+      continue;
+    const current = char.meters[change.meter];
+    if (!current || current.value === null) {
+      char.meters[change.meter] = { ...change.state };
+      continue;
+    }
+    const value = Math.min(100, Math.max(0, current.value + change.delta));
+    char.meters[change.meter] = { ...current, value, stage: relationshipStage(change.meter, value) };
+  }
+}
+
 // src/v4/storage/recovery.ts
 function getActiveMessageContent(msg) {
   if (Array.isArray(msg.swipes) && msg.swipes.length > 0 && typeof msg.swipe_id === "number" && msg.swipe_id >= 0 && msg.swipe_id < msg.swipes.length) {
@@ -6010,6 +6368,7 @@ function recoverStoryFromMessages(messages, options) {
     }
     const parsed = parseWeftTurn(text);
     if (!parsed.hasStructure) {
+      replayAiMeters(story, options.aiMeters, msg, text);
       skippedEmpty++;
       continue;
     }
@@ -6020,6 +6379,7 @@ function recoverStoryFromMessages(messages, options) {
       appliedTurns++;
       nextTurn++;
     }
+    replayAiMeters(story, options.aiMeters, msg, text);
     for (const w of result.warnings)
       warnings.add(w);
   }
@@ -6031,7 +6391,8 @@ function recoverStoryFromMessages(messages, options) {
     warnings: [...warnings]
   };
 }
-function preserveManualState(previous, rebuilt) {
+function preserveManualState(previous, rebuilt, opts) {
+  const keepStatus = (item) => Boolean(item.locked) || !opts?.lockedOnly && item.status !== "active";
   const next = JSON.parse(JSON.stringify(rebuilt));
   for (const prevChar of previous.cast.characters) {
     const prevKey = prevChar.name.trim().toLowerCase();
@@ -6106,7 +6467,7 @@ function preserveManualState(previous, rebuilt) {
     const existing = next.world.threads.find((t) => t.key === prevThread.key);
     if (!existing && prevThread.manual) {
       next.world.threads.push({ ...prevThread });
-    } else if (existing && (prevThread.locked || prevThread.status !== "active")) {
+    } else if (existing && keepStatus(prevThread)) {
       existing.status = prevThread.status;
       existing.locked = prevThread.locked;
       if (existing.status !== "active")
@@ -6121,7 +6482,7 @@ function preserveManualState(previous, rebuilt) {
     const existing = next.world.timers.find((t) => t.key === prevTimer.key);
     if (!existing && prevTimer.manual) {
       next.world.timers.push({ ...prevTimer });
-    } else if (existing && (prevTimer.locked || prevTimer.status !== "active")) {
+    } else if (existing && keepStatus(prevTimer)) {
       existing.status = prevTimer.status;
       existing.locked = prevTimer.locked;
       if (existing.status !== "active")
@@ -7147,7 +7508,7 @@ async function repairTurnStateBlock(opts) {
   };
 }
 // src/v4/director/chronicle.ts
-var MAX_METER_HISTORY = 40;
+var MAX_METER_HISTORY = 400;
 var METER_KEYS = ["bond", "spark", "heat"];
 function snapshotCharacterMeters(story) {
   const map = new Map;
@@ -7602,218 +7963,15 @@ async function runTidyMemory(opts) {
   const applied = opts.scope === "lore" ? applyLoreMerges(opts.story, valid) : applySeedMerges(opts.story, valid);
   return { ok: true, story: applied.story, merged: applied.merged, error: null };
 }
-// src/v4/director/guardrails.ts
-function isLengthGuardrailFlag(flag) {
-  return flag.kind === "slop" && (flag.id.endsWith("_slop_len") || /prose words \(target\s*\u2264/i.test(flag.message));
+// src/v4/engine/promises.ts
+function promiseDirective(list, cast, turn) {
+  const here = new Set(cast.filter((c) => c.presence === "present").flatMap((c) => [c.name, ...c.aliases].map((n) => n.toLowerCase())));
+  const lines = (list ?? []).filter((p) => !p.done && here.has(p.who.toLowerCase())).slice(0, 3).map((p) => `- ${p.who}: ${p.text} (open for ${Math.max(0, turn - p.turn)} turns)`);
+  return lines.length ? `[Open Promises] Let these weigh on the scene only where it feels natural.
+${lines.join(`
+`)}` : null;
 }
-function isAuditFlagEnabled(flag, features) {
-  if (!features)
-    return true;
-  if (flag.kind === "slop" && features.slopTelemetry === false)
-    return false;
-  if (features.lengthGuardrail === false && isLengthGuardrailFlag(flag))
-    return false;
-  return true;
-}
-var LENGTH_CAPS = {
-  tiny: 150,
-  brief: 150,
-  short: 250,
-  medium: 400,
-  long: 600,
-  xl: 900
-};
-var PROSE_STRIP_BLOCKS = "scene|choices|prop|World_State|Relations|Timeskip|Status|NPC_Inner_Chatter|codex|lore|item|phone|discord|twitter|document|dice|quests?|inventory|think|thinking|details|place|weather|timer|seed|thread";
-var SLOP_PATTERNS = [
-  {
-    label: "contrastive-negation",
-    strictOnly: true,
-    regex: /\bnot\s+[a-z'\u2019-]+(?:\s+[a-z'\u2019-]+){0,3},\s*(?:but|just|only)\s+[a-z'\u2019-]+/i
-  },
-  { label: "ozone-cliche", regex: /\b(?:smell|scent)\s+of\s+ozone\b/i },
-  { label: "breath-didnt-know", regex: /\bbreath\s+(?:he|she|they|you)\s+didn['\u2019]t\s+(?:know|realize)\b/i },
-  { label: "shiver-spine", regex: /\bsends?\s+a\s+shiver\s+down\b/i },
-  { label: "testament-to", regex: /\ba\s+testament\s+to\b/i },
-  { label: "unspoken-understanding", regex: /\bunspoken\s+(?:understanding|agreement|promise)\b/i },
-  { label: "electricity-air", regex: /\belectricity\s+(?:crackl|hum|arc)/i },
-  {
-    label: "stock-cliche",
-    regex: /\b(?:moth\s+to\s+a\s+flame|cat\s+that\s+got\s+the\s+cream|predatory\s+grin|knuckles\s+turned?\s+white|barely\s+above\s+a\s+whisper)\b/i
-  },
-  { label: "purple-filler", regex: /\b(?:a\s+(?:tapestry|symphony)\s+of|ministrations)\b/i }
-];
-var SURPRISE_PROMPTS = {
-  anatomy: "Reveal one grounded physical detail, tell, scar, or involuntary habit of an active character that fits the moment.",
-  powers: "Let an established ability, skill, or weird world mechanic flare up or behave in a minor unexpected way.",
-  personality: "Have an active character show an unexpected but consistent facet \u2014 humor, stubbornness, pettiness, or quiet tenderness.",
-  initiative: "Have an NPC take a concrete independent action (ask, decide, interrupt, or leave) instead of passively waiting for the player.",
-  setting: "Shift the immediate environment with a tangible complication \u2014 weather, a bystander, noise, lighting, or an inconvenient arrival.",
-  mishap: "Introduce a small, believable setback or minor accident (dropped item, missed cue, jammed latch, wrong wording) that adds friction."
-};
-function clipText(text, maxLen) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= maxLen)
-    return clean;
-  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
-}
-function captureExcerpt(prose, index, matchLen, maxLen = 110) {
-  const pad = 26;
-  const start = Math.max(0, index - pad);
-  const end = Math.min(prose.length, index + matchLen + pad);
-  let slice = prose.slice(start, end).replace(/\s+/g, " ").trim();
-  if (start > 0)
-    slice = `\u2026${slice}`;
-  if (end < prose.length)
-    slice = `${slice}\u2026`;
-  return clipText(slice, maxLen);
-}
-function extractVisibleProse(content) {
-  if (!content)
-    return "";
-  return content.replace(new RegExp(`<(${PROSE_STRIP_BLOCKS})\\b[^>]*>[\\s\\S]*?<\\/\\1>`, "gi"), " ").replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim();
-}
-function splitSentences(prose) {
-  return prose.split(/(?<=[.!?])\s+|\n+/).map((s) => s.replace(/^["\u201C'\u2018*_\s]+|["\u201D'\u2019*_\s]+$/g, "").trim()).filter((s) => s.length >= 12);
-}
-function normalizeForEcho(sentence) {
-  return sentence.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
-}
-function openingKey(sentence) {
-  const words = sentence.toLowerCase().replace(/[^a-z0-9'\u2019\s]/g, " ").trim().split(/\s+/).filter(Boolean);
-  if (words.length < 3)
-    return null;
-  return `${words[0]} ${words[1]}`;
-}
-function analyzeProseGuardrails(input) {
-  const prose = extractVisibleProse(input.content);
-  const wordCount = prose ? prose.split(/\s+/).filter(Boolean).length : 0;
-  const findings = [];
-  const replyLenKey = String(input.replyLengthKey ?? "off").toLowerCase();
-  const wordCap = LENGTH_CAPS[replyLenKey];
-  if (input.checkLength !== false && wordCap && wordCount > Math.round(wordCap * 1.35)) {
-    findings.push({
-      code: "len",
-      kind: "slop",
-      message: `Reply ran ~${wordCount} prose words (target \u2264${wordCap} for '${replyLenKey}').`,
-      excerpt: null,
-      suggestedFix: clipText(`Length guardrail: Keep this reply tight and under ${wordCap} prose words ('${replyLenKey}'). Cut filler and stop cleanly on one beat.`, 260)
-    });
-  }
-  const antiSlopRaw = String(input.antiSlopLevel ?? "").trim().toLowerCase();
-  const checkStyle = antiSlopRaw !== "off";
-  const strictMode = antiSlopRaw === "" || antiSlopRaw === "strict";
-  if (checkStyle && prose) {
-    const hitLabels = [];
-    let firstExcerpt = null;
-    for (const pattern of SLOP_PATTERNS) {
-      if (pattern.strictOnly && !strictMode)
-        continue;
-      const match = pattern.regex.exec(prose);
-      if (match) {
-        hitLabels.push(pattern.label);
-        if (!firstExcerpt) {
-          firstExcerpt = captureExcerpt(prose, match.index, match[0].length);
-        }
-      }
-    }
-    if (hitLabels.length > 0) {
-      const labelList = hitLabels.slice(0, 3).join(", ");
-      const hasContrastive = hitLabels.includes("contrastive-negation");
-      findings.push({
-        code: "cliche",
-        kind: "slop",
-        message: `Style clich\xE9 hit (${labelList}).`,
-        excerpt: firstExcerpt,
-        suggestedFix: clipText(hasContrastive ? `Style guardrail: Avoid contrastive negation ('not X, just/but Y') and stock clich\xE9s (${labelList}). Use concrete sensory verbs and plain phrasing.` : `Style guardrail: Avoid stock AI clich\xE9s (${labelList}). Replace them with specific, grounded sensory detail.`, 260)
-      });
-    }
-    const sentences = splitSentences(prose);
-    const openerCounts = new Map;
-    let runOpener = null;
-    let runCount = 0;
-    let worstRepeated = null;
-    for (const sentence of sentences) {
-      const key = openingKey(sentence);
-      if (!key) {
-        runOpener = null;
-        runCount = 0;
-        continue;
-      }
-      const prev = openerCounts.get(key);
-      const nextCount = (prev?.count ?? 0) + 1;
-      openerCounts.set(key, { count: nextCount, sample: prev?.sample ?? sentence });
-      if (key === runOpener) {
-        runCount++;
-      } else {
-        runOpener = key;
-        runCount = 1;
-      }
-      if (runCount >= 3 || nextCount >= 4) {
-        if (!worstRepeated || nextCount > worstRepeated.count) {
-          worstRepeated = { key, count: Math.max(runCount, nextCount), sample: sentence };
-        }
-      }
-    }
-    if (worstRepeated) {
-      findings.push({
-        code: "opener",
-        kind: "slop",
-        message: `Repeated sentence opener "${worstRepeated.key}\u2026" (${worstRepeated.count}\xD7).`,
-        excerpt: clipText(worstRepeated.sample, 110),
-        suggestedFix: clipText(`Variety guardrail: Stop repeating the sentence opener "${worstRepeated.key}\u2026". Vary sentence rhythm and lead with concrete action or dialogue.`, 260)
-      });
-    }
-    if (input.previousProse && input.previousProse.trim()) {
-      const prevNormalized = new Set(splitSentences(input.previousProse).map(normalizeForEcho).filter((s) => s.length >= 32));
-      let echoed = null;
-      for (const sentence of sentences) {
-        const norm = normalizeForEcho(sentence);
-        if (norm.length >= 32 && prevNormalized.has(norm)) {
-          echoed = sentence;
-          break;
-        }
-      }
-      if (echoed) {
-        findings.push({
-          code: "echo",
-          kind: "slop",
-          message: "Repeated a sentence verbatim from the previous turn.",
-          excerpt: clipText(echoed, 110),
-          suggestedFix: "Anti-repetition guardrail: Do NOT recycle phrasing, opening beats, or closing lines from the previous reply. Advance the scene with fresh wording."
-        });
-      }
-    }
-  }
-  return { prose, wordCount, findings };
-}
-function buildAuditFixNote(flag, opts) {
-  const stored = flag.suggestedFix?.trim();
-  if (stored)
-    return clipText(stored, 280);
-  switch (flag.kind) {
-    case "godmode":
-      return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
-    case "omniscience":
-      return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
-    case "address_slip":
-      return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
-    case "backbone_fold":
-      return "Temperament guardrail: Hold guarded or stubborn NPCs to their actual wants and boundaries. Do not let them yield quickly just to appease the player.";
-    case "semantic_loop":
-      return "Freshness guardrail: Advance the scene with a new beat, action, or angle instead of rephrasing or looping the previous turn's dialogue and emotions.";
-    case "clock": {
-      const anchor = opts?.expectedClock?.trim();
-      return anchor ? clipText(`Timeline guardrail: Keep the scene clock anchored at or forward from ${anchor}. Do not move time backward.`, 280) : "Timeline guardrail: Keep the scene clock strictly moving forward from the previous turn. Do not jump backward in time.";
-    }
-    case "dice_arithmetic":
-      return "Roll guardrail: Recheck dice arithmetic strictly (raw d20 + modifier = total) and report exact numbers in <dice>.";
-    case "formula":
-      return clipText(`Stats guardrail: Align <Status> resource maximums with the expected RPG formula (${flag.message}).`, 280);
-    case "slop":
-    default:
-      return "Style guardrail: Write tight, grounded prose without stock clich\xE9s, contrastive negation ('not X, just Y'), or recycled phrasing from the previous turn.";
-  }
-}
+
 // src/v4/director/focus.ts
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -8921,6 +9079,12 @@ ${queueLines.join(`
 `)}`);
     }
   }
+  const knowledge = knowledgeDirective(session.meta.knowledge, session.story.cast.characters);
+  if (knowledge)
+    directiveLines.push(knowledge);
+  const promises = promiseDirective(session.meta.promises, session.story.cast.characters, session.story.turn);
+  if (promises)
+    directiveLines.push(promises);
   if (config.features.autoCorrect && config.ownership.audits !== "disabled" && genType !== "continue") {
     const eligibleFlags = session.auditFlags.filter((f) => isAuditFlagEnabled(f, config.features));
     const fixes = selectAutoCorrections(eligibleFlags, session.story.turn, {
@@ -9549,6 +9713,8 @@ async function runPostTurnPipeline(input) {
     };
   }
   session.story = autoMergeDuplicateCast(sweepProvisionalCast(reconciled.state).story).story;
+  session.meta.rollback = null;
+  session.meta.knowSuggestions = (session.meta.knowSuggestions ?? []).filter((k) => k.messageId !== messageId);
   session.auditFlags = session.auditFlags.filter((f) => f.turn < nextTurn);
   const weftDeltas = diffCharacterMeters(metersBeforeWeft, session.story, nextTurn, "weft");
   if (weftDeltas.length > 0) {
@@ -9579,9 +9745,13 @@ async function runPostTurnPipeline(input) {
         nextQueue.push({ ...note, status: "armed" });
         continue;
       }
+      if (messageId && note.lastUsedMessageId === messageId) {
+        nextQueue.push(note);
+        continue;
+      }
       const remaining = (typeof note.remainingTurns === "number" ? note.remainingTurns : note.ttl ?? 1) - 1;
       if (remaining > 0) {
-        nextQueue.push({ ...note, status: "armed", remainingTurns: remaining });
+        nextQueue.push({ ...note, status: "armed", remainingTurns: remaining, lastUsedMessageId: messageId });
       }
     }
     session.meta.directorQueue = nextQueue;
@@ -9786,6 +9956,10 @@ async function runPostTurnPipeline(input) {
         };
       }
     }
+    const knowAsks = messageId ? knowledgeQuestions(session.meta.knowledge, session.story.cast.characters) : [];
+    for (const ask of knowAsks) {
+      questions[ask.key] = { type: "choice", instructions: ask.instructions, criteria: KNOW_CRITERIA };
+    }
     if (Object.keys(questions).length > 0) {
       let postRetries = 0;
       const started = Date.now();
@@ -9830,6 +10004,7 @@ async function runPostTurnPipeline(input) {
         const milestoneAns = readNoulAnswer(answers.is_milestone);
         const milestone = Boolean(milestoneAns && milestoneAns.probability >= config.thresholds.milestone);
         const rawScores = [];
+        const aiChanges = [];
         const applyNpcScores = (npc, mapping, allowMilestone) => {
           if (!npc)
             return;
@@ -9865,6 +10040,7 @@ async function runPostTurnPipeline(input) {
                 stage: relationshipStage(meter, decision.next.value)
               };
               liveNpc.lastUpdatedTurn = nextTurn;
+              aiChanges.push({ name: liveNpc.name, meter, delta: decision.appliedDelta, state: { ...liveNpc.meters[meter] } });
               metersAdjusted++;
               localAdjusted++;
             }
@@ -9885,6 +10061,21 @@ async function runPostTurnPipeline(input) {
           ["npc2_bond_shift", "bond"],
           ["npc2_spark_shift", "spark"]
         ], false);
+        if (messageId)
+          recordAiMeters(session.meta.aiMeters ??= {}, messageId, content, aiChanges);
+        for (const ask of knowAsks) {
+          const found = readChoiceAnswer(answers[ask.key], ["no", "suspects", "knows"]);
+          if (!found || found.confidence < 0.7)
+            continue;
+          const state = found.choice === "knows" ? "knows" : found.choice === "suspects" && !ask.current ? "suspects" : null;
+          if (!state || !messageId)
+            continue;
+          const others = (session.meta.knowSuggestions ?? []).filter((k) => !(k.secretId === ask.secretId && k.name === ask.name));
+          session.meta.knowSuggestions = [
+            ...others,
+            { id: `ks_${messageId}_${ask.key}`, secretId: ask.secretId, name: ask.name, state, messageId }
+          ].slice(-10);
+        }
         let paidOffLabel = null;
         if (payoffKeyMap.size > 0 && answers.timer_paid_off) {
           const payAns = readChoiceAnswer(answers.timer_paid_off, ["none", ...payoffKeyMap.keys()]);
@@ -9945,6 +10136,9 @@ async function runPostTurnPipeline(input) {
         });
       }
     }
+  }
+  if (messageId) {
+    recordCheckpoint(session, messageId, session.story);
   }
   return {
     applied: true,
@@ -11103,6 +11297,12 @@ function attachWeftV4Backend(host) {
       lastError: session.meta.lastError ?? null,
       auditFlags: session.auditFlags,
       directorQueue: session.meta.directorQueue ?? [],
+      knowledge: session.meta.knowledge ?? [],
+      knowSuggestions: session.meta.knowSuggestions ?? [],
+      promises: session.meta.promises ?? [],
+      rollback: session.meta.rollback?.lines ?? null,
+      forkDiff: session.meta.forkDiff ?? null,
+      pages: session.meta.pages ?? [],
       lastRecall: session.meta.lastRecall ?? null,
       recallLog: session.meta.recallLog ?? [],
       provisionalCastIds: session.story.cast.characters.filter((c) => isProvisionalCharacter(session.story, c)).map((c) => c.id),
@@ -11294,7 +11494,7 @@ function attachWeftV4Backend(host) {
     });
     diagnostics.record("interceptor", outcome.skippedReason ? "ready" : "working", outcome.skippedReason ?? "DIRECTOR_APPLIED");
     if (outcome.diceRoll || outcome.injectedModules.length > 0 || outcome.recalledCount > 0 || outcome.worldTickCount > 0 || outcome.isOoc || hadTap && !session.meta.verifiedChoiceTap || (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn || (session.meta.lastError ?? null) !== prevLastError || (session.meta.recallLog?.length ?? 0) !== prevRecallLogLen || (session.meta.recallLog?.[0]?.at ?? "") !== prevRecallLogAt || (session.meta.lastDirectorBlock?.at ?? "") !== prevBlockAt || (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn || session.decisionLog.length !== prevLogLen) {
-      await safeSaveSession(session);
+      await safeSaveSession(session, resolvedUserId);
       if (session.meta.lastError && session.meta.lastError !== prevLastError) {
         const latest = session.decisionLog[0];
         notifyDecisionFailure(session.meta.lastError, latest?.errorCode ?? "ERROR", resolvedUserId);
@@ -11356,9 +11556,17 @@ function attachWeftV4Backend(host) {
     }
     const session = await store.getSession(chatId);
     if ((kind === "regenerate" || kind === "swipe" || kind === "continue") && messageId) {
-      const prior = findCheckpointBefore(session, messageId);
+      let prior = findCheckpointBefore(session, messageId);
+      if (!prior && host.chat?.getMessages) {
+        try {
+          const list = await host.chat.getMessages(chatId, resolvedUserId);
+          const at = list.findIndex((m) => m.id === messageId);
+          if (at >= 0)
+            prior = recoverStoryFromMessages(list.slice(0, at), { mode: "full", aiMeters: session.meta.aiMeters }).story;
+        } catch {}
+      }
       if (prior) {
-        session.story = prior;
+        session.story = preserveManualState(session.story, prior, { lockedOnly: true });
       }
     }
     const cachedPreset = presetCache.get(chatId);
@@ -11436,10 +11644,16 @@ ${content.slice(-800)}`;
     const uid = resolveUserId(chatId, undefined);
     const list = messages ?? await host.chat.getMessages(chatId, uid);
     const session = await store.getSession(chatId);
-    const recovered = recoverStoryFromMessages(list, { mode: "full" });
+    const previous = session.meta.rollback?.before ?? session.story;
+    const recovered = recoverStoryFromMessages(list, { mode: "full", aiMeters: session.meta.aiMeters });
     session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
     rebaseMetaAfterRecovery(session, "full");
     clearCheckpoints(session);
+    session.meta.knowSuggestions = [];
+    const lines = diffStories(previous, session.story);
+    session.meta.rollback = lines.length ? { before: previous, lines } : null;
+    session.auditFlags = session.auditFlags.filter((f) => f.turn <= session.story.turn);
+    session.meta.meterHistory = (session.meta.meterHistory ?? []).filter((e) => e.turn <= session.story.turn);
     await safeSaveSession(session, uid);
     diagnostics.record("recovery", "ready", `REBUILT_${recovered.appliedTurns}`);
     pushUpdate(session, uid);
@@ -11477,25 +11691,25 @@ ${content.slice(-800)}`;
     if (!isRealChatId(chatId)) {
       activeChatId = "";
       await refreshPreset("", undefined, payload.userId);
-      pushUpdate(createChatSession("__preview__"), undefined, "init_state", "chat_switch");
+      pushUpdate(createChatSession("__preview__"), resolveUserId(undefined, payload.userId), "init_state", "chat_switch");
       return;
     }
     activeChatId = chatId;
     const session = await store.getSession(chatId);
     await refreshPreset(chatId, undefined, payload.userId);
-    pushUpdate(session, undefined, "init_state", "chat_switch");
+    pushUpdate(session, resolveUserId(chatId, payload.userId), "init_state", "chat_switch");
   });
   subscribe("PRESET_CHANGED", async (payload) => {
     await store.ready;
     const presetId = typeof payload.presetId === "string" ? payload.presetId : null;
     if (!isRealChatId(activeChatId)) {
       await refreshPreset("", presetId, payload.userId);
-      pushUpdate(createChatSession("__preview__"));
+      pushUpdate(createChatSession("__preview__"), resolveUserId(undefined, payload.userId));
       return;
     }
     await refreshPreset(activeChatId, presetId, payload.userId);
     const session = await store.getSession(activeChatId);
-    pushUpdate(session);
+    pushUpdate(session, resolveUserId(activeChatId, payload.userId));
   });
   host.onFrontendMessage(async (payload, userId) => {
     if (!payload || typeof payload !== "object")
@@ -12199,11 +12413,12 @@ ${content.slice(-800)}`;
         try {
           const mode = payload.mode === "quick" || payload.mode === "recent" || payload.mode === "full" || payload.mode === "selective" ? payload.mode : "full";
           const messages = await host.chat.getMessages(realId, effectiveUserId);
+          const session = await store.getSession(realId);
           const recovered = recoverStoryFromMessages(messages, {
+            aiMeters: session.meta.aiMeters,
             mode,
             limit: typeof payload.limit === "number" ? payload.limit : undefined
           });
-          const session = await store.getSession(realId);
           await store.createBackup("chat", `Before ${mode} recovery`, session);
           session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
           rebaseMetaAfterRecovery(session, mode);
@@ -12435,6 +12650,146 @@ ${content.slice(-800)}`;
         } catch (err) {
           host.sendToFrontend({ type: "toast", level: "error", text: err instanceof Error ? err.message : "Could not update RPG state" }, userId);
         }
+        return;
+      }
+      case "edit_knowledge": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        const list = session.meta.knowledge ??= [];
+        const entry = list.find((s) => s.id === payload.id);
+        const person = session.story.cast.characters.find((c) => c.id === payload.characterId);
+        const add = (text, states, hidden) => {
+          if (text && list.length < 40 && !list.some((s) => s.text === text)) {
+            list.push({ id: `sec_${Date.now()}_${list.length}`, text: text.slice(0, 300), states, hidden });
+          }
+        };
+        if (payload.op === "add")
+          add(String(payload.text ?? "").trim(), {}, false);
+        else if (payload.op === "import" && person?.secret)
+          add(person.secret.trim(), { [person.name]: "knows" }, true);
+        else if (payload.op === "cycle" && entry && person)
+          cycleState(entry, person);
+        else if (payload.op === "remove")
+          session.meta.knowledge = list.filter((s) => s.id !== payload.id);
+        else if (payload.op === "accept" || payload.op === "dismiss") {
+          const idea = session.meta.knowSuggestions?.find((k) => k.id === payload.id);
+          const target = list.find((s) => s.id === idea?.secretId);
+          if (idea && target && payload.op === "accept")
+            target.states[idea.name] = idea.state;
+          session.meta.knowSuggestions = (session.meta.knowSuggestions ?? []).filter((k) => k.id !== payload.id);
+        }
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "edit_promise": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        const list = session.meta.promises ??= [];
+        const found = list.find((p) => p.id === payload.id);
+        const text = typeof payload.text === "string" ? payload.text.trim().slice(0, 160) : "";
+        const who = typeof payload.who === "string" ? payload.who.trim().slice(0, 60) : "";
+        if (payload.op === "add" && text && who && list.length < 30) {
+          list.push({ id: `pr_${Date.now()}`, who, text, turn: session.story.turn, done: false });
+        } else if (payload.op === "toggle" && found)
+          found.done = !found.done;
+        else if (payload.op === "remove")
+          session.meta.promises = list.filter((p) => p.id !== payload.id);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "rollback_keep":
+      case "rollback_undo": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        if (type === "rollback_undo" && session.meta.rollback) {
+          session.story = session.meta.rollback.before;
+          clearCheckpoints(session);
+        }
+        session.meta.rollback = null;
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "fork_compare": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        const load = (id) => {
+          if (id === "now")
+            return { name: "Now", story: session.story };
+          const backup = typeof id === "string" ? store.getBackupById(id) : null;
+          const saved = backup?.payload;
+          return saved?.chatId === realId && saved.story ? { name: backup.reason.replace(/^Bookmark:\s*/i, ""), story: saved.story } : null;
+        };
+        const a = load(payload.a);
+        const b = load(payload.b);
+        if (!a || !b) {
+          host.sendToFrontend({ type: "toast", level: "info", text: "That save point belongs to another chat." }, userId);
+          return;
+        }
+        session.meta.forkDiff = { title: `${a.name} \u2192 ${b.name}`, lines: diffStories(a.story, b.story) };
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "page_write": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        const who = session.story.cast.characters.find((c) => c.id === payload.characterId);
+        if (!who)
+          return;
+        const kind = payload.kind === "text" ? "text" : "diary";
+        const say = (level, text) => host.sendToFrontend({ type: "toast", level, text }, userId);
+        say("info", `Writing ${who.name}'s page\u2026`);
+        const result = await runQuietGeneration(host, {
+          system: `You write a short ${kind === "text" ? "text message a character typed but never sent" : "private diary scrap"} for a roleplay character who is offscreen. Under 90 words, in their own voice. Do not invent major plot events or decide anything for the player. Output only the page.`,
+          user: JSON.stringify({
+            character: who.name,
+            role: who.roles[0],
+            mood: who.mood,
+            want: who.want,
+            thought: who.thought,
+            secret: who.secret,
+            bond: who.meters.bond?.value,
+            time: session.story.world.clock?.raw,
+            place: session.story.world.place?.raw
+          }),
+          maxTokens: 600,
+          temperature: 0.8,
+          userId: effectiveUserId
+        });
+        const text = result.text.trim();
+        if (!result.ok || !text) {
+          say("error", "Could not write the page. Try again.");
+          return;
+        }
+        session.meta.pages = [
+          { id: `pg_${Date.now()}`, who: who.name, kind, text: text.slice(0, 800), turn: session.story.turn },
+          ...session.meta.pages ?? []
+        ].slice(0, 10);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "page_remove": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        session.meta.pages = (session.meta.pages ?? []).filter((p) => p.id !== payload.id);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
         return;
       }
       case "dismiss_flag": {
