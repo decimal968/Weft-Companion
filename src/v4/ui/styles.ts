@@ -686,6 +686,47 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 .wc-tab-n{font-family:var(--wc-font-mono);font-size:0.63rem;color:var(--wc-text-mute);}
 .wc-tab.active .wc-tab-n{color:var(--wc-accent-text);}
 
+/* In-app Guide */
+.wc-guide-list{display:flex;flex-direction:column;gap:8px;}
+.wc-guide-item{
+  display:flex;
+  align-items:flex-start;
+  gap:9px;
+  padding:8px 10px;
+  border-radius:10px;
+  background:var(--wc-surface-alt);
+  border:1px solid var(--wc-border);
+}
+.wc-guide-num{
+  flex:0 0 20px;
+  width:20px;
+  min-width:20px;
+  height:20px;
+  aspect-ratio:1/1;
+  padding:0;
+  line-height:1;
+  border-radius:999px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font-family:var(--wc-font-mono);
+  font-size:0.68rem;
+  font-weight:700;
+  color:var(--wc-accent-ink);
+  background:var(--wc-accent);
+  margin-top:1px;
+}
+.wc-guide-copy{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:0.78rem;line-height:1.38;}
+.wc-guide-copy strong{color:var(--wc-text);font-weight:650;}
+.wc-guide-copy code{
+  font-family:var(--wc-font-mono);
+  font-size:0.7rem;
+  padding:0 4px;
+  border-radius:4px;
+  background:var(--wc-surface-lift);
+  color:var(--wc-accent-text);
+}
+
 /* Smooth horizontal chips */
 .wc-chip-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px;}
 .wc-chip-row::-webkit-scrollbar{display:none;}
@@ -1420,8 +1461,13 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   .wc-body .wc-bar-stage{font-size:0.6rem;}
   .wc-body .wc-npc-dossier{padding:8px 10px 10px;gap:7px;}
   .wc-body .wc-tabs{padding:2px;gap:2px;border-radius:9px;}
-  .wc-body .wc-tab{min-height:27px;padding:0 7px;font-size:0.64rem;border-radius:7px;}
+  .wc-body .wc-tab{min-height:27px;padding:0 6px;font-size:0.63rem;border-radius:7px;}
   .wc-body .wc-tab-n{font-size:0.56rem;}
+  .wc-body .wc-guide-list{gap:6px;}
+  .wc-body .wc-guide-item{gap:7px;padding:7px 8px;border-radius:9px;}
+  .wc-body .wc-guide-num{flex:0 0 18px;width:18px;min-width:18px;height:18px;font-size:0.6rem;}
+  .wc-body .wc-guide-copy{font-size:0.71rem;}
+  .wc-body .wc-guide-copy code{font-size:0.64rem;}
   .wc-body .wc-seg-pills{padding:2px;gap:2px;border-radius:8px;}
   .wc-body .wc-seg-pill{min-height:25px;padding:2px 6px;font-size:0.64rem;border-radius:6px;}
   .wc-body .wc-group-label{font-size:0.56rem;padding-left:2px;}
@@ -1499,7 +1545,12 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   .wc-body .wc-npc-meters{gap:4px;}
   .wc-body .wc-mini-bar-meta{font-size:0.5rem;}
   .wc-body .wc-tabs{padding:2px;gap:1px;}
-  .wc-body .wc-tab{min-height:24px;padding:0 5px;font-size:0.58rem;}
+  .wc-body .wc-tab{min-height:24px;padding:0 4px;font-size:0.56rem;}
+  .wc-body .wc-guide-list{gap:5px;}
+  .wc-body .wc-guide-item{gap:6px;padding:6px 7px;border-radius:8px;}
+  .wc-body .wc-guide-num{flex:0 0 16px;width:16px;min-width:16px;height:16px;font-size:0.55rem;}
+  .wc-body .wc-guide-copy{font-size:0.64rem;line-height:1.32;}
+  .wc-body .wc-guide-copy code{font-size:0.58rem;}
   .wc-body .wc-seg-pill{min-height:22px;padding:1px 5px;font-size:0.58rem;}
   .wc-body .wc-group-row{padding:6px 8px;gap:6px;}
   .wc-body .wc-group-row-title{font-size:0.67rem;}

@@ -29,7 +29,7 @@ import { ICONS } from "./icons";
 export type NavTab = "home" | "cast" | "world" | "codex" | "more";
 export type CastFilter = "all" | "present" | "offscreen" | "pinned";
 export type CodexSubTab = "inventory" | "quests" | "rpg" | "lore" | "docs" | "comms";
-export type SettingsSubTab = "ai" | "preset" | "look" | "system";
+export type SettingsSubTab = "ai" | "preset" | "look" | "system" | "guide";
 
 export interface UiLocalState {
   tab: NavTab;
@@ -1381,6 +1381,7 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
     { id: "preset", label: "Preset", count: conflictCount || undefined },
     { id: "look", label: "Look" },
     { id: "system", label: "System" },
+    { id: "guide", label: "Guide" },
   ];
 
   const featuredThemes = ["nocturne", "aurora", "terracotta", "paper"] as const;
@@ -1794,6 +1795,8 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
         </div>
       </div>
     `;
+  } else if (tab === "guide") {
+    content = renderGuide(ui);
   } else {
     content = `
       <div class="wc-group-wrap">
@@ -1904,6 +1907,239 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
       </div>
     </div>
     ${content}
+  `;
+}
+
+function renderGuide(ui: UiLocalState): string {
+  const open = (id: string) => (ui.openSections.has(id) ? " open" : "");
+  return `
+    <div class="wc-tile hero">
+      <div class="wc-row-between" style="align-items:flex-start;gap:8px">
+        <span class="wc-eyebrow">Beginner Guide</span>
+        <span class="wc-tag">Plain English</span>
+      </div>
+      <div class="wc-title">What is Weft Companion?</div>
+      <div class="wc-subtle">
+        Think of the <strong>Weft Slow Burn</strong> preset as the writer and rulebook.
+        <strong>Weft Companion</strong> is the behind-the-scenes assistant that helps the AI remember old details,
+        pace the story, keep offscreen characters alive, and catch mistakes &mdash; without cluttering your chat.
+      </div>
+    </div>
+
+    <details class="wc-fold" data-section="guide_setup"${open("guide_setup")}>
+      <summary><span>Quick Setup</span><span class="wc-row"><span class="wc-mono wc-mute">4 steps</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+      <div class="wc-fold-body" style="padding-top:8px">
+        <div class="wc-guide-list">
+          <div class="wc-guide-item">
+            <span class="wc-guide-num">1</span>
+            <div class="wc-guide-copy">
+              <strong>Select your Weft preset</strong>
+              <span class="wc-mute">Works with v1.4.2 (Companion), v1.4.1, and v1.3.x.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <span class="wc-guide-num">2</span>
+            <div class="wc-guide-copy">
+              <strong>Set up the Decision AI</strong>
+              <span class="wc-mute">Pick a Connection &amp; Model, then tap Test Decision Connection.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <span class="wc-guide-num">3</span>
+            <div class="wc-guide-copy">
+              <strong>Check preset conflicts</strong>
+              <span class="wc-mute">Run Merge &amp; Fix Conflicts so the preset and extension don&rsquo;t overlap.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <span class="wc-guide-num">4</span>
+            <div class="wc-guide-copy">
+              <strong>Customize the look (optional)</strong>
+              <span class="wc-mute">Toggle the floating chat button, themes, tab order, or dialogue colors.</span>
+            </div>
+          </div>
+        </div>
+        <div class="wc-chip-row" style="margin-top:4px">
+          <button class="wc-btn sm primary" data-action="settings_tab" data-sub="ai" type="button">Open AI</button>
+          <button class="wc-btn sm" data-action="settings_tab" data-sub="preset" type="button">Open Preset</button>
+          <button class="wc-btn sm" data-action="settings_tab" data-sub="look" type="button">Open Look</button>
+        </div>
+      </div>
+    </details>
+
+    <details class="wc-fold" data-section="guide_tabs"${open("guide_tabs")}>
+      <summary><span>What Each Tab Does</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+      <div class="wc-fold-body" style="padding-top:8px">
+        <div class="wc-guide-list">
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Director</strong>
+              <span class="wc-mute">Your control hub: current scene, secret Director&rsquo;s Queue nudges, last turn changes, Cast Chemistry, World Pulse alerts, guardrail warnings, and a spoiler-safe Previously On&hellip; recap.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Cast</strong>
+              <span class="wc-mute">Every character, Bond/Spark/Heat meters, mood, forms of address, and a toggle to hide or show temporary background characters.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>World</strong>
+              <span class="wc-mute">Timeline, plot threads (with Catch-Up for stale ones), timers &amp; seeds (with Tidy to remove clutter), and phone/social history.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Codex</strong>
+              <span class="wc-mute">Saved lore, documents, RPG stats/inventory/quests, and Tidy Duplicates for messy lore entries.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Settings</strong>
+              <span class="wc-mute">AI setup &amp; prompt delivery, live Preset sync, Look &amp; themes, System backups/recovery, and this Guide.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <details class="wc-fold" data-section="guide_features"${open("guide_features")}>
+      <summary><span>Key Features</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+      <div class="wc-fold-body" style="padding-top:8px">
+        <div class="wc-guide-list">
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Smart Memory Recall</strong>
+              <span class="wc-mute">Pulls relevant characters, promises, lore, timers, items, and old texts right before each reply &mdash; without repeating what&rsquo;s already in recent messages.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Director&rsquo;s Queue (secret nudges)</strong>
+              <span class="wc-mute">Queue private instructions for the next turn, schedule one for a later turn (Turn), or keep it active for a few turns (TTL). Canceling a reply keeps your note safe.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Living Offscreen World</strong>
+              <span class="wc-mute">Watches overdue timers, ripening seeds, and absent characters, with one-tap options to ping, escalate, or foreshadow them.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Mistake Guardrails &amp; Repair</strong>
+              <span class="wc-mute">Catches clich&eacute;s, repeated phrasing, backward clock jumps, bad dice math, and characters knowing secrets. Gives one-tap Fix on Next Regen, optional Auto-Correct, and Repair when a reply misses its tracker block.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Slow-Burn Decision AI</strong>
+              <span class="wc-mute">Just 1 batched check before the reply and 1 after: keeps romance earned, nudges unspoken meters, rolls grounded surprises, and loads heavy modules only when needed.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>No Silent Failures</strong>
+              <span class="wc-mute">If the Decision AI errors, you&rsquo;ll see the real error (keys hidden), a red AI err pill, a red ! badge on the floating button, and a banner with Retest.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <details class="wc-fold" data-section="guide_preset"${open("guide_preset")}>
+      <summary><span>Using with Weft Preset</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+      <div class="wc-fold-body" style="padding-top:8px">
+        <div class="wc-subtle">
+          Works with <strong>Weft Slow Burn v1.4.1</strong> and <strong>v1.3.x</strong> out of the box.
+          With the included <strong>v1.4.2 (Companion)</strong> preset, nothing was removed &mdash; it adds:
+        </div>
+        <div class="wc-guide-list">
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Companion Routing (token saver)</strong>
+              <span class="wc-mute">Turn on <code>companion_route</code> to inject Intimate Scenes (~2k tok) and Social Media (~1.6k tok) only when needed instead of every turn.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Lower Tracker Strip Depth</strong>
+              <span class="wc-mute">Older World State (5 &rarr; 2) and Relations (3 &rarr; 2) blocks get trimmed sooner to save tokens while keeping the latest example.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Macro Mode, Errata &amp; Dialogue Colors</strong>
+              <span class="wc-mute">Adds the <code>{{weft_director}}</code> slot, optional per-model tweaks (<code>model_errata</code>), and optional display-only speaker colors (<code>speaker_tags</code>).</span>
+            </div>
+          </div>
+        </div>
+        <div class="wc-chip-row" style="margin-top:4px">
+          <button class="wc-btn sm" data-action="settings_tab" data-sub="preset" type="button">Check Preset Bridge</button>
+        </div>
+      </div>
+    </details>
+
+    <details class="wc-fold" data-section="guide_ownership"${open("guide_ownership")}>
+      <summary><span>Mechanic Ownership</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+      <div class="wc-fold-body" style="padding-top:8px">
+        <div class="wc-subtle">These 3 switches decide whether <strong>Weft</strong> or <strong>Companion</strong> handles a job so they don&rsquo;t double up:</div>
+        <div class="wc-guide-list">
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Relations (Bond/Spark/Heat)</strong>
+              <span class="wc-mute">Assisted/Managed lets Decision AI nudge unspoken meters after a turn while respecting locks and fall_speed.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Choice Dice</strong>
+              <span class="wc-mute">Managed rolls verified dice on choice taps instead of Weft writing rolls in prose.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Surprise Beats</strong>
+              <span class="wc-mute">Managed injects grounded surprise cues instead of Weft&rsquo;s built-in surprise toggle.</span>
+            </div>
+          </div>
+        </div>
+        <div class="wc-chip-row" style="margin-top:4px">
+          <button class="wc-btn sm" data-action="go_section" data-tab="more" data-section="more_ownership" type="button">Open Ownership</button>
+        </div>
+      </div>
+    </details>
+
+    <details class="wc-fold" data-section="guide_tips"${open("guide_tips")}>
+      <summary><span>LumiBooks &amp; Troubleshooting</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+      <div class="wc-fold-body" style="padding-top:8px">
+        <div class="wc-guide-list">
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Using LumiBooks?</strong>
+              <span class="wc-mute">Keep LumiBooks Codex <strong>off</strong> for Full recall mode (default), or switch AI &rarr; Recall mode to <strong>State only</strong> if you keep Codex on.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Red &ldquo;AI err&rdquo; pill or &ldquo;!&rdquo; badge</strong>
+              <span class="wc-mute">Your Decision model failed on the last call. Open Director to read the error, fix the connection/model in AI, and tap Retest.</span>
+            </div>
+          </div>
+          <div class="wc-guide-item">
+            <div class="wc-guide-copy">
+              <strong>Missing tracker or out-of-sync chat</strong>
+              <span class="wc-mute">Tap <strong>Repair</strong> on Director to rebuild the latest missing state block, or use System &rarr; Chat Recovery (Quick / Recent / Full Rebuild).</span>
+            </div>
+          </div>
+        </div>
+        <div class="wc-chip-row" style="margin-top:4px">
+          <button class="wc-btn sm" data-action="settings_tab" data-sub="system" type="button">Open System</button>
+        </div>
+      </div>
+    </details>
   `;
 }
 

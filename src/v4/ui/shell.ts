@@ -64,7 +64,7 @@ export class WeftJournalShell {
     settingsTab: "ai",
     presetSearch: "",
     revealedSpoilers: new Set(),
-    openSections: new Set(["more_intelligence"]),
+    openSections: new Set(["more_intelligence", "guide_setup"]),
     decisionTestMessage: null,
     decisionTestOk: null,
     promptPreview: null,
@@ -494,6 +494,7 @@ export class WeftJournalShell {
         if (tab === "more" && sec) {
           if (sec === "more_bridge") this.ui.settingsTab = "preset";
           else if (sec === "more_appearance") this.ui.settingsTab = "look";
+          else if (sec === "more_guide" || sec.startsWith("guide_")) this.ui.settingsTab = "guide";
           else if (sec === "more_maintenance" || sec === "more_ownership" || sec === "more_modules") {
             this.ui.settingsTab = "system";
           } else {

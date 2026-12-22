@@ -32,7 +32,7 @@ import {
   toLayoutPx,
 } from "../src/v4/ui/floatSupport.ts";
 import { sanitizeErrorMessage } from "../src/v4/foundation/common.ts";
-import { renderHeader, renderHome } from "../src/v4/ui/views.ts";
+import { renderHeader, renderHome, renderMore } from "../src/v4/ui/views.ts";
 
 let passed = 0;
 async function test(name, fn) {
@@ -325,6 +325,67 @@ await test("sanitizeErrorMessage redacts secrets and live error banner renders e
   await onMsg({ type: "dismiss_last_error", chatId: "chat_err" });
   const clearedState = [...sent].reverse().find(m => m.type === "state_updated");
   assert.equal(clearedState.lastError, null);
+});
+
+await test("renderMore Guide sub-tab renders plain-English guide and jump links", async () => {
+  const guideHtml = renderMore(
+    {
+      chatId: "__preview__",
+      config: createDefaultConfig(),
+      capabilities: { decisions: true },
+      publicView: { turn: 1, world: { place: "", timeLabel: "", weather: "" }, present: [], offscreen: [], choices: [], flags: [] },
+      preset: { presetId: null, isWeft: false, versionHint: null, hasNpcLives: false, variables: [] },
+      conflicts: { compatible: true, isWeft: false, versionHint: null, hasNpcLives: false, conflicts: [], proposedFixes: [] },
+      lastError: null,
+      rawCast: { characters: [] },
+      modules: [],
+      backups: [],
+      diagnostics: { recent: [] },
+      recallLog: [],
+      connections: [],
+      models: [],
+      decisionLog: [],
+      turnDeltas: [],
+      worldTick: { items: [] },
+      recap: { text: "", lines: [] },
+      meterHistory: [],
+      queue: [],
+      guardrails: [],
+      auditFlags: [],
+      laggingCount: 0,
+    },
+    {
+      tab: "more",
+      castFilter: "all",
+      castSearch: "",
+      codexTab: "inventory",
+      codexSearch: "",
+      settingsTab: "guide",
+      presetSearch: "",
+      revealedSpoilers: new Set(),
+      openSections: new Set(["guide_setup"]),
+      decisionTestMessage: null,
+      decisionTestOk: null,
+      promptPreview: null,
+      samplePreviewText: null,
+      samplePreviewError: null,
+      showProvisional: false,
+      timeskipSpan: "",
+      timeskipActivity: "",
+      pendingDeleteId: null,
+      busyActions: new Set(),
+    },
+  );
+  assert.ok(guideHtml.includes('data-sub="guide"'));
+  assert.ok(guideHtml.includes("What is Weft Companion?"));
+  assert.ok(guideHtml.includes("Quick Setup"));
+  assert.ok(guideHtml.includes("What Each Tab Does"));
+  assert.ok(guideHtml.includes("Key Features"));
+  assert.ok(guideHtml.includes("Using with Weft Preset"));
+  assert.ok(guideHtml.includes("Mechanic Ownership"));
+  assert.ok(guideHtml.includes("LumiBooks &amp; Troubleshooting"));
+  assert.ok(guideHtml.includes('data-action="settings_tab" data-sub="ai"'));
+  assert.ok(guideHtml.includes('data-section="more_ownership"'));
 });
 
 console.log(`v4-platform: ${passed} passed`);
