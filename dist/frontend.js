@@ -28,6 +28,84 @@ var ICONS = {
   orb: `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h10a2.5 2.5 0 0 1 2.5 2.5v15L12 16l-7.5 4.5z"/><path d="M9 8.5h6M10.5 11.5h3"/></svg>`
 };
 
+// src/v4/ui/dialogueColors.ts
+var STYLE_ID = "weft-companion-dialogue-colors";
+var SPEAKER_PALETTE = [
+  "#e6b46c",
+  "#78c5d6",
+  "#e08ca6",
+  "#8fcf9f",
+  "#b5a0f0",
+  "#e89e72",
+  "#6ec9b8",
+  "#d9b86c",
+  "#9cb8f0",
+  "#db86c2"
+];
+function deterministicSpeakerColor(key) {
+  let hash = 2166136261;
+  for (let i = 0;i < key.length; i++) {
+    hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
+  }
+  return SPEAKER_PALETTE[(hash >>> 0) % SPEAKER_PALETTE.length];
+}
+function escapeCssAttr(value) {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/[\r\n]/g, " ");
+}
+function buildDialogueColorCss(cast) {
+  const rules = [];
+  for (const member of cast) {
+    const names = [member.name, ...member.aliases ?? []].map((n) => n.trim()).filter((n) => n.length >= 1 && n.length <= 48);
+    if (names.length === 0)
+      continue;
+    const color = deterministicSpeakerColor(member.id || member.name.toLowerCase());
+    const selectors = [];
+    const seen = new Set;
+    for (const rawName of names) {
+      const low = rawName.toLowerCase();
+      if (seen.has(low))
+        continue;
+      seen.add(low);
+      const esc = escapeCssAttr(rawName);
+      selectors.push(`.wc-spk[data-spk="${esc}" i]`);
+      selectors.push(`.wc-spk[data-spk="${esc}" i] *`);
+    }
+    if (selectors.length > 0) {
+      rules.push(`${selectors.join(",")}{color:${color} !important;}`);
+    }
+  }
+  return rules.join(`
+`);
+}
+function applyDialogueColorCss(enabled, cast) {
+  if (typeof document === "undefined" || !document.head)
+    return;
+  const existing = document.getElementById(STYLE_ID);
+  if (!enabled) {
+    existing?.remove();
+    return;
+  }
+  const css = buildDialogueColorCss(cast);
+  if (!css) {
+    existing?.remove();
+    return;
+  }
+  if (existing) {
+    if (existing.textContent !== css)
+      existing.textContent = css;
+    return;
+  }
+  const style = document.createElement("style");
+  style.id = STYLE_ID;
+  style.textContent = css;
+  document.head.appendChild(style);
+}
+function removeDialogueColorCss() {
+  if (typeof document === "undefined")
+    return;
+  document.getElementById(STYLE_ID)?.remove();
+}
+
 // src/v4/ui/floatSupport.ts
 var visualOffsetCache = new WeakMap;
 var MOBILE_FLOAT_BREAKPOINT = 640;
@@ -4118,6 +4196,13 @@ function renderMore(state, ui) {
             </div>
             <input class="wc-switch" type="checkbox" data-action="toggle_floating_btn"${cfg.floatingButton !== false ? " checked" : ""} aria-label="Toggle floating chat button" />
           </div>
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Character Dialogue Colors</span>
+              <span class="wc-group-row-sub">Colors [spk=Name] quotes (Weft v1.4.2 speaker tags)</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_dialogue_colors"${cfg.dialogueColors !== false ? " checked" : ""} aria-label="Toggle character dialogue colors" />
+          </div>
           <div class="wc-group-row col" style="gap:7px">
             <div class="wc-group-row-main">
               <span class="wc-group-row-title">Float Touch Scrolling</span>
@@ -4287,7 +4372,7 @@ function renderPresetVarControl(v) {
 }
 
 // src/v4/ui/shell.ts
-var STYLE_ID = "weft-companion-v4-styles";
+var STYLE_ID2 = "weft-companion-v4-styles";
 
 class WeftJournalShell {
   host;
@@ -4379,13 +4464,13 @@ class WeftJournalShell {
   ensureStyles() {
     if (typeof document === "undefined")
       return;
-    const existing = document.getElementById(STYLE_ID);
+    const existing = document.getElementById(STYLE_ID2);
     if (existing) {
       existing.textContent = buildV4Styles();
       return;
     }
     const style = document.createElement("style");
-    style.id = STYLE_ID;
+    style.id = STYLE_ID2;
     style.textContent = buildV4Styles();
     document.head.appendChild(style);
   }
@@ -5287,6 +5372,11 @@ ${text}` : text, { at: "end" });
         type: "update_config",
         config: { ...this.state.config, floatingButton: el.checked }
       });
+    } else if (action === "toggle_dialogue_colors" && el instanceof HTMLInputElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, dialogueColors: el.checked }
+      });
     } else if (action === "toggle_float_tab" && el instanceof HTMLInputElement) {
       const tabId = el.dataset.tab;
       if (!tabId)
@@ -5560,6 +5650,7 @@ function setup(ctx) {
       }
       shell?.update(statePayload);
       floating?.update(statePayload);
+      applyDialogueColorCss(statePayload.config.dialogueColors !== false, statePayload.rawCast?.characters ?? []);
       updatePresetTabSummary(statePayload);
       const flagCount = statePayload.auditFlags.filter((f) => !f.dismissed).length;
       drawerTab?.setBadge?.(flagCount > 0 ? String(flagCount) : null);
@@ -5611,6 +5702,7 @@ function teardown(ctx) {
     } catch {}
   }
   cleanupFns = [];
+  removeDialogueColorCss();
   ctx?.dom?.cleanup?.();
 }
 export {

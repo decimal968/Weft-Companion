@@ -194,9 +194,39 @@ export function detectPresetConflicts(
         "Weft's \"Tracker (strip older from AI context)\" regex has min_depth >= 5. Lowering it to 2–3 in the preset editor can save tokens each turn while keeping the latest worked example.",
       variableName: null,
       currentValue: snapshot.trackerStripMinDepth,
-      recommendedValue: 3,
+      recommendedValue: 2,
       fix: null,
     });
+  }
+
+  // 7. Weft v1.4.2 Companion dynamic routing tip / status
+  if (val("companion_route") !== undefined) {
+    const routingOn = Number(val("companion_route")) === 1;
+    if (routingOn) {
+      conflicts.push({
+        id: "companion_route_active",
+        severity: "info",
+        title: "Companion Dynamic Routing active",
+        detail:
+          "Intimate Scenes (~2k tok) and Social Media (~1.6k tok) are injected on demand by Weft Companion instead of every turn.",
+        variableName: "companion_route",
+        currentValue: 1,
+        recommendedValue: 1,
+        fix: null,
+      });
+    } else if (config.features.dynamicModuleRouter) {
+      conflicts.push({
+        id: "companion_route_available",
+        severity: "info",
+        title: "Save ~3.6k tokens/turn with Companion Routing",
+        detail:
+          "Enable companion_route to let Weft Companion inject Intimate Scenes and Social Media only when relevant.",
+        variableName: "companion_route",
+        currentValue: 0,
+        recommendedValue: 1,
+        fix: makeFix("companion_route", 1),
+      });
+    }
   }
 
   const proposedFixes = conflicts

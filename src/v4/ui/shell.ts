@@ -1088,6 +1088,11 @@ export class WeftJournalShell {
         type: "update_config",
         config: { ...this.state.config, floatingButton: el.checked },
       });
+    } else if (action === "toggle_dialogue_colors" && el instanceof HTMLInputElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, dialogueColors: el.checked },
+      });
     } else if (action === "toggle_float_tab" && el instanceof HTMLInputElement) {
       const tabId = el.dataset.tab as FloatingTabId | undefined;
       if (!tabId) return;

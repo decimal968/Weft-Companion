@@ -1,6 +1,7 @@
 {
   "enabled": true,
   "floatingButton": true,
+  "dialogueColors": true,
   "touchScrollMode": "auto",
   "promptDelivery": {
     "delivery": "injection",

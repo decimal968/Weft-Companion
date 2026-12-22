@@ -206,6 +206,7 @@ export interface CompanionConfig {
   autoRevealSpoilers: boolean;
   floatingButton: boolean;
   floatingTabs: FloatingTabId[];
+  dialogueColors: boolean;
   touchScrollMode: TouchScrollMode;
   promptDelivery: PromptDeliveryConfig;
   memoryRecallMode: MemoryRecallMode;
@@ -270,6 +271,7 @@ export function createDefaultConfig(): CompanionConfig {
     autoRevealSpoilers: false,
     floatingButton: true,
     floatingTabs: [...FLOATING_TAB_IDS],
+    dialogueColors: true,
     touchScrollMode: "auto",
     promptDelivery: {
       delivery: "injection",
@@ -443,6 +445,7 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
   }
   if (typeof raw.autoRevealSpoilers === "boolean") base.autoRevealSpoilers = raw.autoRevealSpoilers;
   if (typeof raw.floatingButton === "boolean") base.floatingButton = raw.floatingButton;
+  if (typeof raw.dialogueColors === "boolean") base.dialogueColors = raw.dialogueColors;
   if (Array.isArray(raw.floatingTabs)) {
     const valid = new Set<string>(FLOATING_TAB_IDS);
     const seen = new Set<FloatingTabId>();

@@ -4094,6 +4094,7 @@ function createDefaultConfig() {
     autoRevealSpoilers: false,
     floatingButton: true,
     floatingTabs: [...FLOATING_TAB_IDS],
+    dialogueColors: true,
     touchScrollMode: "auto",
     promptDelivery: {
       delivery: "injection",
@@ -4266,6 +4267,8 @@ function normalizeConfig(raw) {
     base.autoRevealSpoilers = raw.autoRevealSpoilers;
   if (typeof raw.floatingButton === "boolean")
     base.floatingButton = raw.floatingButton;
+  if (typeof raw.dialogueColors === "boolean")
+    base.dialogueColors = raw.dialogueColors;
   if (Array.isArray(raw.floatingTabs)) {
     const valid = new Set(FLOATING_TAB_IDS);
     const seen = new Set;
@@ -6251,9 +6254,35 @@ function detectPresetConflicts(snapshot, config) {
       detail: `Weft's "Tracker (strip older from AI context)" regex has min_depth >= 5. Lowering it to 2\u20133 in the preset editor can save tokens each turn while keeping the latest worked example.`,
       variableName: null,
       currentValue: snapshot.trackerStripMinDepth,
-      recommendedValue: 3,
+      recommendedValue: 2,
       fix: null
     });
+  }
+  if (val("companion_route") !== undefined) {
+    const routingOn = Number(val("companion_route")) === 1;
+    if (routingOn) {
+      conflicts.push({
+        id: "companion_route_active",
+        severity: "info",
+        title: "Companion Dynamic Routing active",
+        detail: "Intimate Scenes (~2k tok) and Social Media (~1.6k tok) are injected on demand by Weft Companion instead of every turn.",
+        variableName: "companion_route",
+        currentValue: 1,
+        recommendedValue: 1,
+        fix: null
+      });
+    } else if (config.features.dynamicModuleRouter) {
+      conflicts.push({
+        id: "companion_route_available",
+        severity: "info",
+        title: "Save ~3.6k tokens/turn with Companion Routing",
+        detail: "Enable companion_route to let Weft Companion inject Intimate Scenes and Social Media only when relevant.",
+        variableName: "companion_route",
+        currentValue: 0,
+        recommendedValue: 1,
+        fix: makeFix("companion_route", 1)
+      });
+    }
   }
   const proposedFixes = conflicts.map((c) => c.fix).filter((f) => f !== null && f.name !== "relations" && f.name !== "tracker_mode");
   return {
@@ -6288,8 +6317,182 @@ var WEFT_SAMPLE_BLOCK_NAMES = new Set([
   "ban list",
   "realism"
 ]);
-function resolveSimpleVars(text, vars) {
-  return text.replace(/\{\{var::([a-zA-Z0-9_]+)\}\}/g, (_m, key) => vars[key] !== undefined && vars[key] !== null ? String(vars[key]) : "").replace(/\{\{user\}\}/g, "You").replace(/\{\{char\}\}/g, "Mara").replace(/\{\{if::[^}]*\}\}/g, "").replace(/\{\{\/if\}\}/g, "").replace(/\{\{else\}\}/g, "").replace(/\n{3,}/g, `
+function splitTopLevelDoubleColon(expr) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0;i < expr.length; i++) {
+    if (expr[i] === "{" && expr[i + 1] === "{") {
+      depth++;
+      i++;
+    } else if (expr[i] === "}" && expr[i + 1] === "}") {
+      depth = Math.max(0, depth - 1);
+      i++;
+    } else if (depth === 0 && expr[i] === ":" && expr[i + 1] === ":") {
+      parts.push(expr.slice(start, i));
+      start = i + 2;
+      i++;
+    }
+  }
+  parts.push(expr.slice(start));
+  return parts;
+}
+function evalExpr(rawExpr, vars) {
+  const expr = rawExpr.trim();
+  if (!expr)
+    return "";
+  if (expr.startsWith("!")) {
+    const inner = evalCondition(expr.slice(1), vars);
+    return inner ? "0" : "1";
+  }
+  if (expr.startsWith("{{") && expr.endsWith("}}")) {
+    return evalExpr(expr.slice(2, -2), vars);
+  }
+  const parts = splitTopLevelDoubleColon(expr);
+  const head = parts[0].trim().toLowerCase();
+  if (head === "var" && parts.length >= 2) {
+    const key = parts[1].trim();
+    const val = vars[key];
+    return val !== undefined && val !== null ? String(val) : "";
+  }
+  if (head === "len" && parts.length >= 2) {
+    return String(resolveInlineMacros(parts.slice(1).join("::"), vars).trim().length);
+  }
+  if (head === "eq" && parts.length >= 3) {
+    const a = resolveInlineMacros(parts[1], vars).trim();
+    const b = resolveInlineMacros(parts[2], vars).trim();
+    return a === b ? "1" : "0";
+  }
+  if (head === "ne" && parts.length >= 3) {
+    const a = resolveInlineMacros(parts[1], vars).trim();
+    const b = resolveInlineMacros(parts[2], vars).trim();
+    return a !== b ? "1" : "0";
+  }
+  if (head === "and") {
+    return parts.slice(1).every((p) => evalCondition(p, vars)) ? "1" : "0";
+  }
+  if (head === "or") {
+    return parts.slice(1).some((p) => evalCondition(p, vars)) ? "1" : "0";
+  }
+  if (head === "user")
+    return "You";
+  if (head === "char")
+    return "Mara";
+  return expr;
+}
+function evalCondition(rawCond, vars) {
+  const resolved = resolveInlineMacros(rawCond.trim(), vars).trim();
+  if (!resolved)
+    return false;
+  if (resolved.startsWith("!"))
+    return !evalCondition(resolved.slice(1), vars);
+  const cmp = resolved.match(/^(-?\d+(?:\.\d+)?)\s*(>=|<=|>|<|==|!=)\s*(-?\d+(?:\.\d+)?)$/);
+  if (cmp) {
+    const a = Number(cmp[1]);
+    const op = cmp[2];
+    const b = Number(cmp[3]);
+    if (op === ">")
+      return a > b;
+    if (op === "<")
+      return a < b;
+    if (op === ">=")
+      return a >= b;
+    if (op === "<=")
+      return a <= b;
+    if (op === "==")
+      return a === b;
+    if (op === "!=")
+      return a !== b;
+  }
+  const low = resolved.toLowerCase();
+  if (low === "0" || low === "false" || low === "off" || low === "null" || low === "undefined") {
+    return false;
+  }
+  return true;
+}
+function resolveInlineMacros(text, vars) {
+  let out = text;
+  for (let pass = 0;pass < 8; pass++) {
+    let changed = false;
+    let i = 0;
+    let buf = "";
+    while (i < out.length) {
+      if (out[i] === "{" && out[i + 1] === "{") {
+        const slice = out.slice(i);
+        if (/^\{\{(?:if::|\/if\}\}|else\}\})/.test(slice)) {
+          buf += "{{";
+          i += 2;
+          continue;
+        }
+        let depth = 0;
+        let j = i;
+        while (j < out.length - 1) {
+          if (out[j] === "{" && out[j + 1] === "{") {
+            depth++;
+            j += 2;
+          } else if (out[j] === "}" && out[j + 1] === "}") {
+            depth--;
+            if (depth === 0)
+              break;
+            j += 2;
+          } else {
+            j++;
+          }
+        }
+        if (depth === 0 && j < out.length - 1) {
+          const inner = out.slice(i + 2, j);
+          if (!inner.includes("{{")) {
+            buf += evalExpr(inner, vars);
+            i = j + 2;
+            changed = true;
+            continue;
+          }
+        }
+      }
+      buf += out[i];
+      i++;
+    }
+    out = buf;
+    if (!changed)
+      break;
+  }
+  return out;
+}
+function evalWeftTemplate(text, vars) {
+  let cur = resolveInlineMacros(String(text ?? ""), vars);
+  for (let iter = 0;iter < 64; iter++) {
+    const startIdx = cur.lastIndexOf("{{if::");
+    if (startIdx < 0)
+      break;
+    let depth = 0;
+    let openEnd = -1;
+    for (let i = startIdx;i < cur.length - 1; i++) {
+      if (cur[i] === "{" && cur[i + 1] === "{") {
+        depth++;
+        i++;
+      } else if (cur[i] === "}" && cur[i + 1] === "}") {
+        depth--;
+        if (depth === 0) {
+          openEnd = i + 2;
+          break;
+        }
+        i++;
+      }
+    }
+    if (openEnd < 0)
+      break;
+    const closeIdx = cur.indexOf("{{/if}}", openEnd);
+    if (closeIdx < 0)
+      break;
+    const condRaw = cur.slice(startIdx + 6, openEnd - 2);
+    const body = cur.slice(openEnd, closeIdx);
+    const elseIdx = body.indexOf("{{else}}");
+    const truthy = elseIdx >= 0 ? body.slice(0, elseIdx) : body;
+    const falsy = elseIdx >= 0 ? body.slice(elseIdx + 8) : "";
+    const replacement = evalCondition(condRaw, vars) ? truthy : falsy;
+    cur = cur.slice(0, startIdx) + replacement + cur.slice(closeIdx + 7);
+  }
+  return cur.replace(/\{\{user\}\}/g, "You").replace(/\{\{char\}\}/g, "Mara").replace(/\{\{if::[^}]*\}\}/g, "").replace(/\{\{\/if\}\}/g, "").replace(/\{\{else\}\}/g, "").replace(/\n{3,}/g, `
 
 `).trim();
 }
@@ -6304,7 +6507,7 @@ function assembleWeftSampleSystemPrompt(preset, vars) {
     const nm = String(b.name ?? "").trim().toLowerCase();
     if (!idSet.has(bid) && !WEFT_SAMPLE_BLOCK_NAMES.has(nm))
       continue;
-    const resolved = resolveSimpleVars(b.content, vars);
+    const resolved = evalWeftTemplate(b.content, vars);
     if (resolved)
       picked.push(resolved);
   }

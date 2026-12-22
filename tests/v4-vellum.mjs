@@ -22,7 +22,12 @@ import {
 } from "../src/v4/director/factMerge.ts";
 import {
   assembleWeftSampleSystemPrompt,
+  evalWeftTemplate,
 } from "../src/v4/bridge/samplePreview.ts";
+import {
+  buildDialogueColorCss,
+  deterministicSpeakerColor,
+} from "../src/v4/ui/dialogueColors.ts";
 import { detectPresetConflicts } from "../src/v4/bridge/conflicts.ts";
 import { snapshotFromPresetDTO } from "../src/v4/bridge/presetBridge.ts";
 import { runPreTurnDirector } from "../src/v4/director/interceptor.ts";
@@ -246,6 +251,43 @@ await test("conflicts reports informational token tip when Tracker strip min_dep
   snap.isWeft = true;
   const report = detectPresetConflicts(snap, createDefaultConfig());
   assert.ok(report.conflicts.some(c => c.id === "tracker_min_depth_tip"));
+});
+
+await test("evalWeftTemplate evaluates nested if/else, eq/ne/len/or/and accurately", () => {
+  const tmpl = "{{if::{{len::{{var::genre_custom}}}} > 0}}Custom: {{var::genre_custom}}{{else}}{{if::{{eq::{{var::genre}}::noir}}}}Noir mode{{else}}Default{{/if}}{{/if}}{{if::{{ne::{{var::companion_route}}::1}}}} · FULL{{/if}}";
+  assert.equal(evalWeftTemplate(tmpl, { genre_custom: "Gothic", genre: "noir", companion_route: 0 }), "Custom: Gothic · FULL");
+  assert.equal(evalWeftTemplate(tmpl, { genre_custom: "", genre: "noir", companion_route: 1 }), "Noir mode");
+  assert.equal(evalWeftTemplate(tmpl, { genre_custom: "", genre: "romance", companion_route: 0 }), "Default · FULL");
+});
+
+await test("dialogueColors emits escaped case-insensitive CSS targeting nested proseDialogue spans", () => {
+  const css = buildDialogueColorCss([
+    { id: "c1", name: 'Mara "M"', aliases: ["M"] },
+    { id: "c2", name: "Kabir", aliases: [] },
+  ]);
+  assert.ok(css.includes('.wc-spk[data-spk="Mara \\"M\\"" i]'));
+  assert.ok(css.includes('.wc-spk[data-spk="M" i] *'));
+  assert.ok(css.includes(deterministicSpeakerColor("c1")));
+  assert.ok(css.includes(deterministicSpeakerColor("c2")));
+});
+
+await test("Weft v1.4.2 Companion preset includes all co-design hooks & stays balanced", async () => {
+  const json = await Bun.file("presets/Weft-Slow-Burn-v1.4.2-companion.json").json();
+  assert.equal(json.presetVersion, "1.4.2");
+  const names = new Set(json.blocks.map(b => b.name));
+  assert.ok(names.has("Weft Companion Director"));
+  assert.ok(names.has("Weft · Model Errata"));
+  const macroBlock = json.blocks.find(b => b.name === "Weft Companion Director");
+  assert.equal(macroBlock.content, "{{weft_director}}");
+  const trackerStrip = json.extensions.regex_scripts.find(r => r.name === "Tracker (strip older from AI context)");
+  const relStrip = json.extensions.regex_scripts.find(r => r.name === "Relations (strip older from AI context)");
+  assert.equal(trackerStrip.min_depth, 2);
+  assert.equal(relStrip.min_depth, 2);
+  assert.ok(json.extensions.regex_scripts.some(r => r.name === "Weft · Speaker Dialogue Color Hook (display)"));
+  for (const b of json.blocks) {
+    const c = String(b.content ?? "");
+    assert.equal((c.match(/\{\{if::/g) ?? []).length, (c.match(/\{\{\/if\}\}/g) ?? []).length, `Unbalanced if in ${b.name}`);
+  }
 });
 
 console.log(`v4-vellum: ${passed} passed`);

@@ -1,6 +1,7 @@
 import type { BackendStatePayload } from "./v4/backendApp";
 import type { SpindleFrontendHost } from "./v4/runtime/hostTypes";
 import { ICONS } from "./v4/ui/icons";
+import { applyDialogueColorCss, removeDialogueColorCss } from "./v4/ui/dialogueColors";
 import { WeftFloatingLauncher } from "./v4/ui/floating";
 import { WeftJournalShell } from "./v4/ui/shell";
 
@@ -139,6 +140,10 @@ export function setup(ctx: SpindleFrontendHost): () => void {
       }
       shell?.update(statePayload);
       floating?.update(statePayload);
+      applyDialogueColorCss(
+        statePayload.config.dialogueColors !== false,
+        statePayload.rawCast?.characters ?? [],
+      );
       updatePresetTabSummary(statePayload);
       const flagCount = statePayload.auditFlags.filter(f => !f.dismissed).length;
       drawerTab?.setBadge?.(flagCount > 0 ? String(flagCount) : null);
@@ -200,5 +205,6 @@ export function teardown(ctx?: SpindleFrontendHost): void {
     }
   }
   cleanupFns = [];
+  removeDialogueColorCss();
   ctx?.dom?.cleanup?.();
 }

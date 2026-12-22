@@ -1,4 +1,7 @@
 export * from "./themes";
+export * from "./dialogueColors";
+export * from "./floating";
+export * from "./floatSupport";
 export * from "./icons";
 export * from "./styles";
 export * from "./views";

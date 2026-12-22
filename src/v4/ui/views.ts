@@ -1684,6 +1684,13 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
             </div>
             <input class="wc-switch" type="checkbox" data-action="toggle_floating_btn"${cfg.floatingButton !== false ? " checked" : ""} aria-label="Toggle floating chat button" />
           </div>
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Character Dialogue Colors</span>
+              <span class="wc-group-row-sub">Colors [spk=Name] quotes (Weft v1.4.2 speaker tags)</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_dialogue_colors"${cfg.dialogueColors !== false ? " checked" : ""} aria-label="Toggle character dialogue colors" />
+          </div>
           <div class="wc-group-row col" style="gap:7px">
             <div class="wc-group-row-main">
               <span class="wc-group-row-title">Float Touch Scrolling</span>
