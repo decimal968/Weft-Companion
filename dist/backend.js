@@ -11541,7 +11541,7 @@ function attachWeftV4Backend(host) {
     const resolvedUserId = resolveUserId(chatId, payload.userId);
     if (kind === "continue" && host.chat?.getMessages) {
       try {
-        const list = await host.chat.getMessages(chatId, resolvedUserId);
+        const list = await host.chat.getMessages(chatId);
         const match = (messageId ? list.find((m) => m.id === messageId) : undefined) ?? [...list].reverse().find((m) => m.role === "assistant");
         if (match) {
           const full = getActiveMessageContent(match);
@@ -11559,7 +11559,7 @@ function attachWeftV4Backend(host) {
       let prior = findCheckpointBefore(session, messageId);
       if (!prior && host.chat?.getMessages) {
         try {
-          const list = await host.chat.getMessages(chatId, resolvedUserId);
+          const list = await host.chat.getMessages(chatId);
           const at = list.findIndex((m) => m.id === messageId);
           if (at >= 0)
             prior = recoverStoryFromMessages(list.slice(0, at), { mode: "full", aiMeters: session.meta.aiMeters }).story;
@@ -11642,7 +11642,7 @@ ${content.slice(-800)}`;
     if (!messages && !host.chat?.getMessages)
       return;
     const uid = resolveUserId(chatId, undefined);
-    const list = messages ?? await host.chat.getMessages(chatId, uid);
+    const list = messages ?? await host.chat.getMessages(chatId);
     const session = await store.getSession(chatId);
     const previous = session.meta.rollback?.before ?? session.story;
     const recovered = recoverStoryFromMessages(list, { mode: "full", aiMeters: session.meta.aiMeters });
@@ -12218,7 +12218,7 @@ ${content.slice(-800)}`;
         let sourceMsgId;
         if (host.chat?.getMessages) {
           try {
-            const list = await host.chat.getMessages(realId, effectiveUserId);
+            const list = await host.chat.getMessages(realId);
             const lastAssistant = [...list].reverse().find((m) => m.role === "assistant");
             if (lastAssistant) {
               const latest = getActiveMessageContent(lastAssistant);
@@ -12412,13 +12412,17 @@ ${content.slice(-800)}`;
         }
         try {
           const mode = payload.mode === "quick" || payload.mode === "recent" || payload.mode === "full" || payload.mode === "selective" ? payload.mode : "full";
-          const messages = await host.chat.getMessages(realId, effectiveUserId);
+          const messages = await host.chat.getMessages(realId);
           const session = await store.getSession(realId);
           const recovered = recoverStoryFromMessages(messages, {
             aiMeters: session.meta.aiMeters,
             mode,
             limit: typeof payload.limit === "number" ? payload.limit : undefined
           });
+          if ((mode === "quick" || mode === "recent") && session.story.turn > recovered.appliedTurns) {
+            host.sendToFrontend({ type: "toast", level: "info", text: `Nothing changed: this would cut your memory from turn ${session.story.turn} to ${recovered.appliedTurns}. Use Full Rebuild instead.` }, userId);
+            return;
+          }
           await store.createBackup("chat", `Before ${mode} recovery`, session);
           session.story = autoMergeDuplicateCast(preserveManualState(session.story, recovered.story)).story;
           rebaseMetaAfterRecovery(session, mode);
@@ -12448,6 +12452,10 @@ ${content.slice(-800)}`;
             return;
           }
           const session = await store.getSession(realId);
+          if (session.story.turn > result.story.turn) {
+            host.sendToFrontend({ type: "toast", level: "info", text: "Nothing changed: your current memory is newer than the v3 data." }, userId);
+            return;
+          }
           await store.createBackup("chat", "Before v3 migration", session);
           session.story = result.story;
           clearCheckpoints(session);

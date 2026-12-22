@@ -229,7 +229,7 @@ export interface SpindleBackendHost {
     ): Promise<SpindlePresetDTO>;
   };
   chat?: {
-    getMessages(chatId: string, userId?: string): Promise<SpindleChatMessage[]>;
+    getMessages(chatId: string): Promise<SpindleChatMessage[]>;
     updateMessage?(chatId: string, messageId: string, patch: Partial<SpindleChatMessage>, userId?: string): Promise<unknown>;
   };
   chats?: {

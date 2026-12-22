@@ -489,7 +489,7 @@ await test("recover_chat forwards userId and clears stale turn metadata", async 
   storageMap.set(key, seeded);
 
   await onMsg({ type: "recover_chat", chatId: "chat_rec", mode: "full" }, "op_user_7");
-  assert.equal(seenUid, "op_user_7");
+  assert.equal(seenUid, null); // host takes (chatId, options), never a user id
   const after = [...sent].reverse().find(m => m.type === "state_updated");
   assert.equal(after.lastWorldTick, null);
   assert.equal(after.publicView.world.arc, "Complication");
