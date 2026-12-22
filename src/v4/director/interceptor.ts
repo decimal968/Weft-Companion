@@ -46,6 +46,13 @@ import {
 } from "../storage/store";
 
 import { rollVerifiedChoice, type ChoiceRollResult } from "./dice";
+import {
+  buildIntimacyGateCue,
+  buildPacingCue,
+  resolveFocusCharacter,
+  selectAutoCorrections,
+  type PacingChoice,
+} from "./focus";
 import { SURPRISE_PROMPTS } from "./guardrails";
 import {
   buildRecallCandidates,
@@ -267,6 +274,20 @@ export async function runPreTurnDirector(input: {
     }
   }
 
+  // 1d. Correct what went wrong in the last reply without waiting for a tap
+  if (
+    config.features.autoCorrect &&
+    config.ownership.audits !== "disabled" &&
+    genType !== "continue"
+  ) {
+    const fixes = selectAutoCorrections(session.auditFlags, session.story.turn, {
+      expectedClock: session.story.world.clock?.raw ?? null,
+    });
+    if (fixes.length > 0) {
+      directiveLines.push(`[Auto-Correction · This Turn Only]\n${fixes.map(f => `- ${f.note}`).join("\n")}`);
+    }
+  }
+
   // 2. Single batched Decision evaluation (optional, budgeted, AbortSignal safe)
   const budgets = effectiveDecisionBudgets(config);
   const canEvaluate =
@@ -330,6 +351,24 @@ export async function runPreTurnDirector(input: {
           true: "The player is actively escalating toward physical intimacy.",
           false: "The player is not escalating toward physical intimacy.",
         },
+      };
+    }
+
+    const focusKeyMap = new Map<string, string>();
+    const focusCandidates = session.story.cast.characters.filter(c => c.presence === "present").slice(0, 5);
+    if (focusCandidates.length >= 2) {
+      const criteria: Record<string, string> = {
+        unclear: "No single character, or it cannot be told.",
+      };
+      focusCandidates.forEach((char, idx) => {
+        const key = `c${idx + 1}`;
+        focusKeyMap.set(key, char.id);
+        criteria[key] = char.name.slice(0, 80);
+      });
+      questions.focus_npc = {
+        type: "choice",
+        instructions: "Which present character is the player mainly engaging with in their latest message?",
+        criteria,
       };
     }
 
@@ -505,6 +544,20 @@ export async function runPreTurnDirector(input: {
         }
       }
 
+      let pickedFocusId: string | null = null;
+      if (focusKeyMap.size > 0 && answers.focus_npc) {
+        const focusAns = readChoiceAnswer(answers.focus_npc, ["unclear", ...focusKeyMap.keys()]);
+        if (focusAns && focusAns.choice !== "unclear" && focusAns.confidence >= 0.5) {
+          pickedFocusId = focusKeyMap.get(focusAns.choice) ?? null;
+        }
+      }
+      const focusChar = resolveFocusCharacter({
+        characters: session.story.cast.characters,
+        userText,
+        recentTexts: history.map(h => h.text),
+        pickedId: pickedFocusId,
+      });
+
       // Module routing with priority, cooldown & confidence gate
       // Cooldowns are returned as proposals and only committed on successful GENERATION_ENDED.
       if (config.features.dynamicModuleRouter) {
@@ -539,22 +592,15 @@ export async function runPreTurnDirector(input: {
         intimacyAns.probability >= config.thresholds.intimacyGate &&
         String(presetVars.intimacy_gate ?? "earned") === "earned"
       ) {
-        const present = session.story.cast.characters.filter(c => c.presence === "present");
-        const bestBond = Math.max(0, ...present.map(c => c.meters.bond?.value ?? 0));
-        const bestSpark = Math.max(0, ...present.map(c => c.meters.spark?.value ?? 0));
         const sexPace = String(presetVars.sex_pace ?? "normal");
         const minTurns = SEX_PACE_MIN_TURNS[sexPace] ?? 4;
+        const gateCue = buildIntimacyGateCue(focusChar, session.story.cast.characters, config.intimacyThresholds);
 
-        if (
-          present.length > 0 &&
-          (bestBond < config.intimacyThresholds.minBond || bestSpark < config.intimacyThresholds.minSpark)
-        ) {
-          directiveLines.push(
-            `[Slow-Burn Gate] Keep escalation earned: Bond/Spark thresholds (${config.intimacyThresholds.minBond}/${config.intimacyThresholds.minSpark}) are not met yet. Lean into tension, deflection, or emotional footing instead.`,
-          );
+        if (gateCue) {
+          directiveLines.push(gateCue);
         } else if (session.meta.intimacyTurnCount > 0 && session.meta.intimacyTurnCount < minTurns) {
           directiveLines.push(
-            `[Slow-Burn Pacing] Active sex_pace is '${sexPace}'. Linger on the current stage without rushing ahead.`,
+            `[Slow-Burn Pacing] Active sex_pace is '${sexPace}'. Linger on the current stage${focusChar ? ` with ${focusChar.name}` : ""} without rushing ahead.`,
           );
         }
       }
@@ -581,15 +627,9 @@ export async function runPreTurnDirector(input: {
       // Smart pacing nudge (only when confidently non-steady)
       let appliedPacing: string | null = null;
       if (pacingAns && pacingAns.choice !== "steady" && pacingAns.confidence >= 0.72) {
-        const pacingMap: Record<string, string> = {
-          linger: "[Pacing Cue] Slow down and linger on the emotional beat, subtext, or physical tension.",
-          advance: "[Pacing Cue] Keep momentum moving forward with one concrete shift, action, or reveal.",
-          breather: "[Pacing Cue] Let the moment breathe briefly after recent intensity before escalating again.",
-        };
-        if (pacingMap[pacingAns.choice]) {
-          directiveLines.push(pacingMap[pacingAns.choice]);
-          appliedPacing = pacingAns.choice;
-        }
+        const pace = pacingAns.choice as PacingChoice;
+        directiveLines.push(buildPacingCue(pace, focusChar));
+        appliedPacing = pace;
       }
 
       // Smart offscreen interruption (uses previously unused thresholds.interruptTrigger)

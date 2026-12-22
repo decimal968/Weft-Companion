@@ -64,8 +64,8 @@ jobs:
             bun install
           fi
 
-      - name: Type check and run tests
-        run: bun run check
+      - name: Type check
+        run: bun run typecheck
 
       - name: Weft v4 foundation regression tests
         run: bun tests/v4-foundation.mjs
@@ -108,6 +108,9 @@ jobs:
 
       - name: Weft v4 Decision Intelligence v2 tests
         run: bun tests/v4-decision-v2.mjs
+
+      - name: Weft v4 auto-correct, slow-burn gate and cue tests
+        run: bun tests/v4-quality.mjs
 
       - name: Build backend and frontend
         run: |

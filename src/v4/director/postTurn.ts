@@ -124,6 +124,9 @@ export async function runPostTurnPipeline(
 
   session.story = reconciled.state;
 
+  // Flags at or after this turn belong to a reply that has been replaced
+  session.auditFlags = session.auditFlags.filter(f => f.turn < nextTurn);
+
   // Record explicit Weft relationship meter deltas
   const weftDeltas = diffCharacterMeters(metersBeforeWeft, session.story, nextTurn, "weft");
   if (weftDeltas.length > 0) {

@@ -1,6 +1,12 @@
-# Weft Companion v4.3.0
+# Weft Companion v4.4.0
 
 Native **Lumiverse Spindle** co-GM extension for **Weft Slow Burn v1.4.1** (and backward-compatible with `v1.3.x`). Focused on what the chat bubble does **not** show: memory recall, next-turn steering, offscreen world motion, relationship deltas, and prose guardrails.
+
+## New in 4.4.0
+
+- **Auto-correct:** flags on the last reply are sent as up to two one-shot fixes with your next turn (toggle: Settings → AI).
+- **Slow-burn gate:** judges the character you're engaging with, and ignores untracked meters instead of counting them as 0.
+- **Cues:** pacing and gate lines name that character and use their tracked want, mood and forms of address.
 
 ## Highlights
 
@@ -23,7 +29,7 @@ Native **Lumiverse Spindle** co-GM extension for **Weft Slow Burn v1.4.1** (and 
 - **`src/v4/engine/`** — Immutable story memory: character identity & presence, Bond/Spark/Heat caps & locks, world/clock/timeline/threads/seeds/timers, RPG state, lore alternatives, inert prop archives, scoped comms replies, idempotent `reconcileStoryTurn`, and spoiler-safe `buildPublicStoryView`.
 - **`src/v4/storage/`** — Serialized per-chat write queues, rollback checkpoints, backups/restore, v3.2.0 migration, chat recovery (`quick` / `recent` / `full` / `selective`), and `GenerationLifecycleTracker`.
 - **`src/v4/bridge/`** — Two-way live preset bridge with automatic backups, `v1.4.1` (`npc_lives`) detection, and previewable **Merge & Fix Conflicts**.
-- **`src/v4/director/`** — Cache-safe pre-turn interceptor, post-turn pipeline, verified tap-only DC12 choice dice, plus **`recall.ts`**, **`guardrails.ts`**, **`worldTick.ts`**, and **`chronicle.ts`**.
+- **`src/v4/director/`** — Cache-safe pre-turn interceptor, post-turn pipeline, verified tap-only DC12 choice dice, plus **`focus.ts`**, **`recall.ts`**, **`guardrails.ts`**, **`worldTick.ts`**, and **`chronicle.ts`**.
 - **`src/v4/ui/`** — Incremental mobile-first shell preserving focus, scroll, and composer drafts, with strict HTML escaping across all views.
 
 ## Mechanic Ownership
@@ -38,20 +44,6 @@ Under **Settings → System → Mechanic Ownership**, the 3 live controls decide
 ```bash
 bun install
 bun run check
-bun tests/v4-foundation.mjs
-bun tests/v4-world.mjs
-bun tests/v4-rpg.mjs
-bun tests/v4-codex.mjs
-bun tests/v4-cast-memory.mjs
-bun tests/v4-world-memory.mjs
-bun tests/v4-codex-rpg-memory.mjs
-bun tests/v4-story-engine.mjs
-bun tests/v4-lifecycle-bridge.mjs
-bun tests/v4-recall-queue.mjs
-bun tests/v4-guardrails.mjs
-bun tests/v4-world-tick.mjs
-bun tests/v4-chronicle.mjs
-bun tests/v4-decision-v2.mjs
 bun run build
 ```
 

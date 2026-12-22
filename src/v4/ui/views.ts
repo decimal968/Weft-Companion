@@ -9,6 +9,7 @@
  */
 
 import type { BackendStatePayload } from "../backendApp";
+import { selectAutoCorrections } from "../director/focus";
 import { attributeModifier } from "../parsers/mechanics";
 import {
   COMPANION_THEMES,
@@ -483,6 +484,11 @@ export function renderHome(state: BackendStatePayload): string {
 
   // 3. Quality Alerts (only when triggered)
   const activeFlags = state.auditFlags.filter(f => !f.dismissed).slice(0, 4);
+  const autoIds = new Set(
+    state.config.features.autoCorrect && state.config.ownership.audits !== "disabled"
+      ? selectAutoCorrections(state.auditFlags, state.publicView.turn).map(f => f.id)
+      : [],
+  );
   const flagsHtml = activeFlags.length
     ? `<div class="wc-tile warn-tile">
          <div class="wc-head">
@@ -501,6 +507,8 @@ export function renderHome(state: BackendStatePayload): string {
                  ${
                    fixArmed
                      ? `<span class="wc-tag ok">Fix armed</span>`
+                     : autoIds.has(f.id)
+                       ? `<span class="wc-tag ok">Auto-fix next turn</span>`
                      : `<button class="wc-btn xs primary" data-action="queue_audit_fix" data-id="${esc(f.id)}" type="button">Fix on Next Regen</button>`
                  }
                  <button class="wc-btn ghost xs" data-action="dismiss_flag" data-id="${esc(f.id)}" type="button">Dismiss</button>
@@ -1349,6 +1357,13 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
               <span class="wc-group-row-sub">Keep unrevealed secrets consistent in recall</span>
             </div>
             <input class="wc-switch" type="checkbox" data-action="toggle_recall_secrets"${cfg.memoryRecallIncludeSecrets ? " checked" : ""}${cfg.features.memoryRecall ? "" : " disabled"} aria-label="Include unrevealed NPC secrets in recall" />
+          </div>
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Auto-Correct Replies</span>
+              <span class="wc-group-row-sub">Send fixes for flagged mistakes with your next turn</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="autoCorrect"${cfg.features.autoCorrect ? " checked" : ""} aria-label="Toggle automatic reply correction" />
           </div>
           <div class="wc-group-row">
             <div class="wc-group-row-main">

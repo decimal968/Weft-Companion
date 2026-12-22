@@ -1580,6 +1580,69 @@ function themeStyleVars(theme) {
   ].join(";");
 }
 
+// src/v4/director/guardrails.ts
+function clipText(text, maxLen) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen)
+    return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+}
+function buildAuditFixNote(flag, opts) {
+  const stored = flag.suggestedFix?.trim();
+  if (stored)
+    return clipText(stored, 280);
+  switch (flag.kind) {
+    case "godmode":
+      return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
+    case "omniscience":
+      return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
+    case "address_slip":
+      return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
+    case "backbone_fold":
+      return "Temperament guardrail: Hold guarded or stubborn NPCs to their actual wants and boundaries. Do not let them yield quickly just to appease the player.";
+    case "semantic_loop":
+      return "Freshness guardrail: Advance the scene with a new beat, action, or angle instead of rephrasing or looping the previous turn's dialogue and emotions.";
+    case "clock": {
+      const anchor = opts?.expectedClock?.trim();
+      return anchor ? clipText(`Timeline guardrail: Keep the scene clock anchored at or forward from ${anchor}. Do not move time backward.`, 280) : "Timeline guardrail: Keep the scene clock strictly moving forward from the previous turn. Do not jump backward in time.";
+    }
+    case "dice_arithmetic":
+      return "Roll guardrail: Recheck dice arithmetic strictly (raw d20 + modifier = total) and report exact numbers in <dice>.";
+    case "formula":
+      return clipText(`Stats guardrail: Align <Status> resource maximums with the expected RPG formula (${flag.message}).`, 280);
+    case "slop":
+    default:
+      return "Style guardrail: Write tight, grounded prose without stock clichés, contrastive negation ('not X, just Y'), or recycled phrasing from the previous turn.";
+  }
+}
+
+// src/v4/director/focus.ts
+var CORRECTION_PRIORITY = [
+  "godmode",
+  "omniscience",
+  "backbone_fold",
+  "address_slip",
+  "clock",
+  "semantic_loop",
+  "dice_arithmetic",
+  "formula",
+  "slop"
+];
+function selectAutoCorrections(flags, turn, opts) {
+  const max = opts?.max ?? 2;
+  const out = [];
+  const ranked = flags.filter((f) => f.turn === turn && !f.dismissed && !f.fixQueuedAt).sort((a, b) => CORRECTION_PRIORITY.indexOf(a.kind) - CORRECTION_PRIORITY.indexOf(b.kind));
+  for (const flag of ranked) {
+    const note = buildAuditFixNote(flag, { expectedClock: opts?.expectedClock ?? null });
+    if (out.some((existing) => existing.note === note))
+      continue;
+    out.push({ id: flag.id, note });
+    if (out.length >= max)
+      break;
+  }
+  return out;
+}
+
 // src/v4/parsers/mechanics.ts
 function attributeModifier(score) {
   if (!Number.isSafeInteger(score) || score < 1) {
@@ -1941,6 +2004,7 @@ function renderHome(state) {
          </div>
        </div>` : "";
   const activeFlags = state.auditFlags.filter((f) => !f.dismissed).slice(0, 4);
+  const autoIds = new Set(state.config.features.autoCorrect && state.config.ownership.audits !== "disabled" ? selectAutoCorrections(state.auditFlags, state.publicView.turn).map((f) => f.id) : []);
   const flagsHtml = activeFlags.length ? `<div class="wc-tile warn-tile">
          <div class="wc-head">
            <span class="wc-eyebrow" style="color:var(--wc-warn)">Quality Guardrails · ${activeFlags.length}</span>
@@ -1954,7 +2018,7 @@ function renderHome(state) {
                </div>
                ${f.excerpt ? `<div class="wc-alert-quote">&ldquo;${esc(f.excerpt)}&rdquo;</div>` : ""}
                <div class="wc-row" style="padding-top:2px">
-                 ${fixArmed ? `<span class="wc-tag ok">Fix armed</span>` : `<button class="wc-btn xs primary" data-action="queue_audit_fix" data-id="${esc(f.id)}" type="button">Fix on Next Regen</button>`}
+                 ${fixArmed ? `<span class="wc-tag ok">Fix armed</span>` : autoIds.has(f.id) ? `<span class="wc-tag ok">Auto-fix next turn</span>` : `<button class="wc-btn xs primary" data-action="queue_audit_fix" data-id="${esc(f.id)}" type="button">Fix on Next Regen</button>`}
                  <button class="wc-btn ghost xs" data-action="dismiss_flag" data-id="${esc(f.id)}" type="button">Dismiss</button>
                </div>
              </div>`;
@@ -2581,6 +2645,13 @@ function renderMore(state, ui) {
               <span class="wc-group-row-sub">Keep unrevealed secrets consistent in recall</span>
             </div>
             <input class="wc-switch" type="checkbox" data-action="toggle_recall_secrets"${cfg.memoryRecallIncludeSecrets ? " checked" : ""}${cfg.features.memoryRecall ? "" : " disabled"} aria-label="Include unrevealed NPC secrets in recall" />
+          </div>
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Auto-Correct Replies</span>
+              <span class="wc-group-row-sub">Send fixes for flagged mistakes with your next turn</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="autoCorrect"${cfg.features.autoCorrect ? " checked" : ""} aria-label="Toggle automatic reply correction" />
           </div>
           <div class="wc-group-row">
             <div class="wc-group-row-main">

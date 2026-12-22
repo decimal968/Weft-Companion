@@ -237,9 +237,14 @@ await test("End-to-end queue_audit_fix escapes excerpt, deduplicates, injects on
   const flag = stateWithFlag.auditFlags.find(f => f.kind === "slop");
   assert.ok(flag, "Expected slop flag from post-turn pipeline");
 
-  // UI escapes excerpt safely and shows Fix on Next Regen button
+  // UI escapes excerpt safely; the fix is automatic, with a manual button when auto-correct is off
   const htmlBefore = renderHome(stateWithFlag);
-  assert.ok(htmlBefore.includes("Fix on Next Regen"));
+  assert.ok(htmlBefore.includes("Auto-fix next turn"));
+  const htmlManual = renderHome({
+    ...stateWithFlag,
+    config: { ...stateWithFlag.config, features: { ...stateWithFlag.config.features, autoCorrect: false } },
+  });
+  assert.ok(htmlManual.includes("Fix on Next Regen"));
   assert.ok(!htmlBefore.includes("<img src=x onerror=alert(1)>"));
 
   // Arm fix twice -> should deduplicate to 1 note

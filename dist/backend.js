@@ -3771,7 +3771,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.3.0";
+var COMPANION_VERSION = "4.4.0";
 var COMPANION_THEMES = [
   "nocturne",
   "aurora",
@@ -3870,6 +3870,7 @@ function createDefaultConfig() {
       clockValidator: true,
       xmlAutoHealer: true,
       slopTelemetry: true,
+      autoCorrect: true,
       memoryRecall: true,
       worldTick: true
     },
@@ -6351,6 +6352,133 @@ function buildAuditFixNote(flag, opts) {
       return "Style guardrail: Write tight, grounded prose without stock clich\xE9s, contrastive negation ('not X, just Y'), or recycled phrasing from the previous turn.";
   }
 }
+// src/v4/director/focus.ts
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function lastMention(text, names) {
+  let best = -1;
+  for (const name of names) {
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, "giu");
+    for (const match of text.matchAll(pattern)) {
+      best = Math.max(best, match.index ?? -1);
+    }
+  }
+  return best;
+}
+function mentionNames(char, present) {
+  const names = [char.name, ...char.aliases];
+  const first = char.name.split(/\s+/)[0] ?? "";
+  const shared = present.some((other) => other !== char && other.name.split(/\s+/)[0]?.toLowerCase() === first.toLowerCase());
+  if (first.length >= 3 && first !== char.name && !shared)
+    names.push(first);
+  return names.map((n) => n.trim()).filter((n) => n.length >= 2);
+}
+function resolveFocusCharacter(input) {
+  const present = input.characters.filter((c) => c.presence === "present");
+  if (present.length === 0)
+    return null;
+  const picked = input.pickedId ? present.find((c) => c.id === input.pickedId) : undefined;
+  if (picked)
+    return picked;
+  if (present.length === 1)
+    return present[0];
+  const texts = [input.userText, ...[...input.recentTexts ?? []].reverse()];
+  for (const text of texts) {
+    if (!text)
+      continue;
+    let winner = null;
+    let position = -1;
+    for (const char of present) {
+      const at = lastMention(text, mentionNames(char, present));
+      if (at > position) {
+        winner = char;
+        position = at;
+      }
+    }
+    if (winner)
+      return winner;
+  }
+  return null;
+}
+function tidy(value, max = 90) {
+  const clean = String(value ?? "").replace(/\s+/g, " ").trim().replace(/[.!;,]+$/, "");
+  return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}\u2026` : clean;
+}
+function addressNote(char) {
+  const pairs = char.addresses.slice(0, 2).map((a) => `${a.speaker}\u2192"${a.term}"`).join(", ");
+  return pairs ? ` Keep address as established: ${pairs}.` : "";
+}
+function shortfalls(char, thresholds) {
+  const out = [];
+  const bond = char.meters.bond?.value;
+  const spark = char.meters.spark?.value;
+  if (typeof bond === "number" && bond < thresholds.minBond)
+    out.push(`Bond ${bond}/${thresholds.minBond}`);
+  if (typeof spark === "number" && spark < thresholds.minSpark)
+    out.push(`Spark ${spark}/${thresholds.minSpark}`);
+  return out;
+}
+function buildIntimacyGateCue(focus, characters, thresholds) {
+  if (focus) {
+    const short = shortfalls(focus, thresholds);
+    if (short.length === 0)
+      return null;
+    const want = tidy(focus.want);
+    return `[Slow-Burn Gate] ${focus.name} isn't there yet (${short.join(", ")}). Keep escalation earned: ${focus.name} hesitates, deflects or changes footing${want ? ` in a way that fits wanting this: ${want}` : ""}.`;
+  }
+  const present = characters.filter((c) => c.presence === "present");
+  if (present.length === 0 || !present.every((c) => shortfalls(c, thresholds).length > 0))
+    return null;
+  return `[Slow-Burn Gate] Nobody here is there yet (needs Bond ${thresholds.minBond} / Spark ${thresholds.minSpark}). Keep escalation earned: lean into tension, hesitation or a change of footing.`;
+}
+var GENERIC_PACING = {
+  linger: "[Pacing Cue] Slow down and linger on the emotional beat, subtext, or physical tension.",
+  advance: "[Pacing Cue] Keep momentum moving forward with one concrete shift, action, or reveal.",
+  breather: "[Pacing Cue] Let the moment breathe briefly after recent intensity before escalating again."
+};
+function buildPacingCue(pace, focus) {
+  if (!focus)
+    return GENERIC_PACING[pace];
+  const name = focus.name;
+  const want = tidy(focus.want);
+  const mood = tidy(focus.mood, 50);
+  let cue;
+  if (pace === "linger") {
+    cue = want ? `Slow down on ${name}. What they want (${want}) should show in what they do and hold back, not in what they announce.` : mood ? `Slow down on ${name}. Let their current mood (${mood}) show through action and subtext.` : `Slow down and stay on ${name}'s reaction before moving on.`;
+  } else if (pace === "advance") {
+    cue = want ? `Move the scene: ${name} takes one concrete step toward what they want (${want}).` : `Move the scene: ${name} does, decides or reveals one concrete thing without being prompted.`;
+  } else {
+    cue = want ? `Give ${name} and the player a quieter beat. Leave what ${name} wants (${want}) unresolved for now.` : `Give ${name} and the player a quieter beat before anything escalates again.`;
+  }
+  return `[Pacing Cue] ${cue}${addressNote(focus)}`;
+}
+var CORRECTION_PRIORITY = [
+  "godmode",
+  "omniscience",
+  "backbone_fold",
+  "address_slip",
+  "clock",
+  "semantic_loop",
+  "dice_arithmetic",
+  "formula",
+  "slop"
+];
+function selectAutoCorrections(flags, turn, opts) {
+  const max = opts?.max ?? 2;
+  const out = [];
+  const ranked = flags.filter((f) => f.turn === turn && !f.dismissed && !f.fixQueuedAt).sort((a, b) => CORRECTION_PRIORITY.indexOf(a.kind) - CORRECTION_PRIORITY.indexOf(b.kind));
+  for (const flag of ranked) {
+    const note = buildAuditFixNote(flag, { expectedClock: opts?.expectedClock ?? null });
+    if (out.some((existing) => existing.note === note))
+      continue;
+    out.push({ id: flag.id, note });
+    if (out.length >= max)
+      break;
+  }
+  return out;
+}
+
 // src/v4/director/recall.ts
 var STOPWORDS = new Set([
   "the",
@@ -7242,6 +7370,16 @@ ${queueLines.join(`
 `)}`);
     }
   }
+  if (config.features.autoCorrect && config.ownership.audits !== "disabled" && genType !== "continue") {
+    const fixes = selectAutoCorrections(session.auditFlags, session.story.turn, {
+      expectedClock: session.story.world.clock?.raw ?? null
+    });
+    if (fixes.length > 0) {
+      directiveLines.push(`[Auto-Correction \xB7 This Turn Only]
+${fixes.map((f) => `- ${f.note}`).join(`
+`)}`);
+    }
+  }
   const budgets = effectiveDecisionBudgets(config);
   const canEvaluate = budgets.enablePre && Boolean(host.decisions?.evaluate) && Boolean(userText.trim());
   const turn = session.story.turn + 1;
@@ -7297,6 +7435,23 @@ ${queueLines.join(`
           true: "The player is actively escalating toward physical intimacy.",
           false: "The player is not escalating toward physical intimacy."
         }
+      };
+    }
+    const focusKeyMap = new Map;
+    const focusCandidates = session.story.cast.characters.filter((c) => c.presence === "present").slice(0, 5);
+    if (focusCandidates.length >= 2) {
+      const criteria = {
+        unclear: "No single character, or it cannot be told."
+      };
+      focusCandidates.forEach((char, idx) => {
+        const key = `c${idx + 1}`;
+        focusKeyMap.set(key, char.id);
+        criteria[key] = char.name.slice(0, 80);
+      });
+      questions.focus_npc = {
+        type: "choice",
+        instructions: "Which present character is the player mainly engaging with in their latest message?",
+        criteria
       };
     }
     if (session.story.world.activeTimers.length > 0 || session.story.world.activeSeeds.length > 0) {
@@ -7443,6 +7598,19 @@ ${queueLines.join(`
             recallSource = "decision";
         }
       }
+      let pickedFocusId = null;
+      if (focusKeyMap.size > 0 && answers.focus_npc) {
+        const focusAns = readChoiceAnswer(answers.focus_npc, ["unclear", ...focusKeyMap.keys()]);
+        if (focusAns && focusAns.choice !== "unclear" && focusAns.confidence >= 0.5) {
+          pickedFocusId = focusKeyMap.get(focusAns.choice) ?? null;
+        }
+      }
+      const focusChar = resolveFocusCharacter({
+        characters: session.story.cast.characters,
+        userText,
+        recentTexts: history.map((h) => h.text),
+        pickedId: pickedFocusId
+      });
       if (config.features.dynamicModuleRouter) {
         const sorted = [...modules].filter((m) => m.enabled && m.mode === "dynamic" && m.content.trim()).sort((a, b) => b.priority - a.priority);
         for (const mod of sorted) {
@@ -7465,15 +7633,13 @@ ${queueLines.join(`
         }
       }
       if (config.features.slowBurnGatekeeper && intimacyAns && intimacyAns.probability >= config.thresholds.intimacyGate && String(presetVars.intimacy_gate ?? "earned") === "earned") {
-        const present = session.story.cast.characters.filter((c) => c.presence === "present");
-        const bestBond = Math.max(0, ...present.map((c) => c.meters.bond?.value ?? 0));
-        const bestSpark = Math.max(0, ...present.map((c) => c.meters.spark?.value ?? 0));
         const sexPace = String(presetVars.sex_pace ?? "normal");
         const minTurns = SEX_PACE_MIN_TURNS[sexPace] ?? 4;
-        if (present.length > 0 && (bestBond < config.intimacyThresholds.minBond || bestSpark < config.intimacyThresholds.minSpark)) {
-          directiveLines.push(`[Slow-Burn Gate] Keep escalation earned: Bond/Spark thresholds (${config.intimacyThresholds.minBond}/${config.intimacyThresholds.minSpark}) are not met yet. Lean into tension, deflection, or emotional footing instead.`);
+        const gateCue = buildIntimacyGateCue(focusChar, session.story.cast.characters, config.intimacyThresholds);
+        if (gateCue) {
+          directiveLines.push(gateCue);
         } else if (session.meta.intimacyTurnCount > 0 && session.meta.intimacyTurnCount < minTurns) {
-          directiveLines.push(`[Slow-Burn Pacing] Active sex_pace is '${sexPace}'. Linger on the current stage without rushing ahead.`);
+          directiveLines.push(`[Slow-Burn Pacing] Active sex_pace is '${sexPace}'. Linger on the current stage${focusChar ? ` with ${focusChar.name}` : ""} without rushing ahead.`);
         }
       }
       if (timerAns && timerAns.probability >= config.thresholds.timerTrigger) {
@@ -7489,15 +7655,9 @@ ${queueLines.join(`
       }
       let appliedPacing = null;
       if (pacingAns && pacingAns.choice !== "steady" && pacingAns.confidence >= 0.72) {
-        const pacingMap = {
-          linger: "[Pacing Cue] Slow down and linger on the emotional beat, subtext, or physical tension.",
-          advance: "[Pacing Cue] Keep momentum moving forward with one concrete shift, action, or reveal.",
-          breather: "[Pacing Cue] Let the moment breathe briefly after recent intensity before escalating again."
-        };
-        if (pacingMap[pacingAns.choice]) {
-          directiveLines.push(pacingMap[pacingAns.choice]);
-          appliedPacing = pacingAns.choice;
-        }
+        const pace = pacingAns.choice;
+        directiveLines.push(buildPacingCue(pace, focusChar));
+        appliedPacing = pace;
       }
       let interruptedBy = null;
       if (interruptCandidate && interruptAns && interruptAns.probability >= config.thresholds.interruptTrigger) {
@@ -7683,6 +7843,7 @@ async function runPostTurnPipeline(input) {
     };
   }
   session.story = reconciled.state;
+  session.auditFlags = session.auditFlags.filter((f) => f.turn < nextTurn);
   const weftDeltas = diffCharacterMeters(metersBeforeWeft, session.story, nextTurn, "weft");
   if (weftDeltas.length > 0) {
     session.meta.meterHistory = appendMeterHistory(session.meta.meterHistory, weftDeltas);

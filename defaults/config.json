@@ -12,7 +12,8 @@
     "semanticAuditor": true,
     "clockValidator": true,
     "xmlAutoHealer": true,
-    "slopTelemetry": true
+    "slopTelemetry": true,
+    "autoCorrect": true
   },
   "surpriseSources": {
     "anatomy": true,
