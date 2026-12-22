@@ -3759,27 +3759,33 @@
           "options": [
             {
               "id": "off",
-              "label": "Off (default)"
+              "label": "Off (default)",
+              "value": "off"
             },
             {
               "id": "claude",
-              "label": "Claude"
+              "label": "Claude",
+              "value": "claude"
             },
             {
               "id": "gemini",
-              "label": "Gemini"
+              "label": "Gemini",
+              "value": "gemini"
             },
             {
               "id": "deepseek",
-              "label": "DeepSeek"
+              "label": "DeepSeek",
+              "value": "deepseek"
             },
             {
               "id": "kimi",
-              "label": "Kimi"
+              "label": "Kimi",
+              "value": "kimi"
             },
             {
               "id": "glm",
-              "label": "GLM"
+              "label": "GLM",
+              "value": "glm"
             }
           ]
         }
@@ -9863,7 +9869,7 @@
         "folder": "Weft Companion",
         "script_id": "",
         "actions": [],
-        "owner_extension_identifier": "weft_companion"
+        "owner_extension_identifier": null
       },
       {
         "name": "Weft · Speaker Dialogue Tag (unwrap from AI context)",
@@ -9892,7 +9898,7 @@
         "folder": "Weft Companion",
         "script_id": "",
         "actions": [],
-        "owner_extension_identifier": "weft_companion"
+        "owner_extension_identifier": null
       }
     ]
   }

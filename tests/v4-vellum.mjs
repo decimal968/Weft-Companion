@@ -287,6 +287,15 @@ await test("Weft v1.4.2 Companion preset includes all co-design hooks & stays ba
   for (const b of json.blocks) {
     const c = String(b.content ?? "");
     assert.equal((c.match(/\{\{if::/g) ?? []).length, (c.match(/\{\{\/if\}\}/g) ?? []).length, `Unbalanced if in ${b.name}`);
+    for (const v of b.variables ?? []) {
+      if (v.type === "select") {
+        for (const opt of v.options ?? []) {
+          assert.equal(typeof opt.id, "string", `Missing opt.id in ${v.name}`);
+          assert.equal(typeof opt.label, "string", `Missing opt.label in ${v.name}`);
+          assert.equal(typeof opt.value, "string", `Missing opt.value in ${v.name}`);
+        }
+      }
+    }
   }
 });
 
