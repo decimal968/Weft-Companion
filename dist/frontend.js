@@ -449,8 +449,8 @@ var FAB_SIZE = 48;
 var EDGE_MARGIN = 14;
 var DRAG_THRESHOLD = 6;
 var MOBILE_BREAKPOINT = 640;
-var MIN_WIN_W = 300;
-var MIN_WIN_H = 300;
+var MIN_WIN_W = 240;
+var MIN_WIN_H = 260;
 function readUiScale() {
   if (typeof window === "undefined")
     return 1;
@@ -522,8 +522,7 @@ class WeftFloatingLauncher {
         left: typeof savedWin.left === "number" && Number.isFinite(savedWin.left) ? savedWin.left : undefined,
         top: typeof savedWin.top === "number" && Number.isFinite(savedWin.top) ? savedWin.top : undefined,
         width: typeof savedWin.width === "number" && Number.isFinite(savedWin.width) ? savedWin.width : undefined,
-        height: typeof savedWin.height === "number" && Number.isFinite(savedWin.height) ? savedWin.height : undefined,
-        mobileHeight: typeof savedWin.mobileHeight === "number" && Number.isFinite(savedWin.mobileHeight) ? savedWin.mobileHeight : undefined
+        height: typeof savedWin.height === "number" && Number.isFinite(savedWin.height) ? savedWin.height : undefined
       };
     }
     document.getElementById(FLOAT_ROOT_ID)?.remove();
@@ -651,33 +650,19 @@ class WeftFloatingLauncher {
     if (!this.winEl)
       return;
     const vp = this.getViewportLayout();
-    if (vp.isMobile) {
-      this.winEl.classList.remove("desktop");
-      this.winEl.classList.add("mobile");
-      this.winEl.style.left = "";
-      this.winEl.style.top = "";
-      this.winEl.style.width = "";
-      if (this.winRect.mobileHeight) {
-        const maxH = Math.max(MIN_WIN_H, vp.height - 96);
-        const h = clamp(Math.round(this.winRect.mobileHeight), MIN_WIN_H, maxH);
-        this.winEl.style.height = `${h}px`;
-      } else {
-        this.winEl.style.height = "";
-      }
-      return;
-    }
-    this.winEl.classList.remove("mobile");
-    this.winEl.classList.add("desktop");
-    const maxW = Math.max(MIN_WIN_W, vp.width - EDGE_MARGIN * 2);
-    const maxH = Math.max(MIN_WIN_H, vp.height - EDGE_MARGIN * 2);
-    const defaultW = Math.min(404, maxW);
-    const defaultH = Math.min(680, Math.max(420, vp.height - 96));
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
+    this.winEl.classList.toggle("mobile", vp.isMobile);
+    this.winEl.classList.toggle("desktop", !vp.isMobile);
+    const maxW = Math.max(MIN_WIN_W, vp.width - margin * 2);
+    const maxH = Math.max(MIN_WIN_H, vp.height - margin * 2);
+    const defaultW = vp.isMobile ? maxW : Math.min(404, maxW);
+    const defaultH = vp.isMobile ? Math.min(660, Math.max(360, Math.round(vp.height * 0.72))) : Math.min(680, Math.max(420, vp.height - 96));
     const width = clamp(Math.round(this.winRect.width ?? defaultW), MIN_WIN_W, maxW);
     const height = clamp(Math.round(this.winRect.height ?? defaultH), MIN_WIN_H, maxH);
-    let left = this.winRect.left ?? (this.fabPos.side === "left" ? EDGE_MARGIN : vp.width - width - EDGE_MARGIN);
-    let top = this.winRect.top ?? Math.max(56, vp.height - height - 76);
-    left = clamp(Math.round(left), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.width - width - EDGE_MARGIN));
-    top = clamp(Math.round(top), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.height - height - EDGE_MARGIN));
+    let left = this.winRect.left ?? (vp.isMobile ? Math.round((vp.width - width) / 2) : this.fabPos.side === "left" ? margin : vp.width - width - margin);
+    let top = this.winRect.top ?? Math.max(margin, vp.height - height - (vp.isMobile ? 72 : 76));
+    left = clamp(Math.round(left), margin, Math.max(margin, vp.width - width - margin));
+    top = clamp(Math.round(top), margin, Math.max(margin, vp.height - height - margin));
     this.winEl.style.width = `${width}px`;
     this.winEl.style.height = `${height}px`;
     this.winEl.style.left = `${left}px`;
@@ -721,7 +706,7 @@ class WeftFloatingLauncher {
     this.isOpen = true;
     this.rootEl?.classList.add("open");
     const vp = this.getViewportLayout();
-    this.backdropEl.hidden = !vp.isMobile;
+    this.backdropEl.hidden = true;
     this.winEl.hidden = false;
     this.applyWinPosition();
     if (this.drawerRoot && this.placeholderEl) {
@@ -789,8 +774,7 @@ class WeftFloatingLauncher {
     if (this.enabled)
       this.applyFabPosition();
     if (this.isOpen && this.backdropEl) {
-      const vp = this.getViewportLayout();
-      this.backdropEl.hidden = !vp.isMobile;
+      this.backdropEl.hidden = true;
       this.applyWinPosition();
       this.shell.scheduleMeasure();
     }
@@ -879,11 +863,9 @@ class WeftFloatingLauncher {
     if (!this.winEl || !this.winHeadEl || event.button !== 0)
       return;
     const target = event.target;
-    if (target?.closest("[data-float-action]"))
+    if (target?.closest("[data-float-action]") || target?.closest("[data-resize]"))
       return;
     const vp = this.getViewportLayout();
-    if (vp.isMobile)
-      return;
     const rect = this.winEl.getBoundingClientRect();
     this.winDrag = {
       pointerId: event.pointerId,
@@ -899,13 +881,14 @@ class WeftFloatingLauncher {
     if (!this.winEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
       return;
     const vp = this.getViewportLayout();
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
     const dx = event.clientX / vp.scale - this.winDrag.startX;
     const dy = event.clientY / vp.scale - this.winDrag.startY;
     const rect = this.winEl.getBoundingClientRect();
     const w = rect.width / vp.scale;
     const h = rect.height / vp.scale;
-    const left = clamp(Math.round(this.winDrag.originLeft + dx), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.width - w - EDGE_MARGIN));
-    const top = clamp(Math.round(this.winDrag.originTop + dy), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.height - h - EDGE_MARGIN));
+    const left = clamp(Math.round(this.winDrag.originLeft + dx), margin, Math.max(margin, vp.width - w - margin));
+    const top = clamp(Math.round(this.winDrag.originTop + dy), margin, Math.max(margin, vp.height - h - margin));
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
     this.winRect = { ...this.winRect, left, top };
@@ -928,8 +911,6 @@ class WeftFloatingLauncher {
     if (!dir)
       return;
     const vp = this.getViewportLayout();
-    if (vp.isMobile && dir !== "t")
-      return;
     event.stopPropagation();
     const rect = this.winEl.getBoundingClientRect();
     this.winResize = {
@@ -950,34 +931,27 @@ class WeftFloatingLauncher {
       return;
     const r = this.winResize;
     const vp = this.getViewportLayout();
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
     const dx = event.clientX / vp.scale - r.startX;
     const dy = event.clientY / vp.scale - r.startY;
-    if (vp.isMobile) {
-      const maxH = Math.max(MIN_WIN_H, vp.height - 96);
-      const height2 = clamp(Math.round(r.originHeight - dy), MIN_WIN_H, maxH);
-      this.winEl.style.height = `${height2}px`;
-      this.winRect = { ...this.winRect, mobileHeight: height2 };
-      this.shell.scheduleMeasure();
-      return;
-    }
     let left = r.originLeft;
     let top = r.originTop;
     let width = r.originWidth;
     let height = r.originHeight;
     if (r.dir === "r" || r.dir === "br") {
-      width = clamp(r.originWidth + dx, MIN_WIN_W, vp.width - EDGE_MARGIN - left);
+      width = clamp(r.originWidth + dx, MIN_WIN_W, vp.width - margin - left);
     }
     if (r.dir === "l" || r.dir === "bl") {
       const rightEdge = r.originLeft + r.originWidth;
-      width = clamp(r.originWidth - dx, MIN_WIN_W, rightEdge - EDGE_MARGIN);
+      width = clamp(r.originWidth - dx, MIN_WIN_W, rightEdge - margin);
       left = rightEdge - width;
     }
     if (r.dir === "b" || r.dir === "br" || r.dir === "bl") {
-      height = clamp(r.originHeight + dy, MIN_WIN_H, vp.height - EDGE_MARGIN - top);
+      height = clamp(r.originHeight + dy, MIN_WIN_H, vp.height - margin - top);
     }
     if (r.dir === "t") {
       const bottomEdge = r.originTop + r.originHeight;
-      height = clamp(r.originHeight - dy, MIN_WIN_H, bottomEdge - EDGE_MARGIN);
+      height = clamp(r.originHeight - dy, MIN_WIN_H, bottomEdge - margin);
       top = bottomEdge - height;
     }
     left = Math.round(left);
@@ -1004,12 +978,7 @@ class WeftFloatingLauncher {
     const handle = event.target?.closest("[data-resize]");
     if (!handle)
       return;
-    const vp = this.getViewportLayout();
-    if (vp.isMobile) {
-      this.winRect = { ...this.winRect, mobileHeight: undefined };
-    } else {
-      this.winRect = { ...this.winRect, width: undefined, height: undefined };
-    }
+    this.winRect = {};
     saveJson(WIN_STORAGE_KEY, this.winRect);
     this.applyWinPosition();
     this.shell.scheduleMeasure();
@@ -2168,13 +2137,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 .wc-float-backdrop{
   position:fixed;
   inset:0;
-  background:rgba(4,6,12,0.48);
-  backdrop-filter:blur(4px);
-  -webkit-backdrop-filter:blur(4px);
-  pointer-events:auto;
-  overscroll-behavior:contain;
-  touch-action:none;
-  animation:wcFadeIn .16s ease;
+  background:transparent;
+  pointer-events:none;
 }
 .wc-float-backdrop[hidden]{display:none !important;}
 
@@ -2272,13 +2236,6 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 }
 .wc-float-win[hidden]{display:none !important;}
 .wc-float-win.dragging{transition:none;user-select:none;}
-.wc-float-win.mobile{
-  left:10px;
-  right:10px;
-  bottom:max(72px, calc(env(safe-area-inset-bottom, 0px) + 72px));
-  height:min(76dvh, 660px);
-  max-height:calc(100dvh - 104px);
-}
 .wc-float-head{
   height:36px;
   min-height:36px;
@@ -2295,7 +2252,6 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   -webkit-user-select:none;
   flex-shrink:0;
 }
-.wc-float-win.mobile .wc-float-head{cursor:default;}
 .wc-float-win.dragging .wc-float-head{cursor:grabbing;}
 .wc-float-brand{
   display:inline-flex;
@@ -2311,7 +2267,6 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   background-image:radial-gradient(circle, var(--wc-text-dim) 1.25px, transparent 1.35px);
   background-size:5px 4.5px;
 }
-.wc-float-win.mobile .wc-float-grip{display:none;}
 .wc-float-title{
   font-size:0.78rem;
   font-weight:700;
@@ -2409,11 +2364,23 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   background:color-mix(in oklab, var(--wc-text-dim) 45%, transparent);
 }
 .wc-float-win.mobile .wc-float-head{padding-top:6px;height:40px;min-height:40px;}
-.wc-resize-l{top:14px;bottom:14px;left:0;width:8px;cursor:ew-resize;}
-.wc-resize-r{top:14px;bottom:14px;right:0;width:8px;cursor:ew-resize;}
-.wc-resize-b{left:18px;right:18px;bottom:0;height:8px;cursor:ns-resize;}
-.wc-resize-bl{left:0;bottom:0;width:18px;height:18px;cursor:nesw-resize;}
-.wc-resize-br{right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;}
+.wc-resize-l{top:16px;bottom:22px;left:0;width:12px;cursor:ew-resize;}
+.wc-resize-r{top:16px;bottom:22px;right:0;width:12px;cursor:ew-resize;}
+.wc-resize-b{left:24px;right:24px;bottom:0;height:12px;cursor:ns-resize;}
+.wc-resize-bl{left:0;bottom:0;width:24px;height:24px;cursor:nesw-resize;}
+.wc-resize-bl::after{
+  content:"";
+  position:absolute;
+  left:5px;
+  bottom:5px;
+  width:8px;
+  height:8px;
+  border-left:2px solid color-mix(in oklab, var(--wc-text-dim) 45%, transparent);
+  border-bottom:2px solid color-mix(in oklab, var(--wc-text-dim) 45%, transparent);
+  border-bottom-left-radius:2px;
+  pointer-events:none;
+}
+.wc-resize-br{right:0;bottom:0;width:24px;height:24px;cursor:nwse-resize;}
 .wc-resize-br::after{
   content:"";
   position:absolute;
@@ -2426,11 +2393,6 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   border-bottom-right-radius:2px;
   pointer-events:none;
 }
-.wc-float-win.mobile .wc-resize-l,
-.wc-float-win.mobile .wc-resize-r,
-.wc-float-win.mobile .wc-resize-b,
-.wc-float-win.mobile .wc-resize-bl,
-.wc-float-win.mobile .wc-resize-br{display:none;}
 .wc-float-win.dragging{transition:none;animation:none;user-select:none;}
 .wc-float-placeholder{
   flex:1 1 auto;

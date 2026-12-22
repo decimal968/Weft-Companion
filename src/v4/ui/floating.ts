@@ -24,8 +24,8 @@ const FAB_SIZE = 48;
 const EDGE_MARGIN = 14;
 const DRAG_THRESHOLD = 6;
 const MOBILE_BREAKPOINT = 640;
-const MIN_WIN_W = 300;
-const MIN_WIN_H = 300;
+const MIN_WIN_W = 240;
+const MIN_WIN_H = 260;
 
 interface FabPosition {
   side: "left" | "right";
@@ -37,7 +37,6 @@ interface WinRect {
   top?: number;
   width?: number;
   height?: number;
-  mobileHeight?: number;
 }
 
 type ResizeDir = "t" | "l" | "r" | "b" | "bl" | "br";
@@ -160,10 +159,6 @@ export class WeftFloatingLauncher {
         top: typeof savedWin.top === "number" && Number.isFinite(savedWin.top) ? savedWin.top : undefined,
         width: typeof savedWin.width === "number" && Number.isFinite(savedWin.width) ? savedWin.width : undefined,
         height: typeof savedWin.height === "number" && Number.isFinite(savedWin.height) ? savedWin.height : undefined,
-        mobileHeight:
-          typeof savedWin.mobileHeight === "number" && Number.isFinite(savedWin.mobileHeight)
-            ? savedWin.mobileHeight
-            : undefined,
       };
     }
 
@@ -309,34 +304,26 @@ export class WeftFloatingLauncher {
   private applyWinPosition(): void {
     if (!this.winEl) return;
     const vp = this.getViewportLayout();
-    if (vp.isMobile) {
-      this.winEl.classList.remove("desktop");
-      this.winEl.classList.add("mobile");
-      this.winEl.style.left = "";
-      this.winEl.style.top = "";
-      this.winEl.style.width = "";
-      if (this.winRect.mobileHeight) {
-        const maxH = Math.max(MIN_WIN_H, vp.height - 96);
-        const h = clamp(Math.round(this.winRect.mobileHeight), MIN_WIN_H, maxH);
-        this.winEl.style.height = `${h}px`;
-      } else {
-        this.winEl.style.height = "";
-      }
-      return;
-    }
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
+    this.winEl.classList.toggle("mobile", vp.isMobile);
+    this.winEl.classList.toggle("desktop", !vp.isMobile);
 
-    this.winEl.classList.remove("mobile");
-    this.winEl.classList.add("desktop");
-    const maxW = Math.max(MIN_WIN_W, vp.width - EDGE_MARGIN * 2);
-    const maxH = Math.max(MIN_WIN_H, vp.height - EDGE_MARGIN * 2);
-    const defaultW = Math.min(404, maxW);
-    const defaultH = Math.min(680, Math.max(420, vp.height - 96));
+    const maxW = Math.max(MIN_WIN_W, vp.width - margin * 2);
+    const maxH = Math.max(MIN_WIN_H, vp.height - margin * 2);
+    const defaultW = vp.isMobile ? maxW : Math.min(404, maxW);
+    const defaultH = vp.isMobile
+      ? Math.min(660, Math.max(360, Math.round(vp.height * 0.72)))
+      : Math.min(680, Math.max(420, vp.height - 96));
+
     const width = clamp(Math.round(this.winRect.width ?? defaultW), MIN_WIN_W, maxW);
     const height = clamp(Math.round(this.winRect.height ?? defaultH), MIN_WIN_H, maxH);
-    let left = this.winRect.left ?? (this.fabPos.side === "left" ? EDGE_MARGIN : vp.width - width - EDGE_MARGIN);
-    let top = this.winRect.top ?? Math.max(56, vp.height - height - 76);
-    left = clamp(Math.round(left), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.width - width - EDGE_MARGIN));
-    top = clamp(Math.round(top), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.height - height - EDGE_MARGIN));
+    let left =
+      this.winRect.left ??
+      (vp.isMobile ? Math.round((vp.width - width) / 2) : this.fabPos.side === "left" ? margin : vp.width - width - margin);
+    let top = this.winRect.top ?? Math.max(margin, vp.height - height - (vp.isMobile ? 72 : 76));
+
+    left = clamp(Math.round(left), margin, Math.max(margin, vp.width - width - margin));
+    top = clamp(Math.round(top), margin, Math.max(margin, vp.height - height - margin));
     this.winEl.style.width = `${width}px`;
     this.winEl.style.height = `${height}px`;
     this.winEl.style.left = `${left}px`;
@@ -387,7 +374,7 @@ export class WeftFloatingLauncher {
     this.rootEl?.classList.add("open");
 
     const vp = this.getViewportLayout();
-    this.backdropEl.hidden = !vp.isMobile;
+    this.backdropEl.hidden = true;
     this.winEl.hidden = false;
     this.applyWinPosition();
 
@@ -459,8 +446,7 @@ export class WeftFloatingLauncher {
     if (this.destroyed) return;
     if (this.enabled) this.applyFabPosition();
     if (this.isOpen && this.backdropEl) {
-      const vp = this.getViewportLayout();
-      this.backdropEl.hidden = !vp.isMobile;
+      this.backdropEl.hidden = true;
       this.applyWinPosition();
       this.shell.scheduleMeasure();
     }
@@ -553,9 +539,8 @@ export class WeftFloatingLauncher {
   private readonly handleWinPointerDown = (event: PointerEvent): void => {
     if (!this.winEl || !this.winHeadEl || event.button !== 0) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest("[data-float-action]")) return;
+    if (target?.closest("[data-float-action]") || target?.closest("[data-resize]")) return;
     const vp = this.getViewportLayout();
-    if (vp.isMobile) return;
 
     const rect = this.winEl.getBoundingClientRect();
     this.winDrag = {
@@ -572,13 +557,14 @@ export class WeftFloatingLauncher {
   private readonly handleWinPointerMove = (event: PointerEvent): void => {
     if (!this.winEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId) return;
     const vp = this.getViewportLayout();
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
     const dx = event.clientX / vp.scale - this.winDrag.startX;
     const dy = event.clientY / vp.scale - this.winDrag.startY;
     const rect = this.winEl.getBoundingClientRect();
     const w = rect.width / vp.scale;
     const h = rect.height / vp.scale;
-    const left = clamp(Math.round(this.winDrag.originLeft + dx), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.width - w - EDGE_MARGIN));
-    const top = clamp(Math.round(this.winDrag.originTop + dy), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.height - h - EDGE_MARGIN));
+    const left = clamp(Math.round(this.winDrag.originLeft + dx), margin, Math.max(margin, vp.width - w - margin));
+    const top = clamp(Math.round(this.winDrag.originTop + dy), margin, Math.max(margin, vp.height - h - margin));
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
     this.winRect = { ...this.winRect, left, top };
@@ -599,8 +585,6 @@ export class WeftFloatingLauncher {
     const dir = handle.dataset.resize as ResizeDir | undefined;
     if (!dir) return;
     const vp = this.getViewportLayout();
-    if (vp.isMobile && dir !== "t") return;
-
     event.stopPropagation();
     const rect = this.winEl.getBoundingClientRect();
     this.winResize = {
@@ -621,17 +605,9 @@ export class WeftFloatingLauncher {
     if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId) return;
     const r = this.winResize;
     const vp = this.getViewportLayout();
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
     const dx = event.clientX / vp.scale - r.startX;
     const dy = event.clientY / vp.scale - r.startY;
-
-    if (vp.isMobile) {
-      const maxH = Math.max(MIN_WIN_H, vp.height - 96);
-      const height = clamp(Math.round(r.originHeight - dy), MIN_WIN_H, maxH);
-      this.winEl.style.height = `${height}px`;
-      this.winRect = { ...this.winRect, mobileHeight: height };
-      this.shell.scheduleMeasure();
-      return;
-    }
 
     let left = r.originLeft;
     let top = r.originTop;
@@ -639,19 +615,19 @@ export class WeftFloatingLauncher {
     let height = r.originHeight;
 
     if (r.dir === "r" || r.dir === "br") {
-      width = clamp(r.originWidth + dx, MIN_WIN_W, vp.width - EDGE_MARGIN - left);
+      width = clamp(r.originWidth + dx, MIN_WIN_W, vp.width - margin - left);
     }
     if (r.dir === "l" || r.dir === "bl") {
       const rightEdge = r.originLeft + r.originWidth;
-      width = clamp(r.originWidth - dx, MIN_WIN_W, rightEdge - EDGE_MARGIN);
+      width = clamp(r.originWidth - dx, MIN_WIN_W, rightEdge - margin);
       left = rightEdge - width;
     }
     if (r.dir === "b" || r.dir === "br" || r.dir === "bl") {
-      height = clamp(r.originHeight + dy, MIN_WIN_H, vp.height - EDGE_MARGIN - top);
+      height = clamp(r.originHeight + dy, MIN_WIN_H, vp.height - margin - top);
     }
     if (r.dir === "t") {
       const bottomEdge = r.originTop + r.originHeight;
-      height = clamp(r.originHeight - dy, MIN_WIN_H, bottomEdge - EDGE_MARGIN);
+      height = clamp(r.originHeight - dy, MIN_WIN_H, bottomEdge - margin);
       top = bottomEdge - height;
     }
 
@@ -679,12 +655,7 @@ export class WeftFloatingLauncher {
   private readonly handleResizeReset = (event: Event): void => {
     const handle = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-resize]");
     if (!handle) return;
-    const vp = this.getViewportLayout();
-    if (vp.isMobile) {
-      this.winRect = { ...this.winRect, mobileHeight: undefined };
-    } else {
-      this.winRect = { ...this.winRect, width: undefined, height: undefined };
-    }
+    this.winRect = {};
     saveJson(WIN_STORAGE_KEY, this.winRect);
     this.applyWinPosition();
     this.shell.scheduleMeasure();
