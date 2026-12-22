@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   analyzeProseGuardrails,
   buildAuditFixNote,
+  isAuditFlagEnabled,
   SURPRISE_PROMPTS,
 } from "../src/v4/director/guardrails.ts";
 import { runPreTurnDirector } from "../src/v4/director/interceptor.ts";
@@ -356,6 +357,37 @@ await test("All Decision questions across interceptor, postTurn, and backendApp 
 
   assert.ok(captured.includes("is_ooc"));
   assert.ok(captured.includes("audit_godmode"));
+});
+
+await test("Length Warnings and Quality Guardrails toggles suppress length alerts & flags cleanly", () => {
+  const longProse = Array.from({ length: 1300 }, (_, i) => `word${i}`).join(" ");
+  const withLen = analyzeProseGuardrails({
+    content: longProse,
+    replyLengthKey: "xl",
+    checkLength: true,
+  });
+  assert.ok(withLen.findings.some(f => f.code === "len"));
+
+  const withoutLen = analyzeProseGuardrails({
+    content: longProse,
+    replyLengthKey: "xl",
+    checkLength: false,
+  });
+  assert.ok(!withoutLen.findings.some(f => f.code === "len"));
+
+  const lenFlag = {
+    id: "aud_5_slop_len",
+    kind: "slop",
+    message: "Reply ran ~1328 prose words (target ≤900 for 'xl').",
+  };
+  const clicheFlag = {
+    id: "aud_5_slop_cliche",
+    kind: "slop",
+    message: "Detected cliché: ozone-cliche",
+  };
+  assert.equal(isAuditFlagEnabled(lenFlag, { slopTelemetry: true, lengthGuardrail: false }), false);
+  assert.equal(isAuditFlagEnabled(clicheFlag, { slopTelemetry: true, lengthGuardrail: false }), true);
+  assert.equal(isAuditFlagEnabled(clicheFlag, { slopTelemetry: false, lengthGuardrail: true }), false);
 });
 
 console.log(`\n============================================`);

@@ -235,6 +235,7 @@ export async function runPostTurnPipeline(
       previousProse: session.meta.lastAssistantProse ?? null,
       replyLengthKey: String(presetVars.reply_length ?? "off"),
       antiSlopLevel: String(presetVars.anti_slop ?? ""),
+      checkLength: config.features.lengthGuardrail !== false,
     });
     for (const finding of analysis.findings) {
       appendAuditFlag(session, {

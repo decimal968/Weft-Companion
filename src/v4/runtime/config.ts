@@ -219,6 +219,7 @@ export interface CompanionFeatures {
   clockValidator: boolean;
   xmlAutoHealer: boolean;
   slopTelemetry: boolean;
+  lengthGuardrail: boolean;
   autoCorrect: boolean;
   memoryRecall: boolean;
   worldTick: boolean;
@@ -343,6 +344,7 @@ export function createDefaultConfig(): CompanionConfig {
       clockValidator: true,
       xmlAutoHealer: true,
       slopTelemetry: true,
+      lengthGuardrail: true,
       autoCorrect: true,
       memoryRecall: true,
       worldTick: true,

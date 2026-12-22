@@ -54,7 +54,7 @@ import {
   selectAutoCorrections,
   type PacingChoice,
 } from "./focus";
-import { SURPRISE_PROMPTS } from "./guardrails";
+import { isAuditFlagEnabled, SURPRISE_PROMPTS } from "./guardrails";
 import {
   buildRecallCandidates,
   buildRecallLogEntry,
@@ -301,7 +301,8 @@ export async function runPreTurnDirector(input: {
     config.ownership.audits !== "disabled" &&
     genType !== "continue"
   ) {
-    const fixes = selectAutoCorrections(session.auditFlags, session.story.turn, {
+    const eligibleFlags = session.auditFlags.filter(f => isAuditFlagEnabled(f, config.features));
+    const fixes = selectAutoCorrections(eligibleFlags, session.story.turn, {
       expectedClock: session.story.world.clock?.raw ?? null,
     });
     if (fixes.length > 0) {

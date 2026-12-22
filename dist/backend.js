@@ -4162,6 +4162,7 @@ function createDefaultConfig() {
       clockValidator: true,
       xmlAutoHealer: true,
       slopTelemetry: true,
+      lengthGuardrail: true,
       autoCorrect: true,
       memoryRecall: true,
       worldTick: true
@@ -7102,6 +7103,18 @@ async function runTidyMemory(opts) {
   return { ok: true, story: applied.story, merged: applied.merged, error: null };
 }
 // src/v4/director/guardrails.ts
+function isLengthGuardrailFlag(flag) {
+  return flag.kind === "slop" && (flag.id.endsWith("_slop_len") || /prose words \(target\s*\u2264/i.test(flag.message));
+}
+function isAuditFlagEnabled(flag, features) {
+  if (!features)
+    return true;
+  if (flag.kind === "slop" && features.slopTelemetry === false)
+    return false;
+  if (features.lengthGuardrail === false && isLengthGuardrailFlag(flag))
+    return false;
+  return true;
+}
 var LENGTH_CAPS = {
   tiny: 150,
   brief: 150,
@@ -7177,7 +7190,7 @@ function analyzeProseGuardrails(input) {
   const findings = [];
   const replyLenKey = String(input.replyLengthKey ?? "off").toLowerCase();
   const wordCap = LENGTH_CAPS[replyLenKey];
-  if (wordCap && wordCount > Math.round(wordCap * 1.35)) {
+  if (input.checkLength !== false && wordCap && wordCount > Math.round(wordCap * 1.35)) {
     findings.push({
       code: "len",
       kind: "slop",
@@ -8409,7 +8422,8 @@ ${queueLines.join(`
     }
   }
   if (config.features.autoCorrect && config.ownership.audits !== "disabled" && genType !== "continue") {
-    const fixes = selectAutoCorrections(session.auditFlags, session.story.turn, {
+    const eligibleFlags = session.auditFlags.filter((f) => isAuditFlagEnabled(f, config.features));
+    const fixes = selectAutoCorrections(eligibleFlags, session.story.turn, {
       expectedClock: session.story.world.clock?.raw ?? null
     });
     if (fixes.length > 0) {
@@ -9115,7 +9129,8 @@ async function runPostTurnPipeline(input) {
       content,
       previousProse: session.meta.lastAssistantProse ?? null,
       replyLengthKey: String(presetVars.reply_length ?? "off"),
-      antiSlopLevel: String(presetVars.anti_slop ?? "")
+      antiSlopLevel: String(presetVars.anti_slop ?? ""),
+      checkLength: config.features.lengthGuardrail !== false
     });
     for (const finding of analysis.findings) {
       appendAuditFlag(session, {

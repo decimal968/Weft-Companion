@@ -10,6 +10,7 @@
 
 import type { BackendStatePayload } from "../backendApp";
 import { selectAutoCorrections } from "../director/focus";
+import { isAuditFlagEnabled } from "../director/guardrails";
 import type { DirectorPromptPreview } from "../director/interceptor";
 import { attributeModifier } from "../parsers/mechanics";
 import {
@@ -378,7 +379,7 @@ export function renderNav(
   state: BackendStatePayload | null,
   mode: "drawer" | "floating" = "drawer",
 ): string {
-  const openFlags = state?.auditFlags.filter(f => !f.dismissed).length ?? 0;
+  const openFlags = state?.auditFlags.filter(f => !f.dismissed && isAuditFlagEnabled(f, state.config.features)).length ?? 0;
   const conflictCount = state?.conflicts.conflicts.filter(c => c.severity === "conflict").length ?? 0;
   const queueCount = state?.directorQueue?.length ?? 0;
   const byId: Record<NavTab, { id: NavTab; label: string; icon: string; badge: number }> = {
@@ -518,16 +519,18 @@ export function renderHome(state: BackendStatePayload): string {
     : "";
 
   // 3. Quality Alerts (only when triggered)
-  const activeFlags = state.auditFlags.filter(f => !f.dismissed).slice(0, 4);
+  const visibleFlags = state.auditFlags.filter(f => !f.dismissed && isAuditFlagEnabled(f, state.config.features));
+  const activeFlags = visibleFlags.slice(0, 4);
   const autoIds = new Set(
     state.config.features.autoCorrect && state.config.ownership.audits !== "disabled"
-      ? selectAutoCorrections(state.auditFlags, state.publicView.turn).map(f => f.id)
+      ? selectAutoCorrections(visibleFlags, state.publicView.turn).map(f => f.id)
       : [],
   );
   const flagsHtml = activeFlags.length
     ? `<div class="wc-tile warn-tile">
          <div class="wc-head">
            <span class="wc-eyebrow" style="color:var(--wc-warn)">Quality Guardrails · ${activeFlags.length}</span>
+           <button class="wc-link-btn" data-action="go_section" data-tab="more" data-section="more_guardrails" type="button">Settings</button>
          </div>
          ${activeFlags
            .map(f => {
@@ -1458,6 +1461,20 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
               <span class="wc-group-row-sub">Keep unrevealed secrets consistent in recall</span>
             </div>
             <input class="wc-switch" type="checkbox" data-action="toggle_recall_secrets"${cfg.memoryRecallIncludeSecrets ? " checked" : ""}${cfg.features.memoryRecall ? "" : " disabled"} aria-label="Include unrevealed NPC secrets in recall" />
+          </div>
+          <div class="wc-group-row" data-section="more_guardrails">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Quality Guardrails</span>
+              <span class="wc-group-row-sub">Flag clich&eacute;s, repetition, echoes &amp; length</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="slopTelemetry"${cfg.features.slopTelemetry ? " checked" : ""} aria-label="Toggle Quality Guardrails" />
+          </div>
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Length Warnings</span>
+              <span class="wc-group-row-sub">Alert when replies exceed reply_length cap</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="lengthGuardrail"${cfg.features.lengthGuardrail !== false ? " checked" : ""}${cfg.features.slopTelemetry ? "" : " disabled"} aria-label="Toggle Length Warnings" />
           </div>
           <div class="wc-group-row">
             <div class="wc-group-row-main">

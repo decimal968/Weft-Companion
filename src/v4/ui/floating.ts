@@ -12,6 +12,7 @@
  */
 
 import type { BackendStatePayload } from "../backendApp";
+import { isAuditFlagEnabled } from "../director/guardrails";
 import type { CompanionTheme, TouchScrollMode } from "../runtime/config";
 import type { SpindleFloatWidgetHandle, SpindleFrontendHost } from "../runtime/hostTypes";
 import {
@@ -514,7 +515,7 @@ export class WeftFloatingLauncher {
       this.close({ dock: true });
     }
 
-    const flagCount = payload.auditFlags.filter(f => !f.dismissed).length;
+    const flagCount = payload.auditFlags.filter(f => !f.dismissed && isAuditFlagEnabled(f, payload.config.features)).length;
     const hasError = Boolean(payload.lastError);
     this.fabBadgeEl.classList.toggle("error", hasError);
     if (hasError) {

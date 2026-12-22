@@ -106,6 +106,54 @@ function removeDialogueColorCss() {
   document.getElementById(STYLE_ID)?.remove();
 }
 
+// src/v4/director/guardrails.ts
+function isLengthGuardrailFlag(flag) {
+  return flag.kind === "slop" && (flag.id.endsWith("_slop_len") || /prose words \(target\s*≤/i.test(flag.message));
+}
+function isAuditFlagEnabled(flag, features) {
+  if (!features)
+    return true;
+  if (flag.kind === "slop" && features.slopTelemetry === false)
+    return false;
+  if (features.lengthGuardrail === false && isLengthGuardrailFlag(flag))
+    return false;
+  return true;
+}
+function clipText(text, maxLen) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen)
+    return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
+}
+function buildAuditFixNote(flag, opts) {
+  const stored = flag.suggestedFix?.trim();
+  if (stored)
+    return clipText(stored, 280);
+  switch (flag.kind) {
+    case "godmode":
+      return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
+    case "omniscience":
+      return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
+    case "address_slip":
+      return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
+    case "backbone_fold":
+      return "Temperament guardrail: Hold guarded or stubborn NPCs to their actual wants and boundaries. Do not let them yield quickly just to appease the player.";
+    case "semantic_loop":
+      return "Freshness guardrail: Advance the scene with a new beat, action, or angle instead of rephrasing or looping the previous turn's dialogue and emotions.";
+    case "clock": {
+      const anchor = opts?.expectedClock?.trim();
+      return anchor ? clipText(`Timeline guardrail: Keep the scene clock anchored at or forward from ${anchor}. Do not move time backward.`, 280) : "Timeline guardrail: Keep the scene clock strictly moving forward from the previous turn. Do not jump backward in time.";
+    }
+    case "dice_arithmetic":
+      return "Roll guardrail: Recheck dice arithmetic strictly (raw d20 + modifier = total) and report exact numbers in <dice>.";
+    case "formula":
+      return clipText(`Stats guardrail: Align <Status> resource maximums with the expected RPG formula (${flag.message}).`, 280);
+    case "slop":
+    default:
+      return "Style guardrail: Write tight, grounded prose without stock clichés, contrastive negation ('not X, just Y'), or recycled phrasing from the previous turn.";
+  }
+}
+
 // src/v4/ui/floatSupport.ts
 var visualOffsetCache = new WeakMap;
 var MOBILE_FLOAT_BREAKPOINT = 640;
@@ -2608,7 +2656,7 @@ ${buildV4Styles()}
     if (!show && this.isOpen) {
       this.close({ dock: true });
     }
-    const flagCount = payload.auditFlags.filter((f) => !f.dismissed).length;
+    const flagCount = payload.auditFlags.filter((f) => !f.dismissed && isAuditFlagEnabled(f, payload.config.features)).length;
     const hasError = Boolean(payload.lastError);
     this.fabBadgeEl.classList.toggle("error", hasError);
     if (hasError) {
@@ -3085,42 +3133,6 @@ function formatDiceTag(kind) {
   return `[roll:${kind.trim().toLowerCase()}]`;
 }
 
-// src/v4/director/guardrails.ts
-function clipText(text, maxLen) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= maxLen)
-    return clean;
-  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}…`;
-}
-function buildAuditFixNote(flag, opts) {
-  const stored = flag.suggestedFix?.trim();
-  if (stored)
-    return clipText(stored, 280);
-  switch (flag.kind) {
-    case "godmode":
-      return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
-    case "omniscience":
-      return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
-    case "address_slip":
-      return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
-    case "backbone_fold":
-      return "Temperament guardrail: Hold guarded or stubborn NPCs to their actual wants and boundaries. Do not let them yield quickly just to appease the player.";
-    case "semantic_loop":
-      return "Freshness guardrail: Advance the scene with a new beat, action, or angle instead of rephrasing or looping the previous turn's dialogue and emotions.";
-    case "clock": {
-      const anchor = opts?.expectedClock?.trim();
-      return anchor ? clipText(`Timeline guardrail: Keep the scene clock anchored at or forward from ${anchor}. Do not move time backward.`, 280) : "Timeline guardrail: Keep the scene clock strictly moving forward from the previous turn. Do not jump backward in time.";
-    }
-    case "dice_arithmetic":
-      return "Roll guardrail: Recheck dice arithmetic strictly (raw d20 + modifier = total) and report exact numbers in <dice>.";
-    case "formula":
-      return clipText(`Stats guardrail: Align <Status> resource maximums with the expected RPG formula (${flag.message}).`, 280);
-    case "slop":
-    default:
-      return "Style guardrail: Write tight, grounded prose without stock clichés, contrastive negation ('not X, just Y'), or recycled phrasing from the previous turn.";
-  }
-}
-
 // src/v4/director/focus.ts
 var CORRECTION_PRIORITY = [
   "godmode",
@@ -3410,7 +3422,7 @@ var NAV_TAB_LABELS = {
   more: "Settings"
 };
 function renderNav(active, state, mode = "drawer") {
-  const openFlags = state?.auditFlags.filter((f) => !f.dismissed).length ?? 0;
+  const openFlags = state?.auditFlags.filter((f) => !f.dismissed && isAuditFlagEnabled(f, state.config.features)).length ?? 0;
   const conflictCount = state?.conflicts.conflicts.filter((c) => c.severity === "conflict").length ?? 0;
   const queueCount = state?.directorQueue?.length ?? 0;
   const byId = {
@@ -3518,11 +3530,13 @@ function renderHome(state) {
            <span class="wc-metric-sub">${lastDec ? lastDec.ok ? `T${lastDec.turn} ${lastDec.phase}` : "skipped" : esc(state.config.decisionProfile)}</span>
          </div>
        </div>` : "";
-  const activeFlags = state.auditFlags.filter((f) => !f.dismissed).slice(0, 4);
-  const autoIds = new Set(state.config.features.autoCorrect && state.config.ownership.audits !== "disabled" ? selectAutoCorrections(state.auditFlags, state.publicView.turn).map((f) => f.id) : []);
+  const visibleFlags = state.auditFlags.filter((f) => !f.dismissed && isAuditFlagEnabled(f, state.config.features));
+  const activeFlags = visibleFlags.slice(0, 4);
+  const autoIds = new Set(state.config.features.autoCorrect && state.config.ownership.audits !== "disabled" ? selectAutoCorrections(visibleFlags, state.publicView.turn).map((f) => f.id) : []);
   const flagsHtml = activeFlags.length ? `<div class="wc-tile warn-tile">
          <div class="wc-head">
            <span class="wc-eyebrow" style="color:var(--wc-warn)">Quality Guardrails · ${activeFlags.length}</span>
+           <button class="wc-link-btn" data-action="go_section" data-tab="more" data-section="more_guardrails" type="button">Settings</button>
          </div>
          ${activeFlags.map((f) => {
     const fixArmed = queue.some((n) => n.sourceFlagId === f.id);
@@ -4199,6 +4213,20 @@ function renderMore(state, ui) {
               <span class="wc-group-row-sub">Keep unrevealed secrets consistent in recall</span>
             </div>
             <input class="wc-switch" type="checkbox" data-action="toggle_recall_secrets"${cfg.memoryRecallIncludeSecrets ? " checked" : ""}${cfg.features.memoryRecall ? "" : " disabled"} aria-label="Include unrevealed NPC secrets in recall" />
+          </div>
+          <div class="wc-group-row" data-section="more_guardrails">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Quality Guardrails</span>
+              <span class="wc-group-row-sub">Flag clich&eacute;s, repetition, echoes &amp; length</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="slopTelemetry"${cfg.features.slopTelemetry ? " checked" : ""} aria-label="Toggle Quality Guardrails" />
+          </div>
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Length Warnings</span>
+              <span class="wc-group-row-sub">Alert when replies exceed reply_length cap</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="lengthGuardrail"${cfg.features.lengthGuardrail !== false ? " checked" : ""}${cfg.features.slopTelemetry ? "" : " disabled"} aria-label="Toggle Length Warnings" />
           </div>
           <div class="wc-group-row">
             <div class="wc-group-row-main">

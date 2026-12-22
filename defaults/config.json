@@ -33,6 +33,7 @@
     "clockValidator": true,
     "xmlAutoHealer": true,
     "slopTelemetry": true,
+    "lengthGuardrail": true,
     "autoCorrect": true
   },
   "surpriseSources": {

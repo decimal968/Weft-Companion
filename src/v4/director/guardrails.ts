@@ -22,6 +22,24 @@ export interface GuardrailAnalysisInput {
   previousProse?: string | null;
   replyLengthKey?: string;
   antiSlopLevel?: string;
+  checkLength?: boolean;
+}
+
+export function isLengthGuardrailFlag(flag: Pick<AuditFlagEntry, "id" | "kind" | "message">): boolean {
+  return (
+    flag.kind === "slop" &&
+    (flag.id.endsWith("_slop_len") || /prose words \(target\s*≤/i.test(flag.message))
+  );
+}
+
+export function isAuditFlagEnabled(
+  flag: Pick<AuditFlagEntry, "id" | "kind" | "message">,
+  features?: { slopTelemetry?: boolean; lengthGuardrail?: boolean },
+): boolean {
+  if (!features) return true;
+  if (flag.kind === "slop" && features.slopTelemetry === false) return false;
+  if (features.lengthGuardrail === false && isLengthGuardrailFlag(flag)) return false;
+  return true;
 }
 
 const LENGTH_CAPS: Record<string, number> = {
@@ -139,7 +157,7 @@ export function analyzeProseGuardrails(input: GuardrailAnalysisInput): {
   // 1. Reply-length overshoot
   const replyLenKey = String(input.replyLengthKey ?? "off").toLowerCase();
   const wordCap = LENGTH_CAPS[replyLenKey];
-  if (wordCap && wordCount > Math.round(wordCap * 1.35)) {
+  if (input.checkLength !== false && wordCap && wordCount > Math.round(wordCap * 1.35)) {
     findings.push({
       code: "len",
       kind: "slop",
