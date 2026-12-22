@@ -24,8 +24,8 @@ const FAB_SIZE = 48;
 const EDGE_MARGIN = 14;
 const DRAG_THRESHOLD = 6;
 const MOBILE_BREAKPOINT = 640;
-const MIN_WIN_W = 240;
-const MIN_WIN_H = 260;
+const MIN_WIN_W = 220;
+const MIN_WIN_H = 240;
 
 interface FabPosition {
   side: "left" | "right";
@@ -204,16 +204,19 @@ export class WeftFloatingLauncher {
     const winBodyEl = document.createElement("div");
     winBodyEl.className = "wc-float-body";
 
-    const handlesHtml = [
-      { dir: "t", cls: "wc-resize wc-resize-t", label: "Resize height" },
+    const winFootEl = document.createElement("div");
+    winFootEl.className = "wc-float-foot";
+    winFootEl.innerHTML = `
+      <div class="wc-foot-grip wc-foot-bl" data-resize="bl" aria-label="Resize bottom-left" title="Drag to resize (double-click to reset)"></div>
+      <div class="wc-foot-grip wc-foot-b" data-resize="b" aria-label="Resize height" title="Drag to resize height (double-click to reset)"></div>
+      <div class="wc-foot-grip wc-foot-br" data-resize="br" aria-label="Resize bottom-right" title="Drag to resize (double-click to reset)"></div>
+    `;
+
+    winEl.append(winHeadEl, winBodyEl, winFootEl);
+    for (const h of [
       { dir: "l", cls: "wc-resize wc-resize-l", label: "Resize width" },
       { dir: "r", cls: "wc-resize wc-resize-r", label: "Resize width" },
-      { dir: "b", cls: "wc-resize wc-resize-b", label: "Resize height" },
-      { dir: "bl", cls: "wc-resize wc-resize-bl", label: "Resize window" },
-      { dir: "br", cls: "wc-resize wc-resize-br", label: "Resize window" },
-    ];
-    winEl.append(winHeadEl, winBodyEl);
-    for (const h of handlesHtml) {
+    ]) {
       const handle = document.createElement("div");
       handle.className = h.cls;
       handle.dataset.resize = h.dir;
@@ -328,6 +331,7 @@ export class WeftFloatingLauncher {
     this.winEl.style.height = `${height}px`;
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
+    this.winEl.classList.toggle("wc-compact-h", height <= 420);
   }
 
   update(payload: BackendStatePayload): void {
@@ -542,6 +546,7 @@ export class WeftFloatingLauncher {
     if (target?.closest("[data-float-action]") || target?.closest("[data-resize]")) return;
     const vp = this.getViewportLayout();
 
+    event.preventDefault();
     const rect = this.winEl.getBoundingClientRect();
     this.winDrag = {
       pointerId: event.pointerId,
@@ -585,6 +590,7 @@ export class WeftFloatingLauncher {
     const dir = handle.dataset.resize as ResizeDir | undefined;
     if (!dir) return;
     const vp = this.getViewportLayout();
+    event.preventDefault();
     event.stopPropagation();
     const rect = this.winEl.getBoundingClientRect();
     this.winResize = {
@@ -639,6 +645,7 @@ export class WeftFloatingLauncher {
     this.winEl.style.top = `${top}px`;
     this.winEl.style.width = `${width}px`;
     this.winEl.style.height = `${height}px`;
+    this.winEl.classList.toggle("wc-compact-h", height <= 420);
     this.winRect = { ...this.winRect, left, top, width, height };
     this.shell.scheduleMeasure();
   };
