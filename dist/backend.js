@@ -570,16 +570,76 @@ function readScoreAnswer(answer) {
     confidence
   };
 }
+var NON_RETRYABLE_RE = /\b(400|401|403|404|422|unauthoriz|forbidden|invalid\s+api\s+key|bad\s+request|model\s+not\s+found|requires\s+valid\s+instructions|cancelled|aborted)\b/i;
+var TRANSIENT_ERROR_RE = /\b(429|500|502|503|504|rate[\s_-]*limit|too\s+many\s+requests|overloaded|temporarily\s+unavailable|service\s+unavailable|bad\s+gateway|gateway\s+timeout|fetch\s+failed|network|econnreset|etimedout|eai_again|socket\s+hang\s+up|terminated)\b/i;
+var TIMEOUT_ERROR_RE = /\b(time\s+budget\s+exceeded|timeout|timed\s+out)\b/i;
+function isTransientDecisionError(err, opts) {
+  if (opts?.signal?.aborted)
+    return false;
+  const name = err instanceof Error ? err.name : "";
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  if (name === "AbortError" || msg.includes("Decision evaluation cancelled"))
+    return false;
+  if (TIMEOUT_ERROR_RE.test(msg) || name === "TimeoutError") {
+    return opts?.retryOnTimeout === true;
+  }
+  if (NON_RETRYABLE_RE.test(msg))
+    return false;
+  return TRANSIENT_ERROR_RE.test(msg);
+}
+function waitMs(ms, signal) {
+  if (ms <= 0)
+    return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Decision evaluation cancelled"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Decision evaluation cancelled"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 async function evaluateWithBudget(evaluate, request, options) {
   if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
     throw new Error("Invalid Decision time budget");
   }
-  return withDeadline((signal) => evaluate(request, { signal }), {
-    timeoutMs: options.timeoutMs,
-    signal: options.signal,
-    timeoutMessage: "Decision time budget exceeded",
-    abortMessage: "Decision evaluation cancelled"
-  });
+  const maxRetries = Math.max(0, Math.min(2, Math.floor(options.maxRetries ?? 0)));
+  const retryDelayMs = Math.max(0, Math.min(2000, Math.round(options.retryDelayMs ?? 350)));
+  const minRemainingMs = options.minRemainingMsForRetry ?? 1200;
+  const startedAt = Date.now();
+  let attempt = 0;
+  while (true) {
+    const remaining = options.timeoutMs - (Date.now() - startedAt);
+    const attemptTimeout = options.retryOnTimeout ? options.timeoutMs : Math.max(400, remaining);
+    try {
+      return await withDeadline((signal) => evaluate(request, { signal }), {
+        timeoutMs: attemptTimeout,
+        signal: options.signal,
+        timeoutMessage: "Decision time budget exceeded",
+        abortMessage: "Decision evaluation cancelled"
+      });
+    } catch (err) {
+      const canRetry = attempt < maxRetries && isTransientDecisionError(err, {
+        retryOnTimeout: options.retryOnTimeout,
+        signal: options.signal
+      });
+      const leftAfterDelay = options.timeoutMs - (Date.now() - startedAt) - retryDelayMs;
+      const hasBudget = options.retryOnTimeout || leftAfterDelay >= minRemainingMs;
+      if (!canRetry || !hasBudget) {
+        throw err;
+      }
+      attempt++;
+      options.onRetry?.(attempt, err);
+      await waitMs(retryDelayMs, options.signal);
+    }
+  }
 }
 // src/v4/foundation/messages.ts
 function isStoryGeneration(kind) {
@@ -8675,6 +8735,7 @@ ${fixes.map((f) => `- ${f.note}`).join(`
     const activeSeedsState = session.story.world.seeds.filter((s) => s.status === "active").sort((a, b) => (b.ageTurns ?? 0) - (a.ageTurns ?? 0)).slice(0, 3).map((s) => ({ label: s.label, ageTurns: s.ageTurns }));
     const activeThreadsState = session.story.world.threads.filter((t) => t.status === "active").slice(0, 3).map((t) => t.text);
     let decisionSurpriseAllowed = null;
+    let decisionRetries = 0;
     const started = Date.now();
     try {
       const response = await evaluateWithBudget((req, opts) => host.decisions.evaluate(req, opts), {
@@ -8697,7 +8758,13 @@ ${fixes.map((f) => `- ${f.note}`).join(`
         questions
       }, {
         timeoutMs: budgets.preTurnMs,
-        signal: context.signal
+        signal: context.signal,
+        maxRetries: 1,
+        retryDelayMs: 350,
+        retryOnTimeout: false,
+        onRetry: (attempt) => {
+          decisionRetries = attempt;
+        }
       });
       const answers = response?.answers ?? {};
       const oocAns = readNoulAnswer(answers.is_ooc);
@@ -8835,7 +8902,8 @@ ${fixes.map((f) => `- ${f.note}`).join(`
         `mods=[${injectedModules.join(",")}]`,
         ...appliedPacing ? [`pace=${appliedPacing}`] : [],
         ...interruptedBy ? [`int=${interruptedBy}`] : [],
-        ...promotedRecallId ? [`recall=${promotedRecallId}`] : []
+        ...promotedRecallId ? [`recall=${promotedRecallId}`] : [],
+        ...decisionRetries > 0 ? [`retry=${decisionRetries}`] : []
       ];
       session.meta.lastError = null;
       appendDecisionLog(session, {
@@ -8861,7 +8929,7 @@ ${fixes.map((f) => `- ${f.note}`).join(`
         model: null,
         durationMs: Date.now() - started,
         ok: false,
-        summary: `Pre-turn failed: ${reason}`,
+        summary: `Pre-turn failed${decisionRetries > 0 ? ` (after ${decisionRetries} retry)` : ""}: ${reason}`,
         errorCode: code
       });
     }
@@ -9382,6 +9450,7 @@ async function runPostTurnPipeline(input) {
       }
     }
     if (Object.keys(questions).length > 0) {
+      let postRetries = 0;
       const started = Date.now();
       try {
         const effectiveUserId = input.userId?.trim() || undefined;
@@ -9410,7 +9479,15 @@ async function runPostTurnPipeline(input) {
             ...config.cortexMemory?.enabled && input.cortexContext ? { cortexContext: input.cortexContext } : {}
           },
           questions
-        }, { timeoutMs: budgets.postTurnMs });
+        }, {
+          timeoutMs: budgets.postTurnMs,
+          maxRetries: 1,
+          retryDelayMs: 400,
+          retryOnTimeout: true,
+          onRetry: (attempt) => {
+            postRetries = attempt;
+          }
+        });
         const answers = response?.answers ?? {};
         const fallSpeed = readFallSpeed(presetVars);
         const milestoneAns = readNoulAnswer(answers.is_milestone);
@@ -9511,7 +9588,7 @@ async function runPostTurnPipeline(input) {
           model: response?.model ?? null,
           durationMs: Date.now() - started,
           ok: true,
-          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}${paidOffLabel ? `, payoff=${paidOffLabel}` : ""}`,
+          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}${paidOffLabel ? `, payoff=${paidOffLabel}` : ""}${postRetries > 0 ? `, retry=${postRetries}` : ""}`,
           errorCode: null
         });
       } catch (err) {
@@ -9526,7 +9603,7 @@ async function runPostTurnPipeline(input) {
           model: null,
           durationMs: Date.now() - started,
           ok: false,
-          summary: `Post-turn failed: ${reason}`,
+          summary: `Post-turn failed${postRetries > 0 ? ` (after ${postRetries} retry)` : ""}: ${reason}`,
           errorCode: code
         });
       }

@@ -162,12 +162,55 @@ export type DecisionEvaluator<Request, Result> = (
   },
 ) => Promise<Result>;
 
+const NON_RETRYABLE_RE =
+  /\b(400|401|403|404|422|unauthoriz|forbidden|invalid\s+api\s+key|bad\s+request|model\s+not\s+found|requires\s+valid\s+instructions|cancelled|aborted)\b/i;
+const TRANSIENT_ERROR_RE =
+  /\b(429|500|502|503|504|rate[\s_-]*limit|too\s+many\s+requests|overloaded|temporarily\s+unavailable|service\s+unavailable|bad\s+gateway|gateway\s+timeout|fetch\s+failed|network|econnreset|etimedout|eai_again|socket\s+hang\s+up|terminated)\b/i;
+const TIMEOUT_ERROR_RE = /\b(time\s+budget\s+exceeded|timeout|timed\s+out)\b/i;
+
+export function isTransientDecisionError(
+  err: unknown,
+  opts?: { retryOnTimeout?: boolean; signal?: AbortSignal },
+): boolean {
+  if (opts?.signal?.aborted) return false;
+  const name = err instanceof Error ? err.name : "";
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  if (name === "AbortError" || msg.includes("Decision evaluation cancelled")) return false;
+  if (TIMEOUT_ERROR_RE.test(msg) || name === "TimeoutError") {
+    return opts?.retryOnTimeout === true;
+  }
+  if (NON_RETRYABLE_RE.test(msg)) return false;
+  return TRANSIENT_ERROR_RE.test(msg);
+}
+
+function waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Decision evaluation cancelled"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("Decision evaluation cancelled"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * Calls the official two-argument evaluate interface.
  * Cancellation is NOT placed inside the request.
  *
  * Aborting also releases the caller if an evaluator
  * fails to settle its promise promptly.
+ *
+ * Supports smart transient retries (`maxRetries`, default `0`).
+ * Auth/client errors and user aborts are never retried.
  */
 export async function evaluateWithBudget<Request, Result>(
   evaluate: DecisionEvaluator<Request, Result>,
@@ -175,6 +218,11 @@ export async function evaluateWithBudget<Request, Result>(
   options: {
     timeoutMs: number;
     signal?: AbortSignal;
+    maxRetries?: number;
+    retryDelayMs?: number;
+    retryOnTimeout?: boolean;
+    minRemainingMsForRetry?: number;
+    onRetry?: (attempt: number, err: unknown) => void;
   },
 ): Promise<Result> {
   if (
@@ -184,13 +232,45 @@ export async function evaluateWithBudget<Request, Result>(
     throw new Error("Invalid Decision time budget");
   }
 
-  return withDeadline(
-    signal => evaluate(request, { signal }),
-    {
-      timeoutMs: options.timeoutMs,
-      signal: options.signal,
-      timeoutMessage: "Decision time budget exceeded",
-      abortMessage: "Decision evaluation cancelled",
-    },
-  );
+  const maxRetries = Math.max(0, Math.min(2, Math.floor(options.maxRetries ?? 0)));
+  const retryDelayMs = Math.max(0, Math.min(2000, Math.round(options.retryDelayMs ?? 350)));
+  const minRemainingMs = options.minRemainingMsForRetry ?? 1200;
+  const startedAt = Date.now();
+
+  let attempt = 0;
+  while (true) {
+    const remaining = options.timeoutMs - (Date.now() - startedAt);
+    const attemptTimeout = options.retryOnTimeout
+      ? options.timeoutMs
+      : Math.max(400, remaining);
+
+    try {
+      return await withDeadline(
+        signal => evaluate(request, { signal }),
+        {
+          timeoutMs: attemptTimeout,
+          signal: options.signal,
+          timeoutMessage: "Decision time budget exceeded",
+          abortMessage: "Decision evaluation cancelled",
+        },
+      );
+    } catch (err) {
+      const canRetry =
+        attempt < maxRetries &&
+        isTransientDecisionError(err, {
+          retryOnTimeout: options.retryOnTimeout,
+          signal: options.signal,
+        });
+      const leftAfterDelay = options.timeoutMs - (Date.now() - startedAt) - retryDelayMs;
+      const hasBudget = options.retryOnTimeout || leftAfterDelay >= minRemainingMs;
+
+      if (!canRetry || !hasBudget) {
+        throw err;
+      }
+
+      attempt++;
+      options.onRetry?.(attempt, err);
+      await waitMs(retryDelayMs, options.signal);
+    }
+  }
 }

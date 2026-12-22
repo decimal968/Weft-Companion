@@ -856,6 +856,57 @@ await check("Chat storage filenames avoid common collisions", () => {
   assert.throws(() => chatStoragePath(""));
 });
 
+await check("evaluateWithBudget retries transient failures once and never retries auth errors", async () => {
+  let calls = 0;
+  let retriesSeen = 0;
+  const ok = await evaluateWithBudget(
+    async () => {
+      calls++;
+      if (calls === 1) throw new Error("503 Service Unavailable");
+      return { answers: { ok: true } };
+    },
+    {},
+    {
+      timeoutMs: 3000,
+      maxRetries: 1,
+      retryDelayMs: 10,
+      onRetry: a => {
+        retriesSeen = a;
+      },
+    },
+  );
+  assert.equal(calls, 2);
+  assert.equal(retriesSeen, 1);
+  assert.equal(ok.answers.ok, true);
+
+  let authCalls = 0;
+  await assert.rejects(
+    evaluateWithBudget(
+      async () => {
+        authCalls++;
+        throw new Error("401 Unauthorized");
+      },
+      {},
+      { timeoutMs: 3000, maxRetries: 1, retryDelayMs: 10 },
+    ),
+    /401/,
+  );
+  assert.equal(authCalls, 1);
+
+  let timeoutCalls = 0;
+  const recovered = await evaluateWithBudget(
+    async () => {
+      timeoutCalls++;
+      if (timeoutCalls === 1) throw new Error("Decision time budget exceeded");
+      return { ok: 1 };
+    },
+    {},
+    { timeoutMs: 500, maxRetries: 1, retryDelayMs: 10, retryOnTimeout: true },
+  );
+  assert.equal(timeoutCalls, 2);
+  assert.equal(recovered.ok, 1);
+});
+
 console.log("");
 console.log("============================================");
 console.log(`WEFT V4 FOUNDATION: ${passed} TESTS PASSED`);

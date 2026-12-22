@@ -407,6 +407,7 @@ export async function runPostTurnPipeline(
     }
 
     if (Object.keys(questions).length > 0) {
+      let postRetries = 0;
       const started = Date.now();
       try {
         const effectiveUserId = input.userId?.trim() || undefined;
@@ -448,7 +449,15 @@ export async function runPostTurnPipeline(
             },
             questions,
           },
-          { timeoutMs: budgets.postTurnMs },
+          {
+            timeoutMs: budgets.postTurnMs,
+            maxRetries: 1,
+            retryDelayMs: 400,
+            retryOnTimeout: true,
+            onRetry: attempt => {
+              postRetries = attempt;
+            },
+          },
         );
 
         const answers = response?.answers ?? {};
@@ -571,7 +580,7 @@ export async function runPostTurnPipeline(
           model: response?.model ?? null,
           durationMs: Date.now() - started,
           ok: true,
-          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}${paidOffLabel ? `, payoff=${paidOffLabel}` : ""}`,
+          summary: `meters=${metersAdjusted}, audits=${auditsAdded}${rawScores.length ? ` (${rawScores.join(" ")})` : ""}${paidOffLabel ? `, payoff=${paidOffLabel}` : ""}${postRetries > 0 ? `, retry=${postRetries}` : ""}`,
           errorCode: null,
         });
       } catch (err) {
@@ -586,7 +595,7 @@ export async function runPostTurnPipeline(
           model: null,
           durationMs: Date.now() - started,
           ok: false,
-          summary: `Post-turn failed: ${reason}`,
+          summary: `Post-turn failed${postRetries > 0 ? ` (after ${postRetries} retry)` : ""}: ${reason}`,
           errorCode: code,
         });
       }

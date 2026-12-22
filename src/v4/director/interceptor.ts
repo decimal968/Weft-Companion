@@ -481,6 +481,7 @@ export async function runPreTurnDirector(input: {
       .map(t => t.text);
 
     let decisionSurpriseAllowed: boolean | null = null;
+    let decisionRetries = 0;
     const started = Date.now();
     try {
       const response = await evaluateWithBudget(
@@ -513,6 +514,12 @@ export async function runPreTurnDirector(input: {
         {
           timeoutMs: budgets.preTurnMs,
           signal: context.signal,
+          maxRetries: 1,
+          retryDelayMs: 350,
+          retryOnTimeout: false,
+          onRetry: attempt => {
+            decisionRetries = attempt;
+          },
         },
       );
 
@@ -695,6 +702,7 @@ export async function runPreTurnDirector(input: {
         ...(appliedPacing ? [`pace=${appliedPacing}`] : []),
         ...(interruptedBy ? [`int=${interruptedBy}`] : []),
         ...(promotedRecallId ? [`recall=${promotedRecallId}`] : []),
+        ...(decisionRetries > 0 ? [`retry=${decisionRetries}`] : []),
       ];
       session.meta.lastError = null;
       appendDecisionLog(session, {
@@ -720,7 +728,7 @@ export async function runPreTurnDirector(input: {
         model: null,
         durationMs: Date.now() - started,
         ok: false,
-        summary: `Pre-turn failed: ${reason}`,
+        summary: `Pre-turn failed${decisionRetries > 0 ? ` (after ${decisionRetries} retry)` : ""}: ${reason}`,
         errorCode: code,
       });
     }
