@@ -1,54 +1,81 @@
-# Weft Companion v4.5.0
+# Weft Companion
 
-Native **Lumiverse Spindle** co-GM extension for **Weft Slow Burn v1.4.1** (and backward-compatible with `v1.3.x`). Focused on what the chat bubble does **not** show: memory recall, next-turn steering, offscreen world motion, relationship deltas, and prose guardrails.
+**Think of it like this:** the **Weft Slow Burn** preset is the writer and rulebook. **Weft Companion** is the behind-the-scenes assistant that helps the AI stay consistent, remember old details, keep characters alive offscreen, and catch mistakes—without clogging up your chat.
 
-## New in 4.5.0
+It runs inside **Lumiverse (Spindle)** and works with **Weft Slow Burn v1.4.2 (Companion)**, **v1.4.1**, and **v1.3.x**.
 
-- **Floating chat button & tab:** draggable icon floating over the chat that snaps to the left/right edge, remembers its spot, shows active guardrail badge counts, and opens the full live extension in a floating card (mobile) or draggable floating window (desktop). Toggle in **Settings → Look**.
+---
 
-## New in 4.4.0
+## Why use it with Weft?
 
-- **Auto-correct:** flags on the last reply are sent as up to two one-shot fixes with your next turn (toggle: Settings → AI).
-- **Slow-burn gate:** judges the character you're engaging with, and ignores untracked meters instead of counting them as 0.
-- **Cues:** pacing and gate lines name that character and use their tracked want, mood and forms of address.
+Long roleplays usually break in the same ways: the AI forgets a promise from 20 turns ago, rushes romance too fast, repeats the same phrases, freezes offscreen characters in place, or forgets to output its tracker block. Weft Companion handles all of that automatically in the background:
 
-## Highlights
+- **Remembers what matters:** Automatically pulls up the most relevant characters, relationships, lore, timers, items, quests, and old texts right before the AI replies—without repeating stuff that's already in recent messages.
+- **Secret steering (Director's Queue):** Queue private one-line nudges for the next turn (or schedule one for a later turn, or keep it active for a few turns). You can also tap quick buttons like *Slow down*, *Complication*, or *Ping NPC*. If you cancel a reply, your queued note stays safe.
+- **Keeps the story moving offscreen:** Watches overdue timers, slow-building plot seeds, and characters who haven't appeared in a while—and gives you one-tap options to bring them back in (a text, an arrival, or a hint) so the world doesn't revolve only around the current room.
+- **Catches AI slip-ups:** Spots repeated phrasing/clichés, backward clock jumps, broken dice math, missing trackers, and characters knowing things they shouldn't. Gives you one-tap fixes (**Fix on Next Regen**), optional **Auto-Correct** on the next turn, and a **Repair** button when a reply forgets its `<World_State>` / `<Relations>` block.
+- **Better pacing & slow burn:** Uses a separate small "Decision" AI model (just 1 check before the reply and 1 check after) to keep intimacy earned, nudge unspoken relationship meters, trigger grounded surprises, and switch modules on only when the scene calls for them.
+- **Saves tokens with the Weft v1.4.2 preset:** When using the included [`presets/Weft-Slow-Burn-v1.4.2-companion.json`](presets/Weft-Slow-Burn-v1.4.2-companion.json), heavy modules like *Intimate Scenes* (~2,000 tokens) and *Social Media* (~1,600 tokens) only load when needed instead of every single turn, and older tracker blocks get trimmed sooner.
+- **Tells you immediately if something breaks:** If your Decision model errors out, you get a real error message (API keys hidden), a red **AI err** pill, a red **!** badge on the floating button, and a banner with a **Retest** button—no silent failures.
 
-- **Decision Intelligence v2** — Strictly **1 batched pre-turn call + 1 batched post-turn call** per turn (zero extra latency):
-  - Connection & model catalog pickers with operator-scoped `userId` support and live connection test.
-  - Handles providers that omit separate `confidence` fields on `noul`, `choice`, and `score` responses.
-  - **Pre-turn:** OOC bypass, scene/module routing, slow-burn intimacy gate, `recall_focus`, `fire_timer_or_seed` (handles ripening seeds too), `pacing_nudge`, `interrupt_now` (offscreen NPC texts/arrivals), and `surprise_worthy` grounded surprises.
-  - **Post-turn:** Multi-NPC meter shifts (up to 2 present NPCs), `is_milestone`, secret-aware `audit_omniscience` (passes real unrevealed NPC secrets), `audit_godmode`, `audit_address_slip`, `audit_backbone_fold`, `audit_semantic_loop` (paraphrased repetition), and `timer_paid_off` detection (logged without auto-deleting trackers).
-- **Contextual Memory Recall** — Pulls relevant cast, world timers/seeds/threads, lore, sanitized artifacts, RPG gear/quests, and phone/social history into a single budgeted post-history block (`5` items / `620` chars max). Automatically deduplicates against recent chat history and active World Info entries. Supports **`Full (Codex off)`** (default) and **`State only (Codex on)`** for **LumiBooks** compatibility.
-- **Director's Queue** — Secret, one-shot next-turn nudges and quick pacing/complication/atmosphere/text/timer chips right on the **Director** screen. Queued notes survive stopped/aborted generations and are consumed only on a successful reply.
-- **Active Guardrails & One-Tap "Fix on Next Regen"** — Detects length overshoot, stock AI clichés, contrastive negation (`not X, just/but Y`), repeated sentence openers, verbatim cross-turn echoes, paraphrased semantic loops, backward clock jumps (with the previous clock anchor), dice arithmetic errors, and RPG formula mismatches. Every alert shows an escaped excerpt and a one-tap **Fix on Next Regen** button that arms a corrective directive in the Director's Queue.
-- **Living Offscreen Cast & World Tick** — Tracks overdue/approaching timers, ripening seeds, and stale offscreen NPCs with deferred per-item cooldowns and a **World Pulse** card with one-tap Ping / Escalate / Foreshadow actions. Adapts automatically to Weft v1.4.1's `npc_lives` as a continuity anchor.
-- **Story Chronicle & "Previously On…"** — Records Bond/Spark/Heat delta history (`weft`, `decision`, `manual`) with stage changes and milestones, plus a spoiler-safe **Previously On…** recap card (never leaks private NPC thoughts or secrets) with one-tap clipboard copy.
-- **Studio Nocturne UI** — Original mobile-first co-GM deck featuring **Nocturne**, **Aurora**, **Dusk**, and **Paper** themes (plus 9 legacy palettes). Bottom navigation: **Director · Cast · World · Codex · Settings (`AI · Preset · Look · System`)**. Duplicate inline CYOA **Choice Mirror** is **off by default** (opt-in under **Settings → Look**).
+---
 
-## Architecture
+## What each tab is for
 
-- **`src/v4/foundation/`** — Host-aligned Spindle adapters: `active.preset_id`, nested `metadata.promptVariables[blockId][varName]`, `expected_cache_revision` concurrency protection, `evaluate(req, { signal })`, resilient `noul`/`choice`/`score` readers, flagged history helpers, `Diagnostics`, and `StorageEnvelope`.
-- **`src/v4/parsers/`** — Deterministic extraction for scene/clock, cast/relations/chatter, world state, CYOA choices, RPG status/inventory/quests/dice/notices/timeskips, lore/documents/inert artifacts, Phone/Discord/Twitter, and unified turn parsing.
-- **`src/v4/engine/`** — Immutable story memory: character identity & presence, Bond/Spark/Heat caps & locks, world/clock/timeline/threads/seeds/timers, RPG state, lore alternatives, inert prop archives, scoped comms replies, idempotent `reconcileStoryTurn`, and spoiler-safe `buildPublicStoryView`.
-- **`src/v4/storage/`** — Serialized per-chat write queues, rollback checkpoints, backups/restore, v3.2.0 migration, chat recovery (`quick` / `recent` / `full` / `selective`), and `GenerationLifecycleTracker`.
-- **`src/v4/bridge/`** — Two-way live preset bridge with automatic backups, `v1.4.1` (`npc_lives`) detection, and previewable **Merge & Fix Conflicts**.
-- **`src/v4/director/`** — Cache-safe pre-turn interceptor, post-turn pipeline, verified tap-only DC12 choice dice, plus **`focus.ts`**, **`recall.ts`**, **`guardrails.ts`**, **`worldTick.ts`**, and **`chronicle.ts`**.
-- **`src/v4/ui/`** — Incremental mobile-first shell preserving focus, scroll, and composer drafts, with strict HTML escaping across all views.
+The extension opens as a floating, draggable, resizable window over your chat (toggleable in **Settings → Look**):
 
-## Mechanic Ownership
+- **Director** — Your control hub: current scene summary, **Director's Queue** for secret nudges, **Turn Deltas** (what just changed), **Cast Chemistry** snapshot, active **World Pulse** alerts, **Guardrail** warnings, and a spoiler-safe **Previously On…** recap you can copy.
+- **Cast** — Full list of characters, Bond/Spark/Heat meters, moods, forms of address, and a toggle to hide/show temporary background characters.
+- **World** — Timeline, active plot threads (with **Catch-Up** to refresh stale ones), ticking timers & seeds (with **Tidy** to clean clutter), and phone/social history.
+- **Codex** — Saved lore, documents, RPG stats/inventory/quests, and **Tidy Duplicates** for messy lore entries.
+- **Settings** — Organized into 4 sub-tabs:
+  - **AI:** Pick your Decision connection & model, test it, choose **Auto Inject** or **Macro Mode** (`{{weft_director}}`), preview the exact block being sent (**Review Exact Block**), and view the **Recall Retrieval Log**.
+  - **Preset:** Two-way live sync with your Weft preset, **Merge & Fix Conflicts**, and a **Sample Preview** to see how your preset settings affect the prompt.
+  - **Look:** Themes (**Nocturne**, **Aurora**, **Dusk**, **Paper**, plus 9 more), floating button toggle, tab order, touch scrolling mode, and optional **Character Dialogue Colors** (`[spk=Name]...[/spk]` in v1.4.2).
+  - **System:** **Mechanic Ownership**, backups, chat recovery, and diagnostics.
 
-Under **Settings → System → Mechanic Ownership**, the 3 live controls decide whether Weft's preset or Companion handles a mechanic:
-- **Relations (Bond/Spark/Heat)** — `Assisted`/`Managed` lets post-turn Decision AI nudge unspoken meters (respecting locks & `fall_speed`).
-- **Choice Dice** — `Managed` rolls on verified choice taps instead of Weft `dice_mode`.
-- **Surprise Beats** — `Managed` injects grounded `[Surprise Beat]` cues.
+---
 
-## Development & Verification
+## Using the companion preset (v1.4.2)
+
+You don't *have* to switch presets—Weft Companion works with **Weft Slow Burn v1.4.1** and **v1.3.x** as-is.
+
+If you want the tightest integration, import [`presets/Weft-Slow-Burn-v1.4.2-companion.json`](presets/Weft-Slow-Burn-v1.4.2-companion.json) into Lumiverse. Nothing was removed from v1.4.1; it only adds:
+- **Companion Director slot** (`{{weft_director}}`) if you prefer Macro Mode over automatic injection.
+- **Companion Routing (`companion_route`)** so *Intimate Scenes* and *Social Media* are only injected when needed (saves ~3.6k tokens/turn when enabled).
+- **Model Errata (`model_errata`)** optional quick tweaks for Claude, Gemini, DeepSeek, Kimi, or GLM (default: `off`).
+- **Speaker Dialogue Colors (`speaker_tags`)** optional color-coded dialogue per character in chat (display-only; stripped before sending to the AI).
+- **Lower tracker strip depth** (`5 → 2` for World State, `3 → 2` for Relations) to save tokens while keeping the latest example.
+
+---
+
+## Quick setup
+
+1. **Install Weft Companion** in Lumiverse using the release package (`spindle.json`, `dist/`, and `defaults/`), or download the built artifact from the **Actions** tab on GitHub.
+2. **Select your Weft preset** (v1.4.2 Companion, v1.4.1, or v1.3.x).
+3. Open **Settings → AI**, pick your **Connection** and **Model** for the Decision director, and tap **Test Decision Connection**.
+4. *(Optional)* In **Settings → Preset**, run **Merge & Fix Conflicts** to check that your preset settings line up cleanly with the extension.
+
+> **Using LumiBooks?** It works alongside Weft Companion. Keep LumiBooks Codex **off** to use the default **Full** recall mode, or switch Weft Companion to **State only** if you keep Codex on.
+
+---
+
+## Who controls what? (Mechanic Ownership)
+
+Found under **Settings → System → Mechanic Ownership**. These 3 switches decide whether **Weft's preset** or **Weft Companion** handles a job so they don't step on each other:
+
+- **Relations (Bond/Spark/Heat):** Let Companion gently nudge unspoken relationship meters after a turn (respects your locks and `fall_speed`).
+- **Choice Dice:** Let Companion roll verified dice when you tap a choice instead of Weft guessing rolls in prose.
+- **Surprise Beats:** Let Companion inject grounded surprise cues instead of Weft's built-in surprise toggle.
+
+---
+
+## For developers
 
 ```bash
 bun install
-bun run check
-bun run build
+bun run check   # typecheck + all v4 tests
+bun run build   # builds dist/backend.js and dist/frontend.js
 ```
 
-Built bundles: `dist/backend.js` and `dist/frontend.js`. Package `spindle.json`, `dist/`, and `defaults/` for Lumiverse installation (or download the CI artifact from GitHub Actions).
+Package `spindle.json`, `dist/`, and `defaults/` to install in Lumiverse.
