@@ -1,6 +1,10 @@
-# Weft Companion v4.4.0
+# Weft Companion v4.5.0
 
 Native **Lumiverse Spindle** co-GM extension for **Weft Slow Burn v1.4.1** (and backward-compatible with `v1.3.x`). Focused on what the chat bubble does **not** show: memory recall, next-turn steering, offscreen world motion, relationship deltas, and prose guardrails.
+
+## New in 4.5.0
+
+- **Floating chat button & tab:** draggable icon floating over the chat that snaps to the left/right edge, remembers its spot, shows active guardrail badge counts, and opens the full live extension in a floating card (mobile) or draggable floating window (desktop). Toggle in **Settings → Look**.
 
 ## New in 4.4.0
 

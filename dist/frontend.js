@@ -22,8 +22,858 @@ var ICONS = {
   search: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>`,
   bolt: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
   inputAction: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14l-8-4-8 4z"/></svg>`,
-  copy: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`
+  copy: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>`,
+  dock: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="14" y1="4" x2="14" y2="20"/></svg>`,
+  orb: `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h10a2.5 2.5 0 0 1 2.5 2.5v15L12 16l-7.5 4.5z"/><path d="M9 8.5h6M10.5 11.5h3"/></svg>`
 };
+
+// src/v4/ui/themes.ts
+var DARK_METERS = {
+  bond: "#45d093",
+  spark: "#f179ab",
+  heat: "#f59256",
+  hp: "#ef6468",
+  sp: "#eab54c",
+  mp: "#69a9f5",
+  xp: "#a88af5"
+};
+var LIGHT_METERS = {
+  bond: "#167a50",
+  spark: "#b0326a",
+  heat: "#b85116",
+  hp: "#b42b38",
+  sp: "#9a6608",
+  mp: "#1f5fb4",
+  xp: "#5a3ca8"
+};
+var THEME_PALETTES = {
+  nocturne: {
+    id: "nocturne",
+    label: "Nocturne",
+    scheme: "dark",
+    bg: "#0b0e13",
+    bgGlow: "rgba(227, 184, 104, 0.11)",
+    surface: "#12161f",
+    surfaceAlt: "#181d29",
+    surfaceLift: "#212737",
+    border: "rgba(255, 255, 255, 0.08)",
+    borderStrong: "rgba(227, 184, 104, 0.28)",
+    text: "#f3efe7",
+    textDim: "#b8b6ad",
+    textMute: "#7e828f",
+    accent: "#e3b868",
+    accent2: "#c89742",
+    accentSoft: "rgba(227, 184, 104, 0.14)",
+    accentText: "#f5d79b",
+    accentInk: "#151108",
+    ok: "#58d4b0",
+    okSoft: "rgba(88, 212, 176, 0.13)",
+    warn: "#f0ad58",
+    warnSoft: "rgba(240, 173, 88, 0.13)",
+    danger: "#f27474",
+    dangerSoft: "rgba(242, 116, 116, 0.14)",
+    bond: "#58d4b0",
+    spark: "#f28cb1",
+    heat: "#f29d5e",
+    hp: "#ef6c6c",
+    sp: "#e5b96b",
+    mp: "#6eb2f7",
+    xp: "#a898f7"
+  },
+  aurora: {
+    id: "aurora",
+    label: "Aurora",
+    scheme: "dark",
+    bg: "#081014",
+    bgGlow: "rgba(88, 212, 232, 0.12)",
+    surface: "#0e191f",
+    surfaceAlt: "#14232c",
+    surfaceLift: "#1b2e39",
+    border: "rgba(176, 232, 244, 0.09)",
+    borderStrong: "rgba(95, 212, 232, 0.28)",
+    text: "#ebf6f8",
+    textDim: "#9ebbc2",
+    textMute: "#6e8b93",
+    accent: "#5fd4e8",
+    accent2: "#35acc4",
+    accentSoft: "rgba(95, 212, 232, 0.14)",
+    accentText: "#b8f0fa",
+    accentInk: "#04161a",
+    ok: "#5ce0a8",
+    okSoft: "rgba(92, 224, 168, 0.13)",
+    warn: "#f0be5e",
+    warnSoft: "rgba(240, 190, 94, 0.13)",
+    danger: "#f27676",
+    dangerSoft: "rgba(242, 118, 118, 0.14)",
+    ...DARK_METERS
+  },
+  terracotta: {
+    id: "terracotta",
+    label: "Dusk",
+    scheme: "dark",
+    bg: "#120f0d",
+    bgGlow: "rgba(222, 122, 84, 0.12)",
+    surface: "#1a1512",
+    surfaceAlt: "#231c18",
+    surfaceLift: "#2e241f",
+    border: "rgba(244, 212, 192, 0.09)",
+    borderStrong: "rgba(222, 122, 84, 0.3)",
+    text: "#f7f0ea",
+    textDim: "#c5b3a7",
+    textMute: "#8c7a6e",
+    accent: "#e07e57",
+    accent2: "#bd5f3c",
+    accentSoft: "rgba(224, 126, 87, 0.15)",
+    accentText: "#f9c8b3",
+    accentInk: "#1a0b05",
+    ok: "#6dc497",
+    okSoft: "rgba(109, 196, 151, 0.14)",
+    warn: "#eebb5d",
+    warnSoft: "rgba(238, 187, 93, 0.14)",
+    danger: "#f07167",
+    dangerSoft: "rgba(240, 113, 103, 0.15)",
+    ...DARK_METERS
+  },
+  paper: {
+    id: "paper",
+    label: "Paper",
+    scheme: "light",
+    bg: "#f5f1e8",
+    bgGlow: "rgba(184, 74, 45, 0.07)",
+    surface: "#fffdf9",
+    surfaceAlt: "#ede8dd",
+    surfaceLift: "#e3dcd0",
+    border: "rgba(26, 25, 23, 0.1)",
+    borderStrong: "rgba(26, 25, 23, 0.22)",
+    text: "#1a1917",
+    textDim: "#57534e",
+    textMute: "#7d7770",
+    accent: "#b84a2d",
+    accent2: "#94381f",
+    accentSoft: "rgba(184, 74, 45, 0.1)",
+    accentText: "#8a321a",
+    accentInk: "#ffffff",
+    ok: "#167550",
+    okSoft: "rgba(22, 117, 80, 0.1)",
+    warn: "#9c620a",
+    warnSoft: "rgba(156, 98, 10, 0.1)",
+    danger: "#b22e35",
+    dangerSoft: "rgba(178, 46, 53, 0.1)",
+    ...LIGHT_METERS
+  },
+  crimson: {
+    id: "crimson",
+    label: "Crimson",
+    scheme: "dark",
+    bg: "#120a0d",
+    bgGlow: "rgba(196, 62, 92, 0.14)",
+    surface: "#1a1014",
+    surfaceAlt: "#23151b",
+    surfaceLift: "#2c1b22",
+    border: "rgba(244, 166, 184, 0.13)",
+    borderStrong: "rgba(244, 166, 184, 0.28)",
+    text: "#f9eff2",
+    textDim: "#c9adb5",
+    textMute: "#9b7e87",
+    accent: "#d94f6e",
+    accent2: "#b63a57",
+    accentSoft: "rgba(217, 79, 110, 0.16)",
+    accentText: "#ffd1dc",
+    accentInk: "#ffffff",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#f0b454",
+    warnSoft: "rgba(240, 180, 84, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  obsidian: {
+    id: "obsidian",
+    label: "Obsidian",
+    scheme: "dark",
+    bg: "#0b0c0f",
+    bgGlow: "rgba(160, 174, 198, 0.1)",
+    surface: "#13151a",
+    surfaceAlt: "#1b1e25",
+    surfaceLift: "#232730",
+    border: "rgba(255, 255, 255, 0.1)",
+    borderStrong: "rgba(255, 255, 255, 0.24)",
+    text: "#f2f4f8",
+    textDim: "#b3bac7",
+    textMute: "#858d9d",
+    accent: "#a5b1c6",
+    accent2: "#7c889e",
+    accentSoft: "rgba(165, 177, 198, 0.15)",
+    accentText: "#e6ebf4",
+    accentInk: "#0e1014",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#f0b454",
+    warnSoft: "rgba(240, 180, 84, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  amber: {
+    id: "amber",
+    label: "Amber",
+    scheme: "dark",
+    bg: "#120e08",
+    bgGlow: "rgba(217, 147, 53, 0.14)",
+    surface: "#1a140d",
+    surfaceAlt: "#241c12",
+    surfaceLift: "#2e2417",
+    border: "rgba(240, 192, 112, 0.14)",
+    borderStrong: "rgba(240, 192, 112, 0.3)",
+    text: "#faf3e8",
+    textDim: "#ceb99b",
+    textMute: "#9f8a6e",
+    accent: "#dc9536",
+    accent2: "#b67420",
+    accentSoft: "rgba(220, 149, 54, 0.16)",
+    accentText: "#ffe3b8",
+    accentInk: "#171005",
+    ok: "#55d194",
+    okSoft: "rgba(85, 209, 148, 0.14)",
+    warn: "#f2bf57",
+    warnSoft: "rgba(242, 191, 87, 0.15)",
+    danger: "#f07167",
+    dangerSoft: "rgba(240, 113, 103, 0.15)",
+    ...DARK_METERS
+  },
+  emerald: {
+    id: "emerald",
+    label: "Emerald",
+    scheme: "dark",
+    bg: "#09110e",
+    bgGlow: "rgba(56, 178, 122, 0.13)",
+    surface: "#101b16",
+    surfaceAlt: "#16251f",
+    surfaceLift: "#1d3028",
+    border: "rgba(116, 218, 170, 0.13)",
+    borderStrong: "rgba(116, 218, 170, 0.28)",
+    text: "#eef8f3",
+    textDim: "#a8c9b8",
+    textMute: "#7a9b8b",
+    accent: "#3cb37c",
+    accent2: "#288b5e",
+    accentSoft: "rgba(60, 179, 124, 0.16)",
+    accentText: "#c2f2db",
+    accentInk: "#07140e",
+    ok: "#55d89a",
+    okSoft: "rgba(85, 216, 154, 0.15)",
+    warn: "#ebb553",
+    warnSoft: "rgba(235, 181, 83, 0.14)",
+    danger: "#f06f70",
+    dangerSoft: "rgba(240, 111, 112, 0.15)",
+    ...DARK_METERS
+  },
+  cobalt: {
+    id: "cobalt",
+    label: "Cobalt",
+    scheme: "dark",
+    bg: "#090e16",
+    bgGlow: "rgba(78, 139, 230, 0.14)",
+    surface: "#101825",
+    surfaceAlt: "#162133",
+    surfaceLift: "#1e2c42",
+    border: "rgba(140, 184, 248, 0.14)",
+    borderStrong: "rgba(140, 184, 248, 0.28)",
+    text: "#eff4fc",
+    textDim: "#a9bddb",
+    textMute: "#7d92b1",
+    accent: "#5291ed",
+    accent2: "#336cc4",
+    accentSoft: "rgba(82, 145, 237, 0.16)",
+    accentText: "#cce0ff",
+    accentInk: "#071122",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#efb553",
+    warnSoft: "rgba(239, 181, 83, 0.14)",
+    danger: "#f27070",
+    dangerSoft: "rgba(242, 112, 112, 0.15)",
+    ...DARK_METERS
+  },
+  violet: {
+    id: "violet",
+    label: "Violet",
+    scheme: "dark",
+    bg: "#0e0a14",
+    bgGlow: "rgba(154, 110, 227, 0.14)",
+    surface: "#161121",
+    surfaceAlt: "#1f182e",
+    surfaceLift: "#29203b",
+    border: "rgba(196, 166, 250, 0.14)",
+    borderStrong: "rgba(196, 166, 250, 0.28)",
+    text: "#f4f0fc",
+    textDim: "#c1b0db",
+    textMute: "#9180ad",
+    accent: "#9f74e8",
+    accent2: "#7d51c9",
+    accentSoft: "rgba(159, 116, 232, 0.16)",
+    accentText: "#e3d4ff",
+    accentInk: "#ffffff",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#efb553",
+    warnSoft: "rgba(239, 181, 83, 0.14)",
+    danger: "#f26e80",
+    dangerSoft: "rgba(242, 110, 128, 0.15)",
+    ...DARK_METERS
+  },
+  rose: {
+    id: "rose",
+    label: "Rose",
+    scheme: "dark",
+    bg: "#140a10",
+    bgGlow: "rgba(223, 111, 158, 0.14)",
+    surface: "#1d1018",
+    surfaceAlt: "#271620",
+    surfaceLift: "#321d2a",
+    border: "rgba(248, 174, 206, 0.14)",
+    borderStrong: "rgba(248, 174, 206, 0.28)",
+    text: "#fbf0f5",
+    textDim: "#d0adb9",
+    textMute: "#9f7c8a",
+    accent: "#e36d9e",
+    accent2: "#bd4a7b",
+    accentSoft: "rgba(227, 109, 158, 0.16)",
+    accentText: "#ffd4e7",
+    accentInk: "#1d0610",
+    ok: "#50d295",
+    okSoft: "rgba(80, 210, 149, 0.14)",
+    warn: "#f0b657",
+    warnSoft: "rgba(240, 182, 87, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  slate: {
+    id: "slate",
+    label: "Slate",
+    scheme: "dark",
+    bg: "#0b1015",
+    bgGlow: "rgba(111, 150, 184, 0.13)",
+    surface: "#121a22",
+    surfaceAlt: "#1a2530",
+    surfaceLift: "#22303e",
+    border: "rgba(166, 192, 214, 0.14)",
+    borderStrong: "rgba(166, 192, 214, 0.28)",
+    text: "#eff4f8",
+    textDim: "#a7bacb",
+    textMute: "#7b8f9f",
+    accent: "#709cc2",
+    accent2: "#4d789e",
+    accentSoft: "rgba(112, 156, 194, 0.17)",
+    accentText: "#d3e8f9",
+    accentInk: "#071018",
+    ok: "#50d093",
+    okSoft: "rgba(80, 208, 147, 0.14)",
+    warn: "#ebb553",
+    warnSoft: "rgba(235, 181, 83, 0.14)",
+    danger: "#f0706c",
+    dangerSoft: "rgba(240, 112, 108, 0.15)",
+    ...DARK_METERS
+  },
+  ivory: {
+    id: "ivory",
+    label: "Ivory",
+    scheme: "light",
+    bg: "#f4efe8",
+    bgGlow: "rgba(166, 58, 82, 0.08)",
+    surface: "#ffffff",
+    surfaceAlt: "#f0eae1",
+    surfaceLift: "#e6dfd4",
+    border: "rgba(74, 48, 52, 0.14)",
+    borderStrong: "rgba(74, 48, 52, 0.28)",
+    text: "#221619",
+    textDim: "#5d494e",
+    textMute: "#7e696f",
+    accent: "#a8324d",
+    accent2: "#832238",
+    accentSoft: "rgba(168, 50, 77, 0.1)",
+    accentText: "#7a1d33",
+    accentInk: "#ffffff",
+    ok: "#157347",
+    okSoft: "rgba(21, 115, 71, 0.1)",
+    warn: "#935a08",
+    warnSoft: "rgba(147, 90, 8, 0.11)",
+    danger: "#a8242b",
+    dangerSoft: "rgba(168, 36, 43, 0.1)",
+    ...LIGHT_METERS
+  }
+};
+function themeStyleVars(theme) {
+  const p = THEME_PALETTES[theme] ?? THEME_PALETTES.nocturne;
+  return [
+    `color-scheme:${p.scheme}`,
+    `--wc-bg:${p.bg}`,
+    `--wc-bg-glow:${p.bgGlow}`,
+    `--wc-surface:${p.surface}`,
+    `--wc-surface-alt:${p.surfaceAlt}`,
+    `--wc-surface-lift:${p.surfaceLift}`,
+    `--wc-border:${p.border}`,
+    `--wc-border-strong:${p.borderStrong}`,
+    `--wc-text:${p.text}`,
+    `--wc-text-dim:${p.textDim}`,
+    `--wc-text-mute:${p.textMute}`,
+    `--wc-accent:${p.accent}`,
+    `--wc-accent-2:${p.accent2}`,
+    `--wc-accent-soft:${p.accentSoft}`,
+    `--wc-accent-text:${p.accentText}`,
+    `--wc-accent-ink:${p.accentInk}`,
+    `--wc-ok:${p.ok}`,
+    `--wc-ok-soft:${p.okSoft}`,
+    `--wc-warn:${p.warn}`,
+    `--wc-warn-soft:${p.warnSoft}`,
+    `--wc-danger:${p.danger}`,
+    `--wc-danger-soft:${p.dangerSoft}`,
+    `--wc-bond:${p.bond}`,
+    `--wc-spark:${p.spark}`,
+    `--wc-heat:${p.heat}`,
+    `--wc-hp:${p.hp}`,
+    `--wc-sp:${p.sp}`,
+    `--wc-mp:${p.mp}`,
+    `--wc-xp:${p.xp}`
+  ].join(";");
+}
+
+// src/v4/ui/floating.ts
+var FLOAT_ROOT_ID = "weft-companion-float-root";
+var POS_STORAGE_KEY = "weft_companion_fab_pos_v1";
+var WIN_STORAGE_KEY = "weft_companion_float_win_v1";
+var FAB_SIZE = 48;
+var EDGE_MARGIN = 14;
+var DRAG_THRESHOLD = 6;
+var MOBILE_BREAKPOINT = 640;
+function readUiScale() {
+  if (typeof window === "undefined")
+    return 1;
+  const raw = window.getComputedStyle(document.documentElement).getPropertyValue("--lumiverse-ui-scale");
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+}
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+function loadJson(key) {
+  try {
+    if (typeof localStorage === "undefined")
+      return null;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+function saveJson(key, value) {
+  try {
+    if (typeof localStorage === "undefined")
+      return;
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+class WeftFloatingLauncher {
+  shell;
+  drawerRoot;
+  onOpenCb;
+  onDockCb;
+  rootEl = null;
+  backdropEl = null;
+  winEl = null;
+  winHeadEl = null;
+  winTitleMetaEl = null;
+  winBodyEl = null;
+  fabEl = null;
+  fabIconEl = null;
+  fabBadgeEl = null;
+  placeholderEl = null;
+  isOpen = false;
+  enabled = true;
+  theme = "nocturne";
+  fabPos = { side: "right", topRatio: 0.72 };
+  winPos = null;
+  fabDrag = null;
+  winDrag = null;
+  suppressNextClick = false;
+  destroyed = false;
+  constructor(opts) {
+    this.shell = opts.shell;
+    this.drawerRoot = opts.drawerRoot;
+    this.onOpenCb = opts.onOpen;
+    this.onDockCb = opts.onDockToDrawer;
+    if (typeof document === "undefined" || typeof window === "undefined" || !document.body) {
+      return;
+    }
+    const savedFab = loadJson(POS_STORAGE_KEY);
+    if (savedFab && (savedFab.side === "left" || savedFab.side === "right") && typeof savedFab.topRatio === "number" && Number.isFinite(savedFab.topRatio)) {
+      this.fabPos = { side: savedFab.side, topRatio: clamp(savedFab.topRatio, 0.08, 0.9) };
+    }
+    const savedWin = loadJson(WIN_STORAGE_KEY);
+    if (savedWin && Number.isFinite(savedWin.left) && Number.isFinite(savedWin.top)) {
+      this.winPos = { left: savedWin.left, top: savedWin.top };
+    }
+    document.getElementById(FLOAT_ROOT_ID)?.remove();
+    const rootEl = document.createElement("div");
+    rootEl.id = FLOAT_ROOT_ID;
+    rootEl.className = "wc-float-root";
+    rootEl.setAttribute("style", themeStyleVars(this.theme));
+    const backdropEl = document.createElement("div");
+    backdropEl.className = "wc-float-backdrop";
+    backdropEl.hidden = true;
+    backdropEl.addEventListener("click", this.handleBackdropClick);
+    const winEl = document.createElement("div");
+    winEl.className = "wc-float-win";
+    winEl.setAttribute("role", "dialog");
+    winEl.setAttribute("aria-label", "Weft Companion");
+    winEl.hidden = true;
+    const winHeadEl = document.createElement("div");
+    winHeadEl.className = "wc-float-head";
+    winHeadEl.innerHTML = `
+      <span class="wc-float-brand">
+        <span class="wc-float-grip" aria-hidden="true"></span>
+        <span class="wc-float-title">Weft Companion</span>
+        <span class="wc-float-meta"></span>
+      </span>
+      <span class="wc-float-actions">
+        <button class="wc-float-btn" type="button" data-float-action="dock" title="Open in drawer" aria-label="Dock into sidebar drawer">${ICONS.dock}</button>
+        <button class="wc-float-btn" type="button" data-float-action="close" title="Close floating tab" aria-label="Close floating tab">${ICONS.close}</button>
+      </span>
+    `;
+    const winTitleMetaEl = winHeadEl.querySelector(".wc-float-meta");
+    winHeadEl.addEventListener("click", this.handleHeadClick);
+    winHeadEl.addEventListener("pointerdown", this.handleWinPointerDown);
+    winHeadEl.addEventListener("pointermove", this.handleWinPointerMove);
+    winHeadEl.addEventListener("pointerup", this.handleWinPointerUp);
+    winHeadEl.addEventListener("pointercancel", this.handleWinPointerUp);
+    const winBodyEl = document.createElement("div");
+    winBodyEl.className = "wc-float-body";
+    winEl.append(winHeadEl, winBodyEl);
+    const fabEl = document.createElement("button");
+    fabEl.type = "button";
+    fabEl.className = "wc-fab";
+    fabEl.setAttribute("aria-label", "Toggle Weft Companion floating tab");
+    fabEl.setAttribute("aria-expanded", "false");
+    fabEl.setAttribute("title", "Weft Companion (drag to move)");
+    const fabIconEl = document.createElement("span");
+    fabIconEl.className = "wc-fab-ico";
+    fabIconEl.innerHTML = ICONS.orb;
+    const fabBadgeEl = document.createElement("span");
+    fabBadgeEl.className = "wc-fab-badge";
+    fabBadgeEl.hidden = true;
+    fabEl.append(fabIconEl, fabBadgeEl);
+    fabEl.addEventListener("click", this.handleFabClick);
+    fabEl.addEventListener("pointerdown", this.handleFabPointerDown);
+    fabEl.addEventListener("pointermove", this.handleFabPointerMove);
+    fabEl.addEventListener("pointerup", this.handleFabPointerUp);
+    fabEl.addEventListener("pointercancel", this.handleFabPointerUp);
+    const placeholderEl = document.createElement("div");
+    placeholderEl.className = "wc-float-placeholder";
+    placeholderEl.innerHTML = `
+      <span class="wc-float-placeholder-title">Open in floating mode</span>
+      <span class="wc-float-placeholder-sub">Weft Companion is currently floating over the chat.</span>
+      <button class="wc-float-placeholder-btn" type="button">Dock here</button>
+    `;
+    placeholderEl.querySelector("button")?.addEventListener("click", () => {
+      this.close({ dock: true });
+    });
+    rootEl.append(backdropEl, winEl, fabEl);
+    document.body.appendChild(rootEl);
+    this.rootEl = rootEl;
+    this.backdropEl = backdropEl;
+    this.winEl = winEl;
+    this.winHeadEl = winHeadEl;
+    this.winTitleMetaEl = winTitleMetaEl;
+    this.winBodyEl = winBodyEl;
+    this.fabEl = fabEl;
+    this.fabIconEl = fabIconEl;
+    this.fabBadgeEl = fabBadgeEl;
+    this.placeholderEl = placeholderEl;
+    window.addEventListener("resize", this.handleViewportChange, { passive: true });
+    window.addEventListener("keydown", this.handleKeyDown);
+    window.visualViewport?.addEventListener("resize", this.handleViewportChange, { passive: true });
+    this.applyFabPosition();
+  }
+  getViewportLayout() {
+    const scale = readUiScale();
+    const width = Math.max(280, Math.floor((window.innerWidth || 0) / scale));
+    const vhRaw = window.visualViewport?.height ?? window.innerHeight ?? 0;
+    const height = Math.max(320, Math.floor(Math.max(window.innerHeight || 0, vhRaw) / scale));
+    return { width, height, isMobile: width <= MOBILE_BREAKPOINT, scale };
+  }
+  applyFabPosition() {
+    if (!this.fabEl)
+      return;
+    const vp = this.getViewportLayout();
+    const maxTop = Math.max(EDGE_MARGIN, vp.height - FAB_SIZE - 88);
+    const minTop = Math.max(EDGE_MARGIN, 56);
+    const top = clamp(Math.round(vp.height * this.fabPos.topRatio), minTop, maxTop);
+    const left = this.fabPos.side === "left" ? EDGE_MARGIN : Math.max(EDGE_MARGIN, vp.width - FAB_SIZE - EDGE_MARGIN);
+    this.fabEl.style.left = `${left}px`;
+    this.fabEl.style.top = `${top}px`;
+    this.fabEl.dataset.side = this.fabPos.side;
+  }
+  applyWinPosition() {
+    if (!this.winEl)
+      return;
+    const vp = this.getViewportLayout();
+    if (vp.isMobile) {
+      this.winEl.classList.remove("desktop");
+      this.winEl.classList.add("mobile");
+      this.winEl.style.left = "";
+      this.winEl.style.top = "";
+      this.winEl.style.width = "";
+      this.winEl.style.height = "";
+      return;
+    }
+    this.winEl.classList.remove("mobile");
+    this.winEl.classList.add("desktop");
+    const width = Math.min(404, vp.width - EDGE_MARGIN * 2);
+    const height = Math.min(680, Math.max(420, vp.height - 96));
+    let left = this.winPos?.left ?? (this.fabPos.side === "left" ? EDGE_MARGIN : vp.width - width - EDGE_MARGIN);
+    let top = this.winPos?.top ?? Math.max(56, vp.height - height - 76);
+    left = clamp(Math.round(left), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.width - width - EDGE_MARGIN));
+    top = clamp(Math.round(top), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.height - height - EDGE_MARGIN));
+    this.winEl.style.width = `${width}px`;
+    this.winEl.style.height = `${height}px`;
+    this.winEl.style.left = `${left}px`;
+    this.winEl.style.top = `${top}px`;
+  }
+  update(payload) {
+    if (this.destroyed || !this.rootEl || !this.fabEl || !this.fabBadgeEl)
+      return;
+    this.theme = payload.config.theme;
+    this.rootEl.setAttribute("style", themeStyleVars(this.theme));
+    const show = payload.config.floatingButton !== false;
+    this.enabled = show;
+    this.fabEl.hidden = !show;
+    if (!show && this.isOpen) {
+      this.close({ dock: true });
+    }
+    const flagCount = payload.auditFlags.filter((f) => !f.dismissed).length;
+    if (flagCount > 0) {
+      this.fabBadgeEl.textContent = flagCount > 9 ? "9+" : String(flagCount);
+      this.fabBadgeEl.hidden = false;
+    } else {
+      this.fabBadgeEl.hidden = true;
+    }
+    if (this.winTitleMetaEl) {
+      const turn = payload.publicView?.turn ?? 0;
+      this.winTitleMetaEl.textContent = `T${turn}`;
+    }
+  }
+  toggle() {
+    if (this.isOpen) {
+      this.close({ dock: true });
+    } else {
+      this.open();
+    }
+  }
+  open() {
+    if (this.destroyed || this.isOpen || !this.winEl || !this.winBodyEl || !this.backdropEl || !this.fabEl) {
+      return;
+    }
+    this.isOpen = true;
+    this.rootEl?.classList.add("open");
+    const vp = this.getViewportLayout();
+    this.backdropEl.hidden = !vp.isMobile;
+    this.winEl.hidden = false;
+    this.applyWinPosition();
+    if (this.drawerRoot && this.placeholderEl) {
+      this.drawerRoot.appendChild(this.placeholderEl);
+    }
+    this.shell.dockInto(this.winBodyEl, "floating");
+    this.fabEl.classList.add("active");
+    this.fabEl.setAttribute("aria-expanded", "true");
+    if (this.fabIconEl)
+      this.fabIconEl.innerHTML = ICONS.close;
+    this.onOpenCb?.();
+  }
+  close(opts) {
+    if (this.destroyed || !this.isOpen || !this.winEl || !this.backdropEl || !this.fabEl)
+      return;
+    this.isOpen = false;
+    this.rootEl?.classList.remove("open");
+    this.winEl.hidden = true;
+    this.backdropEl.hidden = true;
+    this.fabEl.classList.remove("active");
+    this.fabEl.setAttribute("aria-expanded", "false");
+    if (this.fabIconEl)
+      this.fabIconEl.innerHTML = ICONS.orb;
+    if (opts?.dock !== false && this.drawerRoot) {
+      this.placeholderEl?.remove();
+      this.shell.dockInto(this.drawerRoot, "drawer");
+    }
+  }
+  isFloatingOpen() {
+    return this.isOpen;
+  }
+  destroy() {
+    this.destroyed = true;
+    if (this.isOpen) {
+      this.close({ dock: true });
+    }
+    this.placeholderEl?.remove();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this.handleViewportChange);
+      window.removeEventListener("keydown", this.handleKeyDown);
+      window.visualViewport?.removeEventListener("resize", this.handleViewportChange);
+    }
+    this.backdropEl?.removeEventListener("click", this.handleBackdropClick);
+    this.winHeadEl?.removeEventListener("click", this.handleHeadClick);
+    this.winHeadEl?.removeEventListener("pointerdown", this.handleWinPointerDown);
+    this.winHeadEl?.removeEventListener("pointermove", this.handleWinPointerMove);
+    this.winHeadEl?.removeEventListener("pointerup", this.handleWinPointerUp);
+    this.winHeadEl?.removeEventListener("pointercancel", this.handleWinPointerUp);
+    this.fabEl?.removeEventListener("click", this.handleFabClick);
+    this.fabEl?.removeEventListener("pointerdown", this.handleFabPointerDown);
+    this.fabEl?.removeEventListener("pointermove", this.handleFabPointerMove);
+    this.fabEl?.removeEventListener("pointerup", this.handleFabPointerUp);
+    this.fabEl?.removeEventListener("pointercancel", this.handleFabPointerUp);
+    this.rootEl?.remove();
+  }
+  handleViewportChange = () => {
+    if (this.destroyed)
+      return;
+    if (this.enabled)
+      this.applyFabPosition();
+    if (this.isOpen && this.backdropEl) {
+      const vp = this.getViewportLayout();
+      this.backdropEl.hidden = !vp.isMobile;
+      this.applyWinPosition();
+      this.shell.scheduleMeasure();
+    }
+  };
+  handleKeyDown = (event) => {
+    if (event.key === "Escape" && this.isOpen) {
+      this.close({ dock: true });
+    }
+  };
+  handleBackdropClick = () => {
+    this.close({ dock: true });
+  };
+  handleHeadClick = (event) => {
+    const target = event.target;
+    const btn = target?.closest("[data-float-action]");
+    if (!btn)
+      return;
+    const action = btn.dataset.floatAction;
+    if (action === "close") {
+      this.close({ dock: true });
+    } else if (action === "dock") {
+      this.close({ dock: true });
+      this.onDockCb?.();
+    }
+  };
+  handleFabClick = () => {
+    if (this.suppressNextClick) {
+      this.suppressNextClick = false;
+      return;
+    }
+    this.toggle();
+  };
+  handleFabPointerDown = (event) => {
+    if (!this.fabEl || event.button !== 0)
+      return;
+    const scale = readUiScale();
+    const rect = this.fabEl.getBoundingClientRect();
+    this.fabDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX / scale,
+      startY: event.clientY / scale,
+      originLeft: rect.left / scale,
+      originTop: rect.top / scale,
+      moved: false
+    };
+    this.fabEl.setPointerCapture?.(event.pointerId);
+  };
+  handleFabPointerMove = (event) => {
+    if (!this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId)
+      return;
+    const scale = readUiScale();
+    const dx = event.clientX / scale - this.fabDrag.startX;
+    const dy = event.clientY / scale - this.fabDrag.startY;
+    if (!this.fabDrag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD)
+      return;
+    this.fabDrag.moved = true;
+    this.fabEl.classList.add("dragging");
+    const vp = this.getViewportLayout();
+    const left = clamp(this.fabDrag.originLeft + dx, EDGE_MARGIN, vp.width - FAB_SIZE - EDGE_MARGIN);
+    const top = clamp(this.fabDrag.originTop + dy, EDGE_MARGIN, vp.height - FAB_SIZE - EDGE_MARGIN);
+    this.fabEl.style.left = `${Math.round(left)}px`;
+    this.fabEl.style.top = `${Math.round(top)}px`;
+  };
+  handleFabPointerUp = (event) => {
+    if (!this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId)
+      return;
+    const drag = this.fabDrag;
+    this.fabDrag = null;
+    this.fabEl.releasePointerCapture?.(event.pointerId);
+    this.fabEl.classList.remove("dragging");
+    if (drag.moved) {
+      this.suppressNextClick = true;
+      const scale = readUiScale();
+      const rect = this.fabEl.getBoundingClientRect();
+      const vp = this.getViewportLayout();
+      const centerX = rect.left / scale + FAB_SIZE / 2;
+      this.fabPos = {
+        side: centerX < vp.width / 2 ? "left" : "right",
+        topRatio: clamp(rect.top / scale / vp.height, 0.08, 0.9)
+      };
+      saveJson(POS_STORAGE_KEY, this.fabPos);
+      this.applyFabPosition();
+    }
+  };
+  handleWinPointerDown = (event) => {
+    if (!this.winEl || !this.winHeadEl || event.button !== 0)
+      return;
+    const target = event.target;
+    if (target?.closest("[data-float-action]"))
+      return;
+    const vp = this.getViewportLayout();
+    if (vp.isMobile)
+      return;
+    const rect = this.winEl.getBoundingClientRect();
+    this.winDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX / vp.scale,
+      startY: event.clientY / vp.scale,
+      originLeft: rect.left / vp.scale,
+      originTop: rect.top / vp.scale
+    };
+    this.winHeadEl.setPointerCapture?.(event.pointerId);
+    this.winEl.classList.add("dragging");
+  };
+  handleWinPointerMove = (event) => {
+    if (!this.winEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
+      return;
+    const vp = this.getViewportLayout();
+    const dx = event.clientX / vp.scale - this.winDrag.startX;
+    const dy = event.clientY / vp.scale - this.winDrag.startY;
+    const rect = this.winEl.getBoundingClientRect();
+    const w = rect.width / vp.scale;
+    const h = rect.height / vp.scale;
+    const left = clamp(Math.round(this.winDrag.originLeft + dx), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.width - w - EDGE_MARGIN));
+    const top = clamp(Math.round(this.winDrag.originTop + dy), EDGE_MARGIN, Math.max(EDGE_MARGIN, vp.height - h - EDGE_MARGIN));
+    this.winEl.style.left = `${left}px`;
+    this.winEl.style.top = `${top}px`;
+    this.winPos = { left, top };
+  };
+  handleWinPointerUp = (event) => {
+    if (!this.winEl || !this.winHeadEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
+      return;
+    this.winDrag = null;
+    this.winHeadEl.releasePointerCapture?.(event.pointerId);
+    this.winEl.classList.remove("dragging");
+    if (this.winPos) {
+      saveJson(WIN_STORAGE_KEY, this.winPos);
+    }
+  };
+}
 
 // src/v4/runtime/config.ts
 var COMPANION_THEMES = [
@@ -1162,422 +2012,259 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
 }
 
 @media (forced-colors: active){
-  .wc-tile,.wc-metric,.wc-btn,.wc-chip,.wc-tag,.wc-nav-btn.active{border:1px solid CanvasText;}
-}
-`;
+  .wc-tile,.wc-metric,.wc-btn,.wc-chip,.wc-tag,.wc-nav-btn.active,.wc-fab,.wc-float-win{border:1px solid CanvasText;}
 }
 
-// src/v4/ui/themes.ts
-var DARK_METERS = {
-  bond: "#45d093",
-  spark: "#f179ab",
-  heat: "#f59256",
-  hp: "#ef6468",
-  sp: "#eab54c",
-  mp: "#69a9f5",
-  xp: "#a88af5"
-};
-var LIGHT_METERS = {
-  bond: "#167a50",
-  spark: "#b0326a",
-  heat: "#b85116",
-  hp: "#b42b38",
-  sp: "#9a6608",
-  mp: "#1f5fb4",
-  xp: "#5a3ca8"
-};
-var THEME_PALETTES = {
-  nocturne: {
-    id: "nocturne",
-    label: "Nocturne",
-    scheme: "dark",
-    bg: "#0b0e13",
-    bgGlow: "rgba(227, 184, 104, 0.11)",
-    surface: "#12161f",
-    surfaceAlt: "#181d29",
-    surfaceLift: "#212737",
-    border: "rgba(255, 255, 255, 0.08)",
-    borderStrong: "rgba(227, 184, 104, 0.28)",
-    text: "#f3efe7",
-    textDim: "#b8b6ad",
-    textMute: "#7e828f",
-    accent: "#e3b868",
-    accent2: "#c89742",
-    accentSoft: "rgba(227, 184, 104, 0.14)",
-    accentText: "#f5d79b",
-    accentInk: "#151108",
-    ok: "#58d4b0",
-    okSoft: "rgba(88, 212, 176, 0.13)",
-    warn: "#f0ad58",
-    warnSoft: "rgba(240, 173, 88, 0.13)",
-    danger: "#f27474",
-    dangerSoft: "rgba(242, 116, 116, 0.14)",
-    bond: "#58d4b0",
-    spark: "#f28cb1",
-    heat: "#f29d5e",
-    hp: "#ef6c6c",
-    sp: "#e5b96b",
-    mp: "#6eb2f7",
-    xp: "#a898f7"
-  },
-  aurora: {
-    id: "aurora",
-    label: "Aurora",
-    scheme: "dark",
-    bg: "#081014",
-    bgGlow: "rgba(88, 212, 232, 0.12)",
-    surface: "#0e191f",
-    surfaceAlt: "#14232c",
-    surfaceLift: "#1b2e39",
-    border: "rgba(176, 232, 244, 0.09)",
-    borderStrong: "rgba(95, 212, 232, 0.28)",
-    text: "#ebf6f8",
-    textDim: "#9ebbc2",
-    textMute: "#6e8b93",
-    accent: "#5fd4e8",
-    accent2: "#35acc4",
-    accentSoft: "rgba(95, 212, 232, 0.14)",
-    accentText: "#b8f0fa",
-    accentInk: "#04161a",
-    ok: "#5ce0a8",
-    okSoft: "rgba(92, 224, 168, 0.13)",
-    warn: "#f0be5e",
-    warnSoft: "rgba(240, 190, 94, 0.13)",
-    danger: "#f27676",
-    dangerSoft: "rgba(242, 118, 118, 0.14)",
-    ...DARK_METERS
-  },
-  terracotta: {
-    id: "terracotta",
-    label: "Dusk",
-    scheme: "dark",
-    bg: "#120f0d",
-    bgGlow: "rgba(222, 122, 84, 0.12)",
-    surface: "#1a1512",
-    surfaceAlt: "#231c18",
-    surfaceLift: "#2e241f",
-    border: "rgba(244, 212, 192, 0.09)",
-    borderStrong: "rgba(222, 122, 84, 0.3)",
-    text: "#f7f0ea",
-    textDim: "#c5b3a7",
-    textMute: "#8c7a6e",
-    accent: "#e07e57",
-    accent2: "#bd5f3c",
-    accentSoft: "rgba(224, 126, 87, 0.15)",
-    accentText: "#f9c8b3",
-    accentInk: "#1a0b05",
-    ok: "#6dc497",
-    okSoft: "rgba(109, 196, 151, 0.14)",
-    warn: "#eebb5d",
-    warnSoft: "rgba(238, 187, 93, 0.14)",
-    danger: "#f07167",
-    dangerSoft: "rgba(240, 113, 103, 0.15)",
-    ...DARK_METERS
-  },
-  paper: {
-    id: "paper",
-    label: "Paper",
-    scheme: "light",
-    bg: "#f5f1e8",
-    bgGlow: "rgba(184, 74, 45, 0.07)",
-    surface: "#fffdf9",
-    surfaceAlt: "#ede8dd",
-    surfaceLift: "#e3dcd0",
-    border: "rgba(26, 25, 23, 0.1)",
-    borderStrong: "rgba(26, 25, 23, 0.22)",
-    text: "#1a1917",
-    textDim: "#57534e",
-    textMute: "#7d7770",
-    accent: "#b84a2d",
-    accent2: "#94381f",
-    accentSoft: "rgba(184, 74, 45, 0.1)",
-    accentText: "#8a321a",
-    accentInk: "#ffffff",
-    ok: "#167550",
-    okSoft: "rgba(22, 117, 80, 0.1)",
-    warn: "#9c620a",
-    warnSoft: "rgba(156, 98, 10, 0.1)",
-    danger: "#b22e35",
-    dangerSoft: "rgba(178, 46, 53, 0.1)",
-    ...LIGHT_METERS
-  },
-  crimson: {
-    id: "crimson",
-    label: "Crimson",
-    scheme: "dark",
-    bg: "#120a0d",
-    bgGlow: "rgba(196, 62, 92, 0.14)",
-    surface: "#1a1014",
-    surfaceAlt: "#23151b",
-    surfaceLift: "#2c1b22",
-    border: "rgba(244, 166, 184, 0.13)",
-    borderStrong: "rgba(244, 166, 184, 0.28)",
-    text: "#f9eff2",
-    textDim: "#c9adb5",
-    textMute: "#9b7e87",
-    accent: "#d94f6e",
-    accent2: "#b63a57",
-    accentSoft: "rgba(217, 79, 110, 0.16)",
-    accentText: "#ffd1dc",
-    accentInk: "#ffffff",
-    ok: "#4cd495",
-    okSoft: "rgba(76, 212, 149, 0.14)",
-    warn: "#f0b454",
-    warnSoft: "rgba(240, 180, 84, 0.14)",
-    danger: "#f26b6e",
-    dangerSoft: "rgba(242, 107, 110, 0.15)",
-    ...DARK_METERS
-  },
-  obsidian: {
-    id: "obsidian",
-    label: "Obsidian",
-    scheme: "dark",
-    bg: "#0b0c0f",
-    bgGlow: "rgba(160, 174, 198, 0.1)",
-    surface: "#13151a",
-    surfaceAlt: "#1b1e25",
-    surfaceLift: "#232730",
-    border: "rgba(255, 255, 255, 0.1)",
-    borderStrong: "rgba(255, 255, 255, 0.24)",
-    text: "#f2f4f8",
-    textDim: "#b3bac7",
-    textMute: "#858d9d",
-    accent: "#a5b1c6",
-    accent2: "#7c889e",
-    accentSoft: "rgba(165, 177, 198, 0.15)",
-    accentText: "#e6ebf4",
-    accentInk: "#0e1014",
-    ok: "#4cd495",
-    okSoft: "rgba(76, 212, 149, 0.14)",
-    warn: "#f0b454",
-    warnSoft: "rgba(240, 180, 84, 0.14)",
-    danger: "#f26b6e",
-    dangerSoft: "rgba(242, 107, 110, 0.15)",
-    ...DARK_METERS
-  },
-  amber: {
-    id: "amber",
-    label: "Amber",
-    scheme: "dark",
-    bg: "#120e08",
-    bgGlow: "rgba(217, 147, 53, 0.14)",
-    surface: "#1a140d",
-    surfaceAlt: "#241c12",
-    surfaceLift: "#2e2417",
-    border: "rgba(240, 192, 112, 0.14)",
-    borderStrong: "rgba(240, 192, 112, 0.3)",
-    text: "#faf3e8",
-    textDim: "#ceb99b",
-    textMute: "#9f8a6e",
-    accent: "#dc9536",
-    accent2: "#b67420",
-    accentSoft: "rgba(220, 149, 54, 0.16)",
-    accentText: "#ffe3b8",
-    accentInk: "#171005",
-    ok: "#55d194",
-    okSoft: "rgba(85, 209, 148, 0.14)",
-    warn: "#f2bf57",
-    warnSoft: "rgba(242, 191, 87, 0.15)",
-    danger: "#f07167",
-    dangerSoft: "rgba(240, 113, 103, 0.15)",
-    ...DARK_METERS
-  },
-  emerald: {
-    id: "emerald",
-    label: "Emerald",
-    scheme: "dark",
-    bg: "#09110e",
-    bgGlow: "rgba(56, 178, 122, 0.13)",
-    surface: "#101b16",
-    surfaceAlt: "#16251f",
-    surfaceLift: "#1d3028",
-    border: "rgba(116, 218, 170, 0.13)",
-    borderStrong: "rgba(116, 218, 170, 0.28)",
-    text: "#eef8f3",
-    textDim: "#a8c9b8",
-    textMute: "#7a9b8b",
-    accent: "#3cb37c",
-    accent2: "#288b5e",
-    accentSoft: "rgba(60, 179, 124, 0.16)",
-    accentText: "#c2f2db",
-    accentInk: "#07140e",
-    ok: "#55d89a",
-    okSoft: "rgba(85, 216, 154, 0.15)",
-    warn: "#ebb553",
-    warnSoft: "rgba(235, 181, 83, 0.14)",
-    danger: "#f06f70",
-    dangerSoft: "rgba(240, 111, 112, 0.15)",
-    ...DARK_METERS
-  },
-  cobalt: {
-    id: "cobalt",
-    label: "Cobalt",
-    scheme: "dark",
-    bg: "#090e16",
-    bgGlow: "rgba(78, 139, 230, 0.14)",
-    surface: "#101825",
-    surfaceAlt: "#162133",
-    surfaceLift: "#1e2c42",
-    border: "rgba(140, 184, 248, 0.14)",
-    borderStrong: "rgba(140, 184, 248, 0.28)",
-    text: "#eff4fc",
-    textDim: "#a9bddb",
-    textMute: "#7d92b1",
-    accent: "#5291ed",
-    accent2: "#336cc4",
-    accentSoft: "rgba(82, 145, 237, 0.16)",
-    accentText: "#cce0ff",
-    accentInk: "#071122",
-    ok: "#4cd495",
-    okSoft: "rgba(76, 212, 149, 0.14)",
-    warn: "#efb553",
-    warnSoft: "rgba(239, 181, 83, 0.14)",
-    danger: "#f27070",
-    dangerSoft: "rgba(242, 112, 112, 0.15)",
-    ...DARK_METERS
-  },
-  violet: {
-    id: "violet",
-    label: "Violet",
-    scheme: "dark",
-    bg: "#0e0a14",
-    bgGlow: "rgba(154, 110, 227, 0.14)",
-    surface: "#161121",
-    surfaceAlt: "#1f182e",
-    surfaceLift: "#29203b",
-    border: "rgba(196, 166, 250, 0.14)",
-    borderStrong: "rgba(196, 166, 250, 0.28)",
-    text: "#f4f0fc",
-    textDim: "#c1b0db",
-    textMute: "#9180ad",
-    accent: "#9f74e8",
-    accent2: "#7d51c9",
-    accentSoft: "rgba(159, 116, 232, 0.16)",
-    accentText: "#e3d4ff",
-    accentInk: "#ffffff",
-    ok: "#4cd495",
-    okSoft: "rgba(76, 212, 149, 0.14)",
-    warn: "#efb553",
-    warnSoft: "rgba(239, 181, 83, 0.14)",
-    danger: "#f26e80",
-    dangerSoft: "rgba(242, 110, 128, 0.15)",
-    ...DARK_METERS
-  },
-  rose: {
-    id: "rose",
-    label: "Rose",
-    scheme: "dark",
-    bg: "#140a10",
-    bgGlow: "rgba(223, 111, 158, 0.14)",
-    surface: "#1d1018",
-    surfaceAlt: "#271620",
-    surfaceLift: "#321d2a",
-    border: "rgba(248, 174, 206, 0.14)",
-    borderStrong: "rgba(248, 174, 206, 0.28)",
-    text: "#fbf0f5",
-    textDim: "#d0adb9",
-    textMute: "#9f7c8a",
-    accent: "#e36d9e",
-    accent2: "#bd4a7b",
-    accentSoft: "rgba(227, 109, 158, 0.16)",
-    accentText: "#ffd4e7",
-    accentInk: "#1d0610",
-    ok: "#50d295",
-    okSoft: "rgba(80, 210, 149, 0.14)",
-    warn: "#f0b657",
-    warnSoft: "rgba(240, 182, 87, 0.14)",
-    danger: "#f26b6e",
-    dangerSoft: "rgba(242, 107, 110, 0.15)",
-    ...DARK_METERS
-  },
-  slate: {
-    id: "slate",
-    label: "Slate",
-    scheme: "dark",
-    bg: "#0b1015",
-    bgGlow: "rgba(111, 150, 184, 0.13)",
-    surface: "#121a22",
-    surfaceAlt: "#1a2530",
-    surfaceLift: "#22303e",
-    border: "rgba(166, 192, 214, 0.14)",
-    borderStrong: "rgba(166, 192, 214, 0.28)",
-    text: "#eff4f8",
-    textDim: "#a7bacb",
-    textMute: "#7b8f9f",
-    accent: "#709cc2",
-    accent2: "#4d789e",
-    accentSoft: "rgba(112, 156, 194, 0.17)",
-    accentText: "#d3e8f9",
-    accentInk: "#071018",
-    ok: "#50d093",
-    okSoft: "rgba(80, 208, 147, 0.14)",
-    warn: "#ebb553",
-    warnSoft: "rgba(235, 181, 83, 0.14)",
-    danger: "#f0706c",
-    dangerSoft: "rgba(240, 112, 108, 0.15)",
-    ...DARK_METERS
-  },
-  ivory: {
-    id: "ivory",
-    label: "Ivory",
-    scheme: "light",
-    bg: "#f4efe8",
-    bgGlow: "rgba(166, 58, 82, 0.08)",
-    surface: "#ffffff",
-    surfaceAlt: "#f0eae1",
-    surfaceLift: "#e6dfd4",
-    border: "rgba(74, 48, 52, 0.14)",
-    borderStrong: "rgba(74, 48, 52, 0.28)",
-    text: "#221619",
-    textDim: "#5d494e",
-    textMute: "#7e696f",
-    accent: "#a8324d",
-    accent2: "#832238",
-    accentSoft: "rgba(168, 50, 77, 0.1)",
-    accentText: "#7a1d33",
-    accentInk: "#ffffff",
-    ok: "#157347",
-    okSoft: "rgba(21, 115, 71, 0.1)",
-    warn: "#935a08",
-    warnSoft: "rgba(147, 90, 8, 0.11)",
-    danger: "#a8242b",
-    dangerSoft: "rgba(168, 36, 43, 0.1)",
-    ...LIGHT_METERS
-  }
-};
-function themeStyleVars(theme) {
-  const p = THEME_PALETTES[theme] ?? THEME_PALETTES.nocturne;
-  return [
-    `color-scheme:${p.scheme}`,
-    `--wc-bg:${p.bg}`,
-    `--wc-bg-glow:${p.bgGlow}`,
-    `--wc-surface:${p.surface}`,
-    `--wc-surface-alt:${p.surfaceAlt}`,
-    `--wc-surface-lift:${p.surfaceLift}`,
-    `--wc-border:${p.border}`,
-    `--wc-border-strong:${p.borderStrong}`,
-    `--wc-text:${p.text}`,
-    `--wc-text-dim:${p.textDim}`,
-    `--wc-text-mute:${p.textMute}`,
-    `--wc-accent:${p.accent}`,
-    `--wc-accent-2:${p.accent2}`,
-    `--wc-accent-soft:${p.accentSoft}`,
-    `--wc-accent-text:${p.accentText}`,
-    `--wc-accent-ink:${p.accentInk}`,
-    `--wc-ok:${p.ok}`,
-    `--wc-ok-soft:${p.okSoft}`,
-    `--wc-warn:${p.warn}`,
-    `--wc-warn-soft:${p.warnSoft}`,
-    `--wc-danger:${p.danger}`,
-    `--wc-danger-soft:${p.dangerSoft}`,
-    `--wc-bond:${p.bond}`,
-    `--wc-spark:${p.spark}`,
-    `--wc-heat:${p.heat}`,
-    `--wc-hp:${p.hp}`,
-    `--wc-sp:${p.sp}`,
-    `--wc-mp:${p.mp}`,
-    `--wc-xp:${p.xp}`
-  ].join(";");
+/* === Floating Chat Button & Pop-Out Window === */
+.wc-float-root{
+  position:fixed;
+  inset:0;
+  z-index:900;
+  pointer-events:none;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",Roboto,sans-serif;
+}
+.wc-float-backdrop{
+  position:fixed;
+  inset:0;
+  background:rgba(4,6,12,0.48);
+  backdrop-filter:blur(4px);
+  -webkit-backdrop-filter:blur(4px);
+  pointer-events:auto;
+  animation:wcFadeIn .16s ease;
+}
+.wc-float-backdrop[hidden]{display:none !important;}
+
+.wc-fab{
+  position:fixed;
+  width:48px;
+  height:48px;
+  border-radius:16px;
+  border:1px solid color-mix(in oklab, var(--wc-accent) 42%, var(--wc-border-strong));
+  background:color-mix(in oklab, var(--wc-surface) 90%, var(--wc-accent) 10%);
+  color:var(--wc-accent-text);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  cursor:grab;
+  pointer-events:auto;
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+  box-shadow:
+    0 10px 28px rgba(0,0,0,0.42),
+    0 0 0 1px color-mix(in oklab, var(--wc-accent) 18%, transparent),
+    inset 0 1px 0 rgba(255,255,255,0.08);
+  transition:left .2s cubic-bezier(.22,1,.36,1),top .2s cubic-bezier(.22,1,.36,1),transform .14s ease,background .16s ease,border-color .16s ease,color .16s ease;
+  z-index:902;
+}
+.wc-fab:hover{
+  transform:translateY(-1px) scale(1.03);
+  border-color:color-mix(in oklab, var(--wc-accent) 72%, var(--wc-border-strong));
+}
+.wc-fab:active{transform:scale(0.95);}
+.wc-fab.dragging{
+  cursor:grabbing;
+  transition:none;
+  transform:scale(1.06);
+}
+.wc-fab.active{
+  background:var(--wc-accent);
+  color:var(--wc-accent-ink);
+  border-color:transparent;
+  box-shadow:
+    0 12px 30px color-mix(in oklab, var(--wc-accent) 36%, rgba(0,0,0,0.42)),
+    inset 0 1px 0 rgba(255,255,255,0.22);
+}
+.wc-fab[hidden]{display:none !important;}
+.wc-float-root.open .wc-fab{
+  opacity:0;
+  pointer-events:none;
+  transform:scale(0.75);
+}
+.wc-fab-ico{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  pointer-events:none;
+}
+.wc-fab-badge{
+  position:absolute;
+  top:-4px;
+  right:-4px;
+  min-width:18px;
+  height:18px;
+  padding:0 5px;
+  border-radius:999px;
+  background:var(--wc-warn);
+  color:#111318;
+  font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
+  font-size:0.62rem;
+  font-weight:800;
+  line-height:18px;
+  text-align:center;
+  border:2px solid var(--wc-bg);
+  box-shadow:0 2px 6px rgba(0,0,0,0.35);
+  pointer-events:none;
+}
+.wc-fab-badge[hidden]{display:none !important;}
+
+.wc-float-win{
+  position:fixed;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  border-radius:18px;
+  border:1px solid var(--wc-border-strong);
+  background:var(--wc-bg);
+  color:var(--wc-text);
+  box-shadow:0 24px 64px rgba(0,0,0,0.58),0 0 0 1px rgba(255,255,255,0.04);
+  pointer-events:auto;
+  z-index:901;
+  animation:wcFloatIn .18s cubic-bezier(.22,1,.36,1);
+}
+.wc-float-win[hidden]{display:none !important;}
+.wc-float-win.dragging{transition:none;user-select:none;}
+.wc-float-win.mobile{
+  left:10px;
+  right:10px;
+  bottom:max(72px, calc(env(safe-area-inset-bottom, 0px) + 72px));
+  height:min(76dvh, 660px);
+  max-height:calc(100dvh - 104px);
+}
+.wc-float-head{
+  height:36px;
+  min-height:36px;
+  padding:0 6px 0 12px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  background:color-mix(in oklab, var(--wc-surface-lift) 86%, var(--wc-bg));
+  border-bottom:1px solid var(--wc-border);
+  cursor:grab;
+  touch-action:none;
+  user-select:none;
+  -webkit-user-select:none;
+  flex-shrink:0;
+}
+.wc-float-win.mobile .wc-float-head{cursor:default;}
+.wc-float-win.dragging .wc-float-head{cursor:grabbing;}
+.wc-float-brand{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+}
+.wc-float-grip{
+  width:10px;
+  height:14px;
+  flex-shrink:0;
+  opacity:.5;
+  background-image:radial-gradient(circle, var(--wc-text-dim) 1.25px, transparent 1.35px);
+  background-size:5px 4.5px;
+}
+.wc-float-win.mobile .wc-float-grip{display:none;}
+.wc-float-title{
+  font-size:0.78rem;
+  font-weight:700;
+  letter-spacing:-0.01em;
+  color:var(--wc-text);
+  white-space:nowrap;
+}
+.wc-float-meta{
+  font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
+  font-size:0.66rem;
+  font-weight:600;
+  color:var(--wc-text-dim);
+  padding:1px 6px;
+  border-radius:6px;
+  background:var(--wc-surface-alt);
+  border:1px solid var(--wc-border);
+}
+.wc-float-actions{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+}
+.wc-float-btn{
+  appearance:none;
+  width:30px;
+  height:30px;
+  border-radius:9px;
+  border:1px solid transparent;
+  background:transparent;
+  color:var(--wc-text-dim);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  padding:0;
+}
+.wc-float-btn:hover{
+  background:var(--wc-surface-alt);
+  color:var(--wc-text);
+  border-color:var(--wc-border);
+}
+.wc-float-btn:active{transform:scale(0.94);}
+.wc-float-body{
+  flex:1 1 auto;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+.wc-shell.wc-floating-mode{
+  height:100% !important;
+  min-height:0 !important;
+  max-height:100% !important;
+  flex:1 1 auto;
+}
+.wc-shell.wc-floating-mode .wc-brand{display:none;}
+.wc-shell.wc-floating-mode .wc-top{
+  height:38px;
+  min-height:38px;
+  padding:0 10px;
+}
+.wc-shell.wc-floating-mode .wc-health{justify-content:flex-start;}
+.wc-shell.wc-floating-mode .wc-body{scrollbar-width:thin;}
+.wc-float-placeholder{
+  flex:1 1 auto;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  padding:28px 20px;
+  text-align:center;
+  color:var(--wc-text-dim);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;
+}
+.wc-float-placeholder-title{font-size:0.95rem;font-weight:700;color:var(--wc-text);}
+.wc-float-placeholder-sub{font-size:0.8rem;max-width:240px;line-height:1.4;}
+.wc-float-placeholder-btn{
+  margin-top:6px;
+  min-height:36px;
+  padding:0 16px;
+  border-radius:10px;
+  border:1px solid var(--wc-border-strong);
+  background:var(--wc-surface-alt);
+  color:var(--wc-text);
+  font:600 0.8rem/1 inherit;
+  cursor:pointer;
+}
+@keyframes wcFadeIn{
+  from{opacity:0;}
+  to{opacity:1;}
+}
+@keyframes wcFloatIn{
+  from{opacity:0;transform:translateY(10px) scale(0.97);}
+  to{opacity:1;transform:translateY(0) scale(1);}
+}
+`;
 }
 
 // src/v4/director/guardrails.ts
@@ -2750,6 +3437,19 @@ function renderMore(state, ui) {
       </div>
 
       <div class="wc-group-wrap">
+        <span class="wc-group-label">Chat Access</span>
+        <div class="wc-group">
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Floating Chat Button</span>
+              <span class="wc-group-row-sub">Draggable icon in chat to open a floating tab</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_floating_btn"${cfg.floatingButton !== false ? " checked" : ""} aria-label="Toggle floating chat button" />
+          </div>
+        </div>
+      </div>
+
+      <div class="wc-group-wrap">
         <span class="wc-group-label">Director Layout</span>
         <div class="wc-seg-grid">
           ${HOME_PRESETS.map((p) => `<button class="wc-btn sm${cfg.homeLayout.preset === p ? " active" : ""}" data-action="set_home_preset" data-preset="${p}" type="button">${p[0].toUpperCase() + p.slice(1)}</button>`).join("")}
@@ -2887,7 +3587,8 @@ var STYLE_ID = "weft-companion-v4-styles";
 
 class WeftJournalShell {
   host;
-  root;
+  mountRoot;
+  mode = "drawer";
   shellEl;
   headerEl;
   toastEl;
@@ -2921,7 +3622,7 @@ class WeftJournalShell {
   };
   constructor(host, root) {
     this.host = host;
-    this.root = root;
+    this.mountRoot = root;
     this.ensureStyles();
     this.shellEl = document.createElement("div");
     this.shellEl.className = "wc-shell";
@@ -2937,15 +3638,15 @@ class WeftJournalShell {
     this.navEl.className = "wc-nav";
     this.navEl.setAttribute("aria-label", "Weft Companion navigation");
     this.shellEl.append(this.headerEl, this.toastEl, this.bodyEl, this.navEl);
-    this.root.style.display = "flex";
-    this.root.style.flexDirection = "column";
-    this.root.style.width = "100%";
-    this.root.style.height = "100%";
-    this.root.style.minHeight = "0";
-    this.root.style.padding = "0";
-    this.root.style.margin = "0";
-    this.root.innerHTML = "";
-    this.root.appendChild(this.shellEl);
+    this.mountRoot.style.display = "flex";
+    this.mountRoot.style.flexDirection = "column";
+    this.mountRoot.style.width = "100%";
+    this.mountRoot.style.height = "100%";
+    this.mountRoot.style.minHeight = "0";
+    this.mountRoot.style.padding = "0";
+    this.mountRoot.style.margin = "0";
+    this.mountRoot.innerHTML = "";
+    this.mountRoot.appendChild(this.shellEl);
     this.shellEl.addEventListener("click", this.handleClick);
     this.shellEl.addEventListener("change", this.handleChange);
     this.shellEl.addEventListener("input", this.handleInput);
@@ -2956,9 +3657,9 @@ class WeftJournalShell {
       window.visualViewport?.addEventListener("scroll", this.scheduleMeasure, { passive: true });
       if (typeof ResizeObserver !== "undefined") {
         this.resizeObserver = new ResizeObserver(() => this.scheduleMeasure());
-        this.resizeObserver.observe(this.root);
-        if (this.root.parentElement)
-          this.resizeObserver.observe(this.root.parentElement);
+        this.resizeObserver.observe(this.mountRoot);
+        if (this.mountRoot.parentElement)
+          this.resizeObserver.observe(this.mountRoot.parentElement);
       }
       for (const delay of [80, 280, 600]) {
         this.settleTimers.push(setTimeout(() => this.scheduleMeasure(), delay));
@@ -2987,6 +3688,19 @@ class WeftJournalShell {
     const parsed = Number.parseFloat(raw);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
   }
+  dockInto(target, mode) {
+    this.mode = mode;
+    this.mountRoot = target;
+    this.shellEl.classList.toggle("wc-floating-mode", mode === "floating");
+    target.appendChild(this.shellEl);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver.observe(target);
+      if (target.parentElement)
+        this.resizeObserver.observe(target.parentElement);
+    }
+    this.scheduleMeasure();
+  }
   scheduleMeasure = () => {
     if (typeof window === "undefined")
       return;
@@ -2994,6 +3708,13 @@ class WeftJournalShell {
       return;
     this.measureRaf = window.requestAnimationFrame(() => {
       this.measureRaf = null;
+      if (this.mode === "floating") {
+        const containerH = Math.floor(this.mountRoot.clientHeight || 0);
+        if (containerH >= 200) {
+          this.shellEl.style.setProperty("--wc-shell-h", `${containerH}px`);
+        }
+        return;
+      }
       const rect = this.shellEl.getBoundingClientRect();
       if (rect.top < 0 && rect.height === 0)
         return;
@@ -3006,7 +3727,7 @@ class WeftJournalShell {
       const vpHeight = isEditing ? vvh : Math.max(ih, vvh);
       const vpLayoutH = Math.max(320, Math.floor((vpTop + vpHeight - Math.max(0, rect.top)) / uiScale));
       let available = vpLayoutH;
-      const parent = this.root.parentElement;
+      const parent = this.mountRoot.parentElement;
       let padTop = 0;
       let padBot = 0;
       let pOv = "?";
@@ -3659,7 +4380,7 @@ ${text}` : text, { at: "end" });
       }
       case "copy_diagnostics": {
         const sr = this.shellEl.getBoundingClientRect();
-        const pr = this.root.parentElement;
+        const pr = this.mountRoot.parentElement;
         const pStyle = pr && typeof window !== "undefined" ? window.getComputedStyle(pr) : null;
         const padTop = pStyle ? Math.round(Number.parseFloat(pStyle.paddingTop) || 0) : 0;
         const padBot = pStyle ? Math.round(Number.parseFloat(pStyle.paddingBottom) || 0) : 0;
@@ -3713,6 +4434,11 @@ ${text}` : text, { at: "end" });
       this.send({
         type: "update_config",
         config: { ...this.state.config, memoryRecallIncludeSecrets: el.checked }
+      });
+    } else if (action === "toggle_floating_btn" && el instanceof HTMLInputElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, floatingButton: el.checked }
       });
     } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {
       const key = el.dataset.key;
@@ -3823,6 +4549,7 @@ function setup(ctx) {
   cleanupFns = [];
   let activeChatId = ctx.composer?.getState?.().chatId ?? null;
   let shell = null;
+  let floating = null;
   let presetTabRoot = null;
   const drawerTab = ctx.ui?.registerDrawerTab?.({
     id: "weft_companion",
@@ -3835,9 +4562,22 @@ function setup(ctx) {
   const mountRoot = drawerTab?.root ?? drawerTab?.element ?? null;
   if (mountRoot) {
     shell = new WeftJournalShell(ctx, mountRoot);
+    floating = new WeftFloatingLauncher({
+      shell,
+      drawerRoot: mountRoot,
+      onOpen: () => {
+        const liveChatId = ctx.composer?.getState ? ctx.composer.getState().chatId ?? null : activeChatId;
+        activeChatId = liveChatId;
+        ctx.sendToBackend({ type: "get_state", chatId: liveChatId });
+      },
+      onDockToDrawer: () => {
+        drawerTab?.activate?.();
+      }
+    });
     if (drawerTab?.onActivate) {
       let activateTimers = [];
       const unsubActivate = drawerTab.onActivate(() => {
+        floating?.close({ dock: true });
         for (const t of activateTimers)
           clearTimeout(t);
         activateTimers = [];
@@ -3856,6 +4596,7 @@ function setup(ctx) {
       if (unsubActivate)
         cleanupFns.push(unsubActivate);
     }
+    cleanupFns.push(() => floating?.destroy());
     cleanupFns.push(() => shell?.destroy());
     if (drawerTab?.destroy)
       cleanupFns.push(() => drawerTab.destroy?.());
@@ -3922,6 +4663,7 @@ function setup(ctx) {
         activeChatId = statePayload.chatId;
       }
       shell?.update(statePayload);
+      floating?.update(statePayload);
       updatePresetTabSummary(statePayload);
       const flagCount = statePayload.auditFlags.filter((f) => !f.dismissed).length;
       drawerTab?.setBadge?.(flagCount > 0 ? String(flagCount) : null);

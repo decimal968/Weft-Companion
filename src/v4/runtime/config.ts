@@ -7,7 +7,7 @@
 import { clamp, isRecord, nonEmptyString, probability } from "../foundation/common";
 import type { MechanicOwnership } from "../engine/meters";
 
-export const COMPANION_VERSION = "4.4.0";
+export const COMPANION_VERSION = "4.5.0";
 
 export const COMPANION_THEMES = [
   "nocturne",
@@ -141,6 +141,7 @@ export interface CompanionConfig {
 
   composerSendMode: ComposerSendMode;
   autoRevealSpoilers: boolean;
+  floatingButton: boolean;
   memoryRecallMode: MemoryRecallMode;
   memoryRecallIncludeSecrets: boolean;
 
@@ -201,6 +202,7 @@ export function createDefaultConfig(): CompanionConfig {
     postTurnTimeoutMs: 8000,
     composerSendMode: "insert",
     autoRevealSpoilers: false,
+    floatingButton: true,
     memoryRecallMode: "full",
     memoryRecallIncludeSecrets: true,
     features: {
@@ -364,6 +366,7 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
     base.composerSendMode = raw.composerSendMode;
   }
   if (typeof raw.autoRevealSpoilers === "boolean") base.autoRevealSpoilers = raw.autoRevealSpoilers;
+  if (typeof raw.floatingButton === "boolean") base.floatingButton = raw.floatingButton;
   if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
     base.memoryRecallMode = raw.memoryRecallMode;
   }

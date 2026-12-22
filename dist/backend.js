@@ -3771,7 +3771,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.4.0";
+var COMPANION_VERSION = "4.5.0";
 var COMPANION_THEMES = [
   "nocturne",
   "aurora",
@@ -3857,6 +3857,7 @@ function createDefaultConfig() {
     postTurnTimeoutMs: 8000,
     composerSendMode: "insert",
     autoRevealSpoilers: false,
+    floatingButton: true,
     memoryRecallMode: "full",
     memoryRecallIncludeSecrets: true,
     features: {
@@ -4018,6 +4019,8 @@ function normalizeConfig(raw) {
   }
   if (typeof raw.autoRevealSpoilers === "boolean")
     base.autoRevealSpoilers = raw.autoRevealSpoilers;
+  if (typeof raw.floatingButton === "boolean")
+    base.floatingButton = raw.floatingButton;
   if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
     base.memoryRecallMode = raw.memoryRecallMode;
   }

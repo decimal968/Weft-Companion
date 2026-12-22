@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "floatingButton": true,
   "decisionConnectionId": "",
   "decisionModel": "",
   "features": {

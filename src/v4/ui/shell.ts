@@ -38,7 +38,8 @@ const STYLE_ID = "weft-companion-v4-styles";
 
 export class WeftJournalShell {
   private readonly host: SpindleFrontendHost;
-  private readonly root: HTMLElement;
+  private mountRoot: HTMLElement;
+  private mode: "drawer" | "floating" = "drawer";
   private readonly shellEl: HTMLDivElement;
   private readonly headerEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
@@ -73,7 +74,7 @@ export class WeftJournalShell {
 
   constructor(host: SpindleFrontendHost, root: HTMLElement) {
     this.host = host;
-    this.root = root;
+    this.mountRoot = root;
     this.ensureStyles();
 
     this.shellEl = document.createElement("div");
@@ -95,15 +96,15 @@ export class WeftJournalShell {
     this.navEl.setAttribute("aria-label", "Weft Companion navigation");
 
     this.shellEl.append(this.headerEl, this.toastEl, this.bodyEl, this.navEl);
-    this.root.style.display = "flex";
-    this.root.style.flexDirection = "column";
-    this.root.style.width = "100%";
-    this.root.style.height = "100%";
-    this.root.style.minHeight = "0";
-    this.root.style.padding = "0";
-    this.root.style.margin = "0";
-    this.root.innerHTML = "";
-    this.root.appendChild(this.shellEl);
+    this.mountRoot.style.display = "flex";
+    this.mountRoot.style.flexDirection = "column";
+    this.mountRoot.style.width = "100%";
+    this.mountRoot.style.height = "100%";
+    this.mountRoot.style.minHeight = "0";
+    this.mountRoot.style.padding = "0";
+    this.mountRoot.style.margin = "0";
+    this.mountRoot.innerHTML = "";
+    this.mountRoot.appendChild(this.shellEl);
 
     this.shellEl.addEventListener("click", this.handleClick);
     this.shellEl.addEventListener("change", this.handleChange);
@@ -116,8 +117,8 @@ export class WeftJournalShell {
       window.visualViewport?.addEventListener("scroll", this.scheduleMeasure, { passive: true });
       if (typeof ResizeObserver !== "undefined") {
         this.resizeObserver = new ResizeObserver(() => this.scheduleMeasure());
-        this.resizeObserver.observe(this.root);
-        if (this.root.parentElement) this.resizeObserver.observe(this.root.parentElement);
+        this.resizeObserver.observe(this.mountRoot);
+        if (this.mountRoot.parentElement) this.resizeObserver.observe(this.mountRoot.parentElement);
       }
       for (const delay of [80, 280, 600]) {
         this.settleTimers.push(setTimeout(() => this.scheduleMeasure(), delay));
@@ -152,11 +153,31 @@ export class WeftJournalShell {
    * Measures exact layout-space height inside Lumiverse's zoomed body so the
    * panel fills flush to the bottom of .panelContent at every UI scale (50–150%).
    */
+  public dockInto(target: HTMLElement, mode: "drawer" | "floating"): void {
+    this.mode = mode;
+    this.mountRoot = target;
+    this.shellEl.classList.toggle("wc-floating-mode", mode === "floating");
+    target.appendChild(this.shellEl);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver.observe(target);
+      if (target.parentElement) this.resizeObserver.observe(target.parentElement);
+    }
+    this.scheduleMeasure();
+  }
+
   public readonly scheduleMeasure = (): void => {
     if (typeof window === "undefined") return;
     if (this.measureRaf !== null) return;
     this.measureRaf = window.requestAnimationFrame(() => {
       this.measureRaf = null;
+      if (this.mode === "floating") {
+        const containerH = Math.floor(this.mountRoot.clientHeight || 0);
+        if (containerH >= 200) {
+          this.shellEl.style.setProperty("--wc-shell-h", `${containerH}px`);
+        }
+        return;
+      }
       const rect = this.shellEl.getBoundingClientRect();
       if (rect.top < 0 && rect.height === 0) return;
       const uiScale = this.readUiScale();
@@ -171,7 +192,7 @@ export class WeftJournalShell {
       const vpLayoutH = Math.max(320, Math.floor((vpTop + vpHeight - Math.max(0, rect.top)) / uiScale));
 
       let available = vpLayoutH;
-      const parent = this.root.parentElement;
+      const parent = this.mountRoot.parentElement;
       let padTop = 0;
       let padBot = 0;
       let pOv = "?";
@@ -851,7 +872,7 @@ export class WeftJournalShell {
 
       case "copy_diagnostics": {
         const sr = this.shellEl.getBoundingClientRect();
-        const pr = this.root.parentElement;
+        const pr = this.mountRoot.parentElement;
         const pStyle = pr && typeof window !== "undefined" ? window.getComputedStyle(pr) : null;
         const padTop = pStyle ? Math.round(Number.parseFloat(pStyle.paddingTop) || 0) : 0;
         const padBot = pStyle ? Math.round(Number.parseFloat(pStyle.paddingBottom) || 0) : 0;
@@ -909,6 +930,11 @@ export class WeftJournalShell {
       this.send({
         type: "update_config",
         config: { ...this.state.config, memoryRecallIncludeSecrets: el.checked },
+      });
+    } else if (action === "toggle_floating_btn" && el instanceof HTMLInputElement) {
+      this.send({
+        type: "update_config",
+        config: { ...this.state.config, floatingButton: el.checked },
       });
     } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {
       const key = el.dataset.key;

@@ -1,6 +1,7 @@
 import type { BackendStatePayload } from "./v4/backendApp";
 import type { SpindleFrontendHost } from "./v4/runtime/hostTypes";
 import { ICONS } from "./v4/ui/icons";
+import { WeftFloatingLauncher } from "./v4/ui/floating";
 import { WeftJournalShell } from "./v4/ui/shell";
 
 let cleanupFns: (() => void)[] = [];
@@ -11,6 +12,7 @@ export function setup(ctx: SpindleFrontendHost): () => void {
 
   let activeChatId: string | null = ctx.composer?.getState?.().chatId ?? null;
   let shell: WeftJournalShell | null = null;
+  let floating: WeftFloatingLauncher | null = null;
   let presetTabRoot: HTMLElement | null = null;
 
   const drawerTab = ctx.ui?.registerDrawerTab?.({
@@ -25,9 +27,22 @@ export function setup(ctx: SpindleFrontendHost): () => void {
   const mountRoot = drawerTab?.root ?? drawerTab?.element ?? null;
   if (mountRoot) {
     shell = new WeftJournalShell(ctx, mountRoot);
+    floating = new WeftFloatingLauncher({
+      shell,
+      drawerRoot: mountRoot,
+      onOpen: () => {
+        const liveChatId = ctx.composer?.getState ? (ctx.composer.getState().chatId ?? null) : activeChatId;
+        activeChatId = liveChatId;
+        ctx.sendToBackend({ type: "get_state", chatId: liveChatId });
+      },
+      onDockToDrawer: () => {
+        drawerTab?.activate?.();
+      },
+    });
     if (drawerTab?.onActivate) {
       let activateTimers: ReturnType<typeof setTimeout>[] = [];
       const unsubActivate = drawerTab.onActivate(() => {
+        floating?.close({ dock: true });
         for (const t of activateTimers) clearTimeout(t);
         activateTimers = [];
         shell?.scheduleMeasure();
@@ -43,6 +58,7 @@ export function setup(ctx: SpindleFrontendHost): () => void {
       });
       if (unsubActivate) cleanupFns.push(unsubActivate);
     }
+    cleanupFns.push(() => floating?.destroy());
     cleanupFns.push(() => shell?.destroy());
     if (drawerTab?.destroy) cleanupFns.push(() => drawerTab.destroy?.());
   }
@@ -121,6 +137,7 @@ export function setup(ctx: SpindleFrontendHost): () => void {
         activeChatId = statePayload.chatId;
       }
       shell?.update(statePayload);
+      floating?.update(statePayload);
       updatePresetTabSummary(statePayload);
       const flagCount = statePayload.auditFlags.filter(f => !f.dismissed).length;
       drawerTab?.setBadge?.(flagCount > 0 ? String(flagCount) : null);

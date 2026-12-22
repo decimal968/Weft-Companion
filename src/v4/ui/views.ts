@@ -1478,6 +1478,19 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
       </div>
 
       <div class="wc-group-wrap">
+        <span class="wc-group-label">Chat Access</span>
+        <div class="wc-group">
+          <div class="wc-group-row">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Floating Chat Button</span>
+              <span class="wc-group-row-sub">Draggable icon in chat to open a floating tab</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_floating_btn"${cfg.floatingButton !== false ? " checked" : ""} aria-label="Toggle floating chat button" />
+          </div>
+        </div>
+      </div>
+
+      <div class="wc-group-wrap">
         <span class="wc-group-label">Director Layout</span>
         <div class="wc-seg-grid">
           ${HOME_PRESETS.map(p => `<button class="wc-btn sm${cfg.homeLayout.preset === p ? " active" : ""}" data-action="set_home_preset" data-preset="${p}" type="button">${p[0].toUpperCase() + p.slice(1)}</button>`).join("")}
