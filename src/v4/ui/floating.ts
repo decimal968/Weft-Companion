@@ -16,7 +16,6 @@ import type { CompanionTheme, TouchScrollMode } from "../runtime/config";
 import type { SpindleFloatWidgetHandle, SpindleFrontendHost } from "../runtime/hostTypes";
 import {
   applyTouchScrollMode,
-  applyVisualViewportOffset,
   readLayoutViewport,
   resolveTouchScrollMode,
   toLayoutPx,
@@ -127,6 +126,9 @@ export class WeftFloatingLauncher {
     startY: number;
     originLeft: number;
     originTop: number;
+    width: number;
+    height: number;
+    scale: number;
   } | null = null;
 
   private winResize: {
@@ -138,8 +140,11 @@ export class WeftFloatingLauncher {
     originTop: number;
     originWidth: number;
     originHeight: number;
+    scale: number;
   } | null = null;
 
+  private moveRaf: number | null = null;
+  private pendingMove: { clientX: number; clientY: number } | null = null;
   private suppressNextClick = false;
   private destroyed = false;
 
@@ -233,9 +238,7 @@ export class WeftFloatingLauncher {
     const winTitleMetaEl = winHeadEl.querySelector<HTMLSpanElement>(".wc-float-meta");
     winHeadEl.addEventListener("click", this.handleHeadClick);
     winHeadEl.addEventListener("pointerdown", this.handleWinPointerDown);
-    winHeadEl.addEventListener("pointermove", this.handleWinPointerMove);
-    winHeadEl.addEventListener("pointerup", this.handleWinPointerUp);
-    winHeadEl.addEventListener("pointercancel", this.handleWinPointerUp);
+    winHeadEl.addEventListener("touchstart", this.preventHandleTouchScroll, { passive: false });
 
     const winBodyEl = document.createElement("div");
     winBodyEl.className = "wc-float-body";
@@ -261,9 +264,7 @@ export class WeftFloatingLauncher {
       winEl.appendChild(handle);
     }
     winEl.addEventListener("pointerdown", this.handleResizePointerDown);
-    winEl.addEventListener("pointermove", this.handleResizePointerMove);
-    winEl.addEventListener("pointerup", this.handleResizePointerUp);
-    winEl.addEventListener("pointercancel", this.handleResizePointerUp);
+    winEl.addEventListener("touchstart", this.preventResizeTouchScroll, { passive: false });
     winEl.addEventListener("dblclick", this.handleResizeReset);
 
     const fabEl = document.createElement("button");
@@ -318,7 +319,6 @@ export class WeftFloatingLauncher {
     window.addEventListener("resize", this.handleViewportChange, { passive: true });
     window.addEventListener("keydown", this.handleKeyDown);
     window.visualViewport?.addEventListener("resize", this.handleViewportChange, { passive: true });
-    window.visualViewport?.addEventListener("scroll", this.handleViewportChange, { passive: true });
 
     this.applyFabPosition();
     void this.tryMountNativeOrbWidget();
@@ -404,7 +404,47 @@ export class WeftFloatingLauncher {
   }
 
   private getViewportLayout(): { width: number; height: number; isMobile: boolean; scale: number } {
-    return readLayoutViewport(this.host);
+    const vp = readLayoutViewport(this.host);
+    // Measure actual rendered/layout ratio directly from our fixed host so
+    // pointer deltas match CSS px 1:1 even under CSS zoom or WebView scaling.
+    if (this.hostEl && this.hostEl.clientWidth > 0) {
+      const rect = this.hostEl.getBoundingClientRect();
+      const measured = rect.width / this.hostEl.clientWidth;
+      if (Number.isFinite(measured) && measured > 0.2 && measured < 5) {
+        return {
+          width: Math.max(280, Math.floor(this.hostEl.clientWidth)),
+          height: Math.max(320, Math.floor(this.hostEl.clientHeight || vp.height)),
+          isMobile: this.hostEl.clientWidth <= 640,
+          scale: measured,
+        };
+      }
+    }
+    return vp;
+  }
+
+  private readWinStyleRect(): { left: number; top: number; width: number; height: number } {
+    if (!this.winEl) return { left: 0, top: 0, width: MIN_WIN_W, height: MIN_WIN_H };
+    const s = this.winEl.style;
+    const left = Number.parseFloat(s.left);
+    const top = Number.parseFloat(s.top);
+    const width = Number.parseFloat(s.width);
+    const height = Number.parseFloat(s.height);
+    if (
+      Number.isFinite(left) &&
+      Number.isFinite(top) &&
+      Number.isFinite(width) &&
+      Number.isFinite(height)
+    ) {
+      return { left, top, width, height };
+    }
+    const scale = this.getViewportLayout().scale;
+    const rect = this.winEl.getBoundingClientRect();
+    return {
+      left: rect.left / scale,
+      top: rect.top / scale,
+      width: rect.width / scale,
+      height: rect.height / scale,
+    };
   }
 
   private applyFabPosition(): void {
@@ -446,8 +486,8 @@ export class WeftFloatingLauncher {
     this.winEl.style.height = `${height}px`;
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
+    this.winEl.style.transform = "";
     this.winEl.classList.toggle("wc-compact-h", height <= 420);
-    applyVisualViewportOffset(this.winEl, this.host);
   }
 
   update(payload: BackendStatePayload): void {
@@ -504,7 +544,6 @@ export class WeftFloatingLauncher {
     this.isOpen = true;
     this.rootEl?.classList.add("open");
 
-    const vp = this.getViewportLayout();
     this.backdropEl.hidden = true;
     this.winEl.hidden = false;
     this.applyWinPosition();
@@ -515,6 +554,12 @@ export class WeftFloatingLauncher {
     }
     this.shell.dockInto(this.winBodyEl, "floating");
     this.shell.resetScroll();
+    // Ensure a late focus/layout frame never nudges the newly opened card's scroll
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => {
+        if (this.isOpen) this.shell.resetScroll();
+      });
+    }
 
     this.fabEl.classList.add("active");
     this.fabEl.setAttribute("aria-expanded", "true");
@@ -551,11 +596,15 @@ export class WeftFloatingLauncher {
       this.close({ dock: true });
     }
     this.placeholderEl?.remove();
+    this.detachGlobalMoveListeners();
+    if (this.moveRaf !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(this.moveRaf);
+      this.moveRaf = null;
+    }
     if (typeof window !== "undefined") {
       window.removeEventListener("resize", this.handleViewportChange);
       window.removeEventListener("keydown", this.handleKeyDown);
       window.visualViewport?.removeEventListener("resize", this.handleViewportChange);
-      window.visualViewport?.removeEventListener("scroll", this.handleViewportChange);
     }
     this.nativeOrbUnsubDrag?.();
     this.nativeOrbUnsubDrag = null;
@@ -566,13 +615,9 @@ export class WeftFloatingLauncher {
     this.backdropEl?.removeEventListener("click", this.handleBackdropClick);
     this.winHeadEl?.removeEventListener("click", this.handleHeadClick);
     this.winHeadEl?.removeEventListener("pointerdown", this.handleWinPointerDown);
-    this.winHeadEl?.removeEventListener("pointermove", this.handleWinPointerMove);
-    this.winHeadEl?.removeEventListener("pointerup", this.handleWinPointerUp);
-    this.winHeadEl?.removeEventListener("pointercancel", this.handleWinPointerUp);
+    this.winHeadEl?.removeEventListener("touchstart", this.preventHandleTouchScroll);
     this.winEl?.removeEventListener("pointerdown", this.handleResizePointerDown);
-    this.winEl?.removeEventListener("pointermove", this.handleResizePointerMove);
-    this.winEl?.removeEventListener("pointerup", this.handleResizePointerUp);
-    this.winEl?.removeEventListener("pointercancel", this.handleResizePointerUp);
+    this.winEl?.removeEventListener("touchstart", this.preventResizeTouchScroll);
     this.winEl?.removeEventListener("dblclick", this.handleResizeReset);
     this.fabEl?.removeEventListener("click", this.handleFabClick);
     this.fabEl?.removeEventListener("pointerdown", this.handleFabPointerDown);
@@ -584,11 +629,96 @@ export class WeftFloatingLauncher {
   }
 
   private readonly handleViewportChange = (): void => {
-    if (this.destroyed) return;
+    if (this.destroyed || this.winDrag || this.winResize) return;
     if (this.enabled) this.applyFabPosition();
     if (this.isOpen && this.backdropEl) {
       this.backdropEl.hidden = true;
       this.applyWinPosition();
+      this.shell.scheduleMeasure();
+    }
+  };
+
+  private readonly preventHandleTouchScroll = (event: TouchEvent): void => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("[data-float-action]")) return;
+    event.preventDefault();
+  };
+
+  private readonly preventResizeTouchScroll = (event: TouchEvent): void => {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("[data-resize]")) {
+      event.preventDefault();
+    }
+  };
+
+  private attachGlobalMoveListeners(): void {
+    if (typeof window === "undefined") return;
+    window.addEventListener("pointermove", this.handleGlobalPointerMove, { passive: false });
+    window.addEventListener("pointerup", this.handleGlobalPointerUp);
+    window.addEventListener("pointercancel", this.handleGlobalPointerUp);
+  }
+
+  private detachGlobalMoveListeners(): void {
+    if (typeof window === "undefined") return;
+    window.removeEventListener("pointermove", this.handleGlobalPointerMove);
+    window.removeEventListener("pointerup", this.handleGlobalPointerUp);
+    window.removeEventListener("pointercancel", this.handleGlobalPointerUp);
+  }
+
+  private readonly handleGlobalPointerMove = (event: PointerEvent): void => {
+    if (this.winDrag && event.pointerId === this.winDrag.pointerId) {
+      event.preventDefault();
+      this.pendingMove = { clientX: event.clientX, clientY: event.clientY };
+      this.scheduleMoveFrame();
+    } else if (this.winResize && event.pointerId === this.winResize.pointerId) {
+      event.preventDefault();
+      this.pendingMove = { clientX: event.clientX, clientY: event.clientY };
+      this.scheduleMoveFrame();
+    }
+  };
+
+  private scheduleMoveFrame(): void {
+    if (this.moveRaf !== null || typeof window === "undefined") return;
+    this.moveRaf = window.requestAnimationFrame(() => {
+      this.moveRaf = null;
+      const move = this.pendingMove;
+      this.pendingMove = null;
+      if (!move || !this.winEl) return;
+      if (this.winDrag) {
+        this.applyDragFrame(move.clientX, move.clientY);
+      } else if (this.winResize) {
+        this.applyResizeFrame(move.clientX, move.clientY);
+      }
+    });
+  }
+
+  private readonly handleGlobalPointerUp = (event: PointerEvent): void => {
+    if (this.winDrag && event.pointerId === this.winDrag.pointerId) {
+      if (this.pendingMove) {
+        this.applyDragFrame(this.pendingMove.clientX, this.pendingMove.clientY);
+        this.pendingMove = null;
+      }
+      if (this.moveRaf !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(this.moveRaf);
+        this.moveRaf = null;
+      }
+      this.winDrag = null;
+      this.detachGlobalMoveListeners();
+      this.winEl?.classList.remove("dragging");
+      saveJson(WIN_STORAGE_KEY, this.winRect);
+    } else if (this.winResize && event.pointerId === this.winResize.pointerId) {
+      if (this.pendingMove) {
+        this.applyResizeFrame(this.pendingMove.clientX, this.pendingMove.clientY);
+        this.pendingMove = null;
+      }
+      if (this.moveRaf !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(this.moveRaf);
+        this.moveRaf = null;
+      }
+      this.winResize = null;
+      this.detachGlobalMoveListeners();
+      this.winEl?.classList.remove("dragging");
+      saveJson(WIN_STORAGE_KEY, this.winRect);
       this.shell.scheduleMeasure();
     }
   };
@@ -675,79 +805,73 @@ export class WeftFloatingLauncher {
   };
 
   private readonly handleWinPointerDown = (event: PointerEvent): void => {
-    if (!this.winEl || !this.winHeadEl || event.button !== 0) return;
+    if (!this.winEl || !this.winHeadEl || (event.pointerType === "mouse" && event.button !== 0)) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest("[data-float-action]") || target?.closest("[data-resize]")) return;
     const vp = this.getViewportLayout();
+    const cur = this.readWinStyleRect();
 
     event.preventDefault();
-    const rect = this.winEl.getBoundingClientRect();
     this.winDrag = {
       pointerId: event.pointerId,
       startX: event.clientX / vp.scale,
       startY: event.clientY / vp.scale,
-      originLeft: rect.left / vp.scale,
-      originTop: rect.top / vp.scale,
+      originLeft: cur.left,
+      originTop: cur.top,
+      width: cur.width,
+      height: cur.height,
+      scale: vp.scale,
     };
-    this.winHeadEl.setPointerCapture?.(event.pointerId);
     this.winEl.classList.add("dragging");
+    this.attachGlobalMoveListeners();
   };
 
-  private readonly handleWinPointerMove = (event: PointerEvent): void => {
-    if (!this.winEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId) return;
+  private applyDragFrame(clientX: number, clientY: number): void {
+    if (!this.winEl || !this.winDrag) return;
+    const d = this.winDrag;
     const vp = this.getViewportLayout();
     const margin = vp.isMobile ? 8 : EDGE_MARGIN;
-    const dx = event.clientX / vp.scale - this.winDrag.startX;
-    const dy = event.clientY / vp.scale - this.winDrag.startY;
-    const rect = this.winEl.getBoundingClientRect();
-    const w = rect.width / vp.scale;
-    const h = rect.height / vp.scale;
-    const left = clamp(Math.round(this.winDrag.originLeft + dx), margin, Math.max(margin, vp.width - w - margin));
-    const top = clamp(Math.round(this.winDrag.originTop + dy), margin, Math.max(margin, vp.height - h - margin));
+    const dx = clientX / d.scale - d.startX;
+    const dy = clientY / d.scale - d.startY;
+    const left = clamp(Math.round(d.originLeft + dx), margin, Math.max(margin, vp.width - d.width - margin));
+    const top = clamp(Math.round(d.originTop + dy), margin, Math.max(margin, vp.height - d.height - margin));
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
     this.winRect = { ...this.winRect, left, top };
-  };
-
-  private readonly handleWinPointerUp = (event: PointerEvent): void => {
-    if (!this.winEl || !this.winHeadEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId) return;
-    this.winDrag = null;
-    this.winHeadEl.releasePointerCapture?.(event.pointerId);
-    this.winEl.classList.remove("dragging");
-    saveJson(WIN_STORAGE_KEY, this.winRect);
-  };
+  }
 
   private readonly handleResizePointerDown = (event: PointerEvent): void => {
-    if (!this.winEl || event.button !== 0) return;
+    if (!this.winEl || (event.pointerType === "mouse" && event.button !== 0)) return;
     const handle = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-resize]");
     if (!handle) return;
     const dir = handle.dataset.resize as ResizeDir | undefined;
     if (!dir) return;
     const vp = this.getViewportLayout();
+    const cur = this.readWinStyleRect();
     event.preventDefault();
     event.stopPropagation();
-    const rect = this.winEl.getBoundingClientRect();
     this.winResize = {
       pointerId: event.pointerId,
       dir,
       startX: event.clientX / vp.scale,
       startY: event.clientY / vp.scale,
-      originLeft: rect.left / vp.scale,
-      originTop: rect.top / vp.scale,
-      originWidth: rect.width / vp.scale,
-      originHeight: rect.height / vp.scale,
+      originLeft: cur.left,
+      originTop: cur.top,
+      originWidth: cur.width,
+      originHeight: cur.height,
+      scale: vp.scale,
     };
-    handle.setPointerCapture?.(event.pointerId);
     this.winEl.classList.add("dragging");
+    this.attachGlobalMoveListeners();
   };
 
-  private readonly handleResizePointerMove = (event: PointerEvent): void => {
-    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId) return;
+  private applyResizeFrame(clientX: number, clientY: number): void {
+    if (!this.winEl || !this.winResize) return;
     const r = this.winResize;
     const vp = this.getViewportLayout();
     const margin = vp.isMobile ? 8 : EDGE_MARGIN;
-    const dx = event.clientX / vp.scale - r.startX;
-    const dy = event.clientY / vp.scale - r.startY;
+    const dx = clientX / r.scale - r.startX;
+    const dy = clientY / r.scale - r.startY;
 
     let left = r.originLeft;
     let top = r.originTop;
@@ -781,17 +905,7 @@ export class WeftFloatingLauncher {
     this.winEl.style.height = `${height}px`;
     this.winEl.classList.toggle("wc-compact-h", height <= 420);
     this.winRect = { ...this.winRect, left, top, width, height };
-    this.shell.scheduleMeasure();
-  };
-
-  private readonly handleResizePointerUp = (event: PointerEvent): void => {
-    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId) return;
-    this.winResize = null;
-    (event.target as HTMLElement | null)?.releasePointerCapture?.(event.pointerId);
-    this.winEl.classList.remove("dragging");
-    saveJson(WIN_STORAGE_KEY, this.winRect);
-    this.shell.scheduleMeasure();
-  };
+  }
 
   private readonly handleResizeReset = (event: Event): void => {
     const handle = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-resize]");

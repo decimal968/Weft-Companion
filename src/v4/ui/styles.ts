@@ -1170,8 +1170,9 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   color:var(--wc-text);
   box-shadow:0 24px 64px rgba(0,0,0,0.58),0 0 0 1px rgba(255,255,255,0.04);
   pointer-events:auto;
+  overscroll-behavior:contain;
   z-index:901;
-  animation:wcFloatIn .18s cubic-bezier(.22,1,.36,1);
+  animation:wcFadeIn .12s ease-out;
 }
 .wc-float-win[hidden]{display:none !important;}
 .wc-float-win.dragging{transition:none;user-select:none;}
@@ -1268,11 +1269,11 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   padding:0 10px;
 }
 .wc-shell.wc-floating-mode .wc-health{justify-content:flex-start;}
-.wc-shell.wc-floating-mode .wc-body{scrollbar-width:thin;}
+.wc-shell.wc-floating-mode .wc-body{scrollbar-width:thin;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
 /* Dedicated slim resize footer bar (zero overlap with nav buttons!) */
 .wc-float-foot{
-  height:18px;
-  min-height:18px;
+  height:22px;
+  min-height:22px;
   display:flex;
   align-items:stretch;
   justify-content:space-between;
@@ -1289,7 +1290,7 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   user-select:none;
   -webkit-user-select:none;
 }
-.wc-foot-bl{width:38px;cursor:nesw-resize;}
+.wc-foot-bl{width:46px;cursor:nesw-resize;}
 .wc-foot-bl::after{
   content:"";
   position:absolute;
@@ -1317,7 +1318,7 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   background:color-mix(in oklab, var(--wc-text-dim) 45%, transparent);
   pointer-events:none;
 }
-.wc-foot-br{width:38px;cursor:nwse-resize;}
+.wc-foot-br{width:46px;cursor:nwse-resize;}
 .wc-foot-br::after{
   content:"";
   position:absolute;
@@ -1337,8 +1338,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   user-select:none;
   -webkit-user-select:none;
 }
-.wc-resize-l{top:38px;bottom:20px;left:0;width:10px;cursor:ew-resize;}
-.wc-resize-r{top:38px;bottom:20px;right:0;width:10px;cursor:ew-resize;}
+.wc-resize-l{top:38px;bottom:24px;left:0;width:14px;cursor:ew-resize;}
+.wc-resize-r{top:38px;bottom:24px;right:0;width:14px;cursor:ew-resize;}
 .wc-float-win.dragging{transition:none;animation:none;user-select:none;}
 .wc-float-win.dragging .wc-float-body{pointer-events:none;}
 

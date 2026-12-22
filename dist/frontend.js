@@ -76,22 +76,6 @@ function readLayoutViewport(host) {
   const height = Math.max(320, Math.floor(Math.max(window.innerHeight || 0, vhRaw) / scale));
   return { width, height, scale, isMobile: width <= MOBILE_FLOAT_BREAKPOINT };
 }
-function applyVisualViewportOffset(el, host) {
-  if (typeof window === "undefined")
-    return;
-  const vv = window.visualViewport;
-  const txNum = Math.round(toLayoutPx(host, vv?.offsetLeft ?? 0));
-  const tyNum = Math.round(toLayoutPx(host, vv?.offsetTop ?? 0));
-  const tx = `${txNum}px`;
-  const ty = `${tyNum}px`;
-  const value = txNum === 0 && tyNum === 0 ? "" : `translate3d(${tx},${ty},0)`;
-  const prev = visualOffsetCache.get(el);
-  if (prev && prev.tx === tx && prev.ty === ty && el.style.transform === prev.applied) {
-    return;
-  }
-  el.style.transform = value;
-  visualOffsetCache.set(el, { tx, ty, applied: el.style.transform });
-}
 
 // src/v4/ui/styles.ts
 function buildV4Styles() {
@@ -1266,8 +1250,9 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   color:var(--wc-text);
   box-shadow:0 24px 64px rgba(0,0,0,0.58),0 0 0 1px rgba(255,255,255,0.04);
   pointer-events:auto;
+  overscroll-behavior:contain;
   z-index:901;
-  animation:wcFloatIn .18s cubic-bezier(.22,1,.36,1);
+  animation:wcFadeIn .12s ease-out;
 }
 .wc-float-win[hidden]{display:none !important;}
 .wc-float-win.dragging{transition:none;user-select:none;}
@@ -1364,11 +1349,11 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   padding:0 10px;
 }
 .wc-shell.wc-floating-mode .wc-health{justify-content:flex-start;}
-.wc-shell.wc-floating-mode .wc-body{scrollbar-width:thin;}
+.wc-shell.wc-floating-mode .wc-body{scrollbar-width:thin;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}
 /* Dedicated slim resize footer bar (zero overlap with nav buttons!) */
 .wc-float-foot{
-  height:18px;
-  min-height:18px;
+  height:22px;
+  min-height:22px;
   display:flex;
   align-items:stretch;
   justify-content:space-between;
@@ -1385,7 +1370,7 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   user-select:none;
   -webkit-user-select:none;
 }
-.wc-foot-bl{width:38px;cursor:nesw-resize;}
+.wc-foot-bl{width:46px;cursor:nesw-resize;}
 .wc-foot-bl::after{
   content:"";
   position:absolute;
@@ -1413,7 +1398,7 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   background:color-mix(in oklab, var(--wc-text-dim) 45%, transparent);
   pointer-events:none;
 }
-.wc-foot-br{width:38px;cursor:nwse-resize;}
+.wc-foot-br{width:46px;cursor:nwse-resize;}
 .wc-foot-br::after{
   content:"";
   position:absolute;
@@ -1433,8 +1418,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   user-select:none;
   -webkit-user-select:none;
 }
-.wc-resize-l{top:38px;bottom:20px;left:0;width:10px;cursor:ew-resize;}
-.wc-resize-r{top:38px;bottom:20px;right:0;width:10px;cursor:ew-resize;}
+.wc-resize-l{top:38px;bottom:24px;left:0;width:14px;cursor:ew-resize;}
+.wc-resize-r{top:38px;bottom:24px;right:0;width:14px;cursor:ew-resize;}
 .wc-float-win.dragging{transition:none;animation:none;user-select:none;}
 .wc-float-win.dragging .wc-float-body{pointer-events:none;}
 
@@ -2046,6 +2031,8 @@ class WeftFloatingLauncher {
   fabDrag = null;
   winDrag = null;
   winResize = null;
+  moveRaf = null;
+  pendingMove = null;
   suppressNextClick = false;
   destroyed = false;
   constructor(opts) {
@@ -2120,9 +2107,7 @@ ${buildV4Styles()}`;
     const winTitleMetaEl = winHeadEl.querySelector(".wc-float-meta");
     winHeadEl.addEventListener("click", this.handleHeadClick);
     winHeadEl.addEventListener("pointerdown", this.handleWinPointerDown);
-    winHeadEl.addEventListener("pointermove", this.handleWinPointerMove);
-    winHeadEl.addEventListener("pointerup", this.handleWinPointerUp);
-    winHeadEl.addEventListener("pointercancel", this.handleWinPointerUp);
+    winHeadEl.addEventListener("touchstart", this.preventHandleTouchScroll, { passive: false });
     const winBodyEl = document.createElement("div");
     winBodyEl.className = "wc-float-body";
     const winFootEl = document.createElement("div");
@@ -2145,9 +2130,7 @@ ${buildV4Styles()}`;
       winEl.appendChild(handle);
     }
     winEl.addEventListener("pointerdown", this.handleResizePointerDown);
-    winEl.addEventListener("pointermove", this.handleResizePointerMove);
-    winEl.addEventListener("pointerup", this.handleResizePointerUp);
-    winEl.addEventListener("pointercancel", this.handleResizePointerUp);
+    winEl.addEventListener("touchstart", this.preventResizeTouchScroll, { passive: false });
     winEl.addEventListener("dblclick", this.handleResizeReset);
     const fabEl = document.createElement("button");
     fabEl.type = "button";
@@ -2194,7 +2177,6 @@ ${buildV4Styles()}`;
     window.addEventListener("resize", this.handleViewportChange, { passive: true });
     window.addEventListener("keydown", this.handleKeyDown);
     window.visualViewport?.addEventListener("resize", this.handleViewportChange, { passive: true });
-    window.visualViewport?.addEventListener("scroll", this.handleViewportChange, { passive: true });
     this.applyFabPosition();
     this.tryMountNativeOrbWidget();
   }
@@ -2277,7 +2259,40 @@ ${buildV4Styles()}
     } catch {}
   }
   getViewportLayout() {
-    return readLayoutViewport(this.host);
+    const vp = readLayoutViewport(this.host);
+    if (this.hostEl && this.hostEl.clientWidth > 0) {
+      const rect = this.hostEl.getBoundingClientRect();
+      const measured = rect.width / this.hostEl.clientWidth;
+      if (Number.isFinite(measured) && measured > 0.2 && measured < 5) {
+        return {
+          width: Math.max(280, Math.floor(this.hostEl.clientWidth)),
+          height: Math.max(320, Math.floor(this.hostEl.clientHeight || vp.height)),
+          isMobile: this.hostEl.clientWidth <= 640,
+          scale: measured
+        };
+      }
+    }
+    return vp;
+  }
+  readWinStyleRect() {
+    if (!this.winEl)
+      return { left: 0, top: 0, width: MIN_WIN_W, height: MIN_WIN_H };
+    const s = this.winEl.style;
+    const left = Number.parseFloat(s.left);
+    const top = Number.parseFloat(s.top);
+    const width = Number.parseFloat(s.width);
+    const height = Number.parseFloat(s.height);
+    if (Number.isFinite(left) && Number.isFinite(top) && Number.isFinite(width) && Number.isFinite(height)) {
+      return { left, top, width, height };
+    }
+    const scale = this.getViewportLayout().scale;
+    const rect = this.winEl.getBoundingClientRect();
+    return {
+      left: rect.left / scale,
+      top: rect.top / scale,
+      width: rect.width / scale,
+      height: rect.height / scale
+    };
   }
   applyFabPosition() {
     if (!this.fabEl)
@@ -2312,8 +2327,8 @@ ${buildV4Styles()}
     this.winEl.style.height = `${height}px`;
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
+    this.winEl.style.transform = "";
     this.winEl.classList.toggle("wc-compact-h", height <= 420);
-    applyVisualViewportOffset(this.winEl, this.host);
   }
   update(payload) {
     if (this.destroyed || !this.rootEl || !this.fabEl || !this.fabBadgeEl)
@@ -2362,7 +2377,6 @@ ${buildV4Styles()}
     this.fabEl.blur?.();
     this.isOpen = true;
     this.rootEl?.classList.add("open");
-    const vp = this.getViewportLayout();
     this.backdropEl.hidden = true;
     this.winEl.hidden = false;
     this.applyWinPosition();
@@ -2371,6 +2385,12 @@ ${buildV4Styles()}
     }
     this.shell.dockInto(this.winBodyEl, "floating");
     this.shell.resetScroll();
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => {
+        if (this.isOpen)
+          this.shell.resetScroll();
+      });
+    }
     this.fabEl.classList.add("active");
     this.fabEl.setAttribute("aria-expanded", "true");
     this.nativeOrbWidget?.setVisible?.(false);
@@ -2404,11 +2424,15 @@ ${buildV4Styles()}
       this.close({ dock: true });
     }
     this.placeholderEl?.remove();
+    this.detachGlobalMoveListeners();
+    if (this.moveRaf !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(this.moveRaf);
+      this.moveRaf = null;
+    }
     if (typeof window !== "undefined") {
       window.removeEventListener("resize", this.handleViewportChange);
       window.removeEventListener("keydown", this.handleKeyDown);
       window.visualViewport?.removeEventListener("resize", this.handleViewportChange);
-      window.visualViewport?.removeEventListener("scroll", this.handleViewportChange);
     }
     this.nativeOrbUnsubDrag?.();
     this.nativeOrbUnsubDrag = null;
@@ -2419,13 +2443,9 @@ ${buildV4Styles()}
     this.backdropEl?.removeEventListener("click", this.handleBackdropClick);
     this.winHeadEl?.removeEventListener("click", this.handleHeadClick);
     this.winHeadEl?.removeEventListener("pointerdown", this.handleWinPointerDown);
-    this.winHeadEl?.removeEventListener("pointermove", this.handleWinPointerMove);
-    this.winHeadEl?.removeEventListener("pointerup", this.handleWinPointerUp);
-    this.winHeadEl?.removeEventListener("pointercancel", this.handleWinPointerUp);
+    this.winHeadEl?.removeEventListener("touchstart", this.preventHandleTouchScroll);
     this.winEl?.removeEventListener("pointerdown", this.handleResizePointerDown);
-    this.winEl?.removeEventListener("pointermove", this.handleResizePointerMove);
-    this.winEl?.removeEventListener("pointerup", this.handleResizePointerUp);
-    this.winEl?.removeEventListener("pointercancel", this.handleResizePointerUp);
+    this.winEl?.removeEventListener("touchstart", this.preventResizeTouchScroll);
     this.winEl?.removeEventListener("dblclick", this.handleResizeReset);
     this.fabEl?.removeEventListener("click", this.handleFabClick);
     this.fabEl?.removeEventListener("pointerdown", this.handleFabPointerDown);
@@ -2436,13 +2456,96 @@ ${buildV4Styles()}
     this.rootEl?.remove();
   }
   handleViewportChange = () => {
-    if (this.destroyed)
+    if (this.destroyed || this.winDrag || this.winResize)
       return;
     if (this.enabled)
       this.applyFabPosition();
     if (this.isOpen && this.backdropEl) {
       this.backdropEl.hidden = true;
       this.applyWinPosition();
+      this.shell.scheduleMeasure();
+    }
+  };
+  preventHandleTouchScroll = (event) => {
+    const target = event.target;
+    if (target?.closest("[data-float-action]"))
+      return;
+    event.preventDefault();
+  };
+  preventResizeTouchScroll = (event) => {
+    const target = event.target;
+    if (target?.closest("[data-resize]")) {
+      event.preventDefault();
+    }
+  };
+  attachGlobalMoveListeners() {
+    if (typeof window === "undefined")
+      return;
+    window.addEventListener("pointermove", this.handleGlobalPointerMove, { passive: false });
+    window.addEventListener("pointerup", this.handleGlobalPointerUp);
+    window.addEventListener("pointercancel", this.handleGlobalPointerUp);
+  }
+  detachGlobalMoveListeners() {
+    if (typeof window === "undefined")
+      return;
+    window.removeEventListener("pointermove", this.handleGlobalPointerMove);
+    window.removeEventListener("pointerup", this.handleGlobalPointerUp);
+    window.removeEventListener("pointercancel", this.handleGlobalPointerUp);
+  }
+  handleGlobalPointerMove = (event) => {
+    if (this.winDrag && event.pointerId === this.winDrag.pointerId) {
+      event.preventDefault();
+      this.pendingMove = { clientX: event.clientX, clientY: event.clientY };
+      this.scheduleMoveFrame();
+    } else if (this.winResize && event.pointerId === this.winResize.pointerId) {
+      event.preventDefault();
+      this.pendingMove = { clientX: event.clientX, clientY: event.clientY };
+      this.scheduleMoveFrame();
+    }
+  };
+  scheduleMoveFrame() {
+    if (this.moveRaf !== null || typeof window === "undefined")
+      return;
+    this.moveRaf = window.requestAnimationFrame(() => {
+      this.moveRaf = null;
+      const move = this.pendingMove;
+      this.pendingMove = null;
+      if (!move || !this.winEl)
+        return;
+      if (this.winDrag) {
+        this.applyDragFrame(move.clientX, move.clientY);
+      } else if (this.winResize) {
+        this.applyResizeFrame(move.clientX, move.clientY);
+      }
+    });
+  }
+  handleGlobalPointerUp = (event) => {
+    if (this.winDrag && event.pointerId === this.winDrag.pointerId) {
+      if (this.pendingMove) {
+        this.applyDragFrame(this.pendingMove.clientX, this.pendingMove.clientY);
+        this.pendingMove = null;
+      }
+      if (this.moveRaf !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(this.moveRaf);
+        this.moveRaf = null;
+      }
+      this.winDrag = null;
+      this.detachGlobalMoveListeners();
+      this.winEl?.classList.remove("dragging");
+      saveJson(WIN_STORAGE_KEY, this.winRect);
+    } else if (this.winResize && event.pointerId === this.winResize.pointerId) {
+      if (this.pendingMove) {
+        this.applyResizeFrame(this.pendingMove.clientX, this.pendingMove.clientY);
+        this.pendingMove = null;
+      }
+      if (this.moveRaf !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(this.moveRaf);
+        this.moveRaf = null;
+      }
+      this.winResize = null;
+      this.detachGlobalMoveListeners();
+      this.winEl?.classList.remove("dragging");
+      saveJson(WIN_STORAGE_KEY, this.winRect);
       this.shell.scheduleMeasure();
     }
   };
@@ -2524,50 +2627,43 @@ ${buildV4Styles()}
     }
   };
   handleWinPointerDown = (event) => {
-    if (!this.winEl || !this.winHeadEl || event.button !== 0)
+    if (!this.winEl || !this.winHeadEl || event.pointerType === "mouse" && event.button !== 0)
       return;
     const target = event.target;
     if (target?.closest("[data-float-action]") || target?.closest("[data-resize]"))
       return;
     const vp = this.getViewportLayout();
+    const cur = this.readWinStyleRect();
     event.preventDefault();
-    const rect = this.winEl.getBoundingClientRect();
     this.winDrag = {
       pointerId: event.pointerId,
       startX: event.clientX / vp.scale,
       startY: event.clientY / vp.scale,
-      originLeft: rect.left / vp.scale,
-      originTop: rect.top / vp.scale
+      originLeft: cur.left,
+      originTop: cur.top,
+      width: cur.width,
+      height: cur.height,
+      scale: vp.scale
     };
-    this.winHeadEl.setPointerCapture?.(event.pointerId);
     this.winEl.classList.add("dragging");
+    this.attachGlobalMoveListeners();
   };
-  handleWinPointerMove = (event) => {
-    if (!this.winEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
+  applyDragFrame(clientX, clientY) {
+    if (!this.winEl || !this.winDrag)
       return;
+    const d = this.winDrag;
     const vp = this.getViewportLayout();
     const margin = vp.isMobile ? 8 : EDGE_MARGIN;
-    const dx = event.clientX / vp.scale - this.winDrag.startX;
-    const dy = event.clientY / vp.scale - this.winDrag.startY;
-    const rect = this.winEl.getBoundingClientRect();
-    const w = rect.width / vp.scale;
-    const h = rect.height / vp.scale;
-    const left = clamp(Math.round(this.winDrag.originLeft + dx), margin, Math.max(margin, vp.width - w - margin));
-    const top = clamp(Math.round(this.winDrag.originTop + dy), margin, Math.max(margin, vp.height - h - margin));
+    const dx = clientX / d.scale - d.startX;
+    const dy = clientY / d.scale - d.startY;
+    const left = clamp(Math.round(d.originLeft + dx), margin, Math.max(margin, vp.width - d.width - margin));
+    const top = clamp(Math.round(d.originTop + dy), margin, Math.max(margin, vp.height - d.height - margin));
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
     this.winRect = { ...this.winRect, left, top };
-  };
-  handleWinPointerUp = (event) => {
-    if (!this.winEl || !this.winHeadEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
-      return;
-    this.winDrag = null;
-    this.winHeadEl.releasePointerCapture?.(event.pointerId);
-    this.winEl.classList.remove("dragging");
-    saveJson(WIN_STORAGE_KEY, this.winRect);
-  };
+  }
   handleResizePointerDown = (event) => {
-    if (!this.winEl || event.button !== 0)
+    if (!this.winEl || event.pointerType === "mouse" && event.button !== 0)
       return;
     const handle = event.target?.closest("[data-resize]");
     if (!handle)
@@ -2576,30 +2672,31 @@ ${buildV4Styles()}
     if (!dir)
       return;
     const vp = this.getViewportLayout();
+    const cur = this.readWinStyleRect();
     event.preventDefault();
     event.stopPropagation();
-    const rect = this.winEl.getBoundingClientRect();
     this.winResize = {
       pointerId: event.pointerId,
       dir,
       startX: event.clientX / vp.scale,
       startY: event.clientY / vp.scale,
-      originLeft: rect.left / vp.scale,
-      originTop: rect.top / vp.scale,
-      originWidth: rect.width / vp.scale,
-      originHeight: rect.height / vp.scale
+      originLeft: cur.left,
+      originTop: cur.top,
+      originWidth: cur.width,
+      originHeight: cur.height,
+      scale: vp.scale
     };
-    handle.setPointerCapture?.(event.pointerId);
     this.winEl.classList.add("dragging");
+    this.attachGlobalMoveListeners();
   };
-  handleResizePointerMove = (event) => {
-    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId)
+  applyResizeFrame(clientX, clientY) {
+    if (!this.winEl || !this.winResize)
       return;
     const r = this.winResize;
     const vp = this.getViewportLayout();
     const margin = vp.isMobile ? 8 : EDGE_MARGIN;
-    const dx = event.clientX / vp.scale - r.startX;
-    const dy = event.clientY / vp.scale - r.startY;
+    const dx = clientX / r.scale - r.startX;
+    const dy = clientY / r.scale - r.startY;
     let left = r.originLeft;
     let top = r.originTop;
     let width = r.originWidth;
@@ -2630,17 +2727,7 @@ ${buildV4Styles()}
     this.winEl.style.height = `${height}px`;
     this.winEl.classList.toggle("wc-compact-h", height <= 420);
     this.winRect = { ...this.winRect, left, top, width, height };
-    this.shell.scheduleMeasure();
-  };
-  handleResizePointerUp = (event) => {
-    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId)
-      return;
-    this.winResize = null;
-    event.target?.releasePointerCapture?.(event.pointerId);
-    this.winEl.classList.remove("dragging");
-    saveJson(WIN_STORAGE_KEY, this.winRect);
-    this.shell.scheduleMeasure();
-  };
+  }
   handleResizeReset = (event) => {
     const handle = event.target?.closest("[data-resize]");
     if (!handle)
