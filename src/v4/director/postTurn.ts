@@ -66,6 +66,7 @@ export interface PostTurnInput {
   proposedCooldowns?: Record<string, number>;
   proposedWorldTickCooldowns?: Record<string, number>;
   consumedDirectorNoteIds?: string[];
+  worldBookContext?: string | null;
   userId?: string;
   onImmediateUpdate?: () => void;
 }
@@ -434,6 +435,11 @@ export async function runPostTurnPipeline(
               ...(previousProseForAudit ? { previousProseTail: previousProseForAudit.slice(-500) } : {}),
               activeTimers: activeTimersForCheck.map(t => t.label),
               activeSeeds: activeSeedsForCheck.map(s => s.label),
+              ...(config.worldBookContext.enabled &&
+              config.worldBookContext.feedPostTurn &&
+              input.worldBookContext
+                ? { worldBookContext: input.worldBookContext }
+                : {}),
             },
             questions,
           },

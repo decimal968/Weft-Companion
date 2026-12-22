@@ -29,7 +29,7 @@ The extension opens as a floating, draggable, resizable window over your chat (t
 - **World** — Timeline, active plot threads (with **Catch-Up** to refresh stale ones), ticking timers & seeds (with **Tidy** to clean clutter), and phone/social history.
 - **Codex** — Saved lore, documents, RPG stats/inventory/quests, and **Tidy Duplicates** for messy lore entries.
 - **Settings** — Organized into 4 sub-tabs:
-  - **AI:** Pick your Decision connection & model, test it, choose **Auto Inject** or **Macro Mode** (`{{weft_director}}`), preview the exact block being sent (**Review Exact Block**), and view the **Recall Retrieval Log**.
+  - **AI:** Pick your Decision connection & model, test it, link **World Book Memory** (read-only LumiBooks / Codex integration), choose **Auto Inject** or **Macro Mode** (`{{weft_director}}`), preview the exact block being sent (**Review Exact Block**), and view the **Recall Retrieval Log**.
   - **Preset:** Two-way live sync with your Weft preset, **Merge & Fix Conflicts**, and a **Sample Preview** to see how your preset settings affect the prompt.
   - **Look:** Themes (**Nocturne**, **Aurora**, **Dusk**, **Paper**, plus 9 more), floating button toggle, tab order, touch scrolling mode, and optional **Character Dialogue Colors** (`[spk=Name]...[/spk]` in v1.4.2).
   - **System:** **Mechanic Ownership**, backups, chat recovery, and diagnostics.
@@ -56,7 +56,7 @@ If you want the tightest integration, import [`presets/Weft-Slow-Burn-v1.4.2-com
 3. Open **Settings → AI**, pick your **Connection** and **Model** for the Decision director, and tap **Test Decision Connection**.
 4. *(Optional)* In **Settings → Preset**, run **Merge & Fix Conflicts** to check that your preset settings line up cleanly with the extension.
 
-> **Using LumiBooks?** It works alongside Weft Companion. Keep LumiBooks Codex **off** to use the default **Full** recall mode, or switch Weft Companion to **State only** if you keep Codex on.
+> **Using LumiBooks?** Link your LumiBooks World Book in **Settings → AI → World Book Memory** (read-only) so the Decision AI can see older chapters & codex facts and skip duplicate recall—without modifying your book or double-injecting prose. Keep LumiBooks Codex **off** to use the default **Full** recall mode, or switch Weft Companion to **State only** if you keep Codex on.
 
 ---
 

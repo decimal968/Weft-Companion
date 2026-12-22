@@ -97,6 +97,40 @@ export interface PromptDeliveryConfig {
   placement: DirectorPromptPlacement;
 }
 
+export interface WorldBookContextConfig {
+  enabled: boolean;
+  bookIds: string[];
+  maxChars: number;
+  feedPreTurn: boolean;
+  feedPostTurn: boolean;
+  dedupeRecall: boolean;
+}
+
+export function normalizeWorldBookContext(raw: unknown): WorldBookContextConfig {
+  const rec = isRecord(raw) ? raw : {};
+  const seen = new Set<string>();
+  const bookIds: string[] = [];
+  if (Array.isArray(rec.bookIds)) {
+    for (const id of rec.bookIds) {
+      if (typeof id !== "string") continue;
+      const trimmed = id.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      bookIds.push(trimmed);
+      if (bookIds.length >= 12) break;
+    }
+  }
+  const maxRaw = typeof rec.maxChars === "number" && Number.isFinite(rec.maxChars) ? rec.maxChars : 900;
+  return {
+    enabled: typeof rec.enabled === "boolean" ? rec.enabled : false,
+    bookIds,
+    maxChars: clamp(Math.round(maxRaw), 200, 2400),
+    feedPreTurn: typeof rec.feedPreTurn === "boolean" ? rec.feedPreTurn : true,
+    feedPostTurn: typeof rec.feedPostTurn === "boolean" ? rec.feedPostTurn : true,
+    dedupeRecall: typeof rec.dedupeRecall === "boolean" ? rec.dedupeRecall : true,
+  };
+}
+
 export function normalizePromptPlacement(raw: unknown): DirectorPromptPlacement {
   const rec = isRecord(raw) ? raw : {};
   const role: DirectorPromptRole =
@@ -209,6 +243,7 @@ export interface CompanionConfig {
   dialogueColors: boolean;
   touchScrollMode: TouchScrollMode;
   promptDelivery: PromptDeliveryConfig;
+  worldBookContext: WorldBookContextConfig;
   memoryRecallMode: MemoryRecallMode;
   memoryRecallIncludeSecrets: boolean;
 
@@ -280,6 +315,14 @@ export function createDefaultConfig(): CompanionConfig {
         position: "post_history",
         depth: 0,
       },
+    },
+    worldBookContext: {
+      enabled: false,
+      bookIds: [],
+      maxChars: 900,
+      feedPreTurn: true,
+      feedPostTurn: true,
+      dedupeRecall: true,
     },
     memoryRecallMode: "full",
     memoryRecallIncludeSecrets: true,
@@ -463,6 +506,9 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
   }
   if (isRecord(raw.promptDelivery)) {
     base.promptDelivery = normalizePromptDelivery(raw.promptDelivery);
+  }
+  if (isRecord(raw.worldBookContext)) {
+    base.worldBookContext = normalizeWorldBookContext(raw.worldBookContext);
   }
   if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
     base.memoryRecallMode = raw.memoryRecallMode;

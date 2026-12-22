@@ -135,6 +135,7 @@ export async function runPreTurnDirector(input: {
   context: SpindleInterceptorContext;
   userId?: string;
   random?: () => number;
+  worldBookContext?: { summaryText: string; dedupeText: string } | null;
 }): Promise<PreTurnOutcome> {
   const { host, session, config, modules, presetVars, messages, context } = input;
   const effectiveUserId =
@@ -244,7 +245,12 @@ export async function runPreTurnDirector(input: {
 
   // 1b. Gather Contextual Memory Recall candidates (zero-permission dedup vs recent history & World Info)
   const historyForRecall = collectStoryHistory(messages, 2, 3200);
-  const worldInfoText = extractWorldInfoText(messages, context.activatedWorldInfo);
+  const rawWorldInfoText = extractWorldInfoText(messages, context.activatedWorldInfo);
+  const linkedDedupeText =
+    config.worldBookContext.enabled && config.worldBookContext.dedupeRecall
+      ? input.worldBookContext?.dedupeText ?? ""
+      : "";
+  const worldInfoText = [rawWorldInfoText, linkedDedupeText].filter(Boolean).join("\n");
   const recallPool =
     config.features.memoryRecall && session.story.turn > 0
       ? buildRecallCandidates(session.story, {
@@ -491,6 +497,11 @@ export async function runPreTurnDirector(input: {
             activeSeeds: activeSeedsState,
             activeThreads: activeThreadsState,
             directorQueueCount: consumedDirectorNoteIds.length,
+            ...(config.worldBookContext.enabled &&
+            config.worldBookContext.feedPreTurn &&
+            input.worldBookContext?.summaryText
+              ? { worldBookContext: input.worldBookContext.summaryText }
+              : {}),
           },
           questions,
         },

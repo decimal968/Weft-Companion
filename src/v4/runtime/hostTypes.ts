@@ -114,6 +114,38 @@ export interface SpindleDecisionModel {
   protocol?: string;
 }
 
+export interface SpindleWorldBook {
+  id: string;
+  name: string;
+  description?: string;
+  entry_count?: number;
+  entryCount?: number;
+  [key: string]: unknown;
+}
+
+export interface SpindleWorldBookEntry {
+  id: string;
+  world_book_id?: string;
+  worldBookId?: string;
+  comment?: string;
+  keys?: string[];
+  secondary_keys?: string[];
+  content?: string;
+  enabled?: boolean;
+  constant?: boolean;
+  order?: number;
+  [key: string]: unknown;
+}
+
+export interface SpindleActivatedWorldBookEntry {
+  id?: string;
+  world_book_id?: string;
+  comment?: string;
+  keys?: string[];
+  content?: string;
+  [key: string]: unknown;
+}
+
 export interface SpindleInterceptorContext {
   chatId?: string | null;
   connectionId?: string | null;
@@ -179,6 +211,29 @@ export interface SpindleBackendHost {
   chat?: {
     getMessages(chatId: string, userId?: string): Promise<SpindleChatMessage[]>;
     updateMessage?(chatId: string, messageId: string, patch: Partial<SpindleChatMessage>, userId?: string): Promise<unknown>;
+  };
+  world_books?: {
+    list?(opts?: { limit?: number; offset?: number }): Promise<
+      | SpindleWorldBook[]
+      | { data?: SpindleWorldBook[]; world_books?: SpindleWorldBook[]; total?: number }
+    >;
+    get?(id: string): Promise<SpindleWorldBook | null>;
+    entries?: {
+      list?(
+        worldBookId: string,
+        opts?: { limit?: number; offset?: number },
+      ): Promise<
+        | SpindleWorldBookEntry[]
+        | { data?: SpindleWorldBookEntry[]; entries?: SpindleWorldBookEntry[]; total?: number }
+      >;
+    };
+    getActivated?(
+      chatId: string,
+      userId?: string,
+    ): Promise<
+      | SpindleActivatedWorldBookEntry[]
+      | { data?: SpindleActivatedWorldBookEntry[]; entries?: SpindleActivatedWorldBookEntry[] }
+    >;
   };
   generation?: {
     generate?(

@@ -7,4 +7,5 @@ export * from "./interceptor";
 export * from "./postTurn";
 export * from "./recall";
 export * from "./threadCatchup";
+export * from "./worldBookContext";
 export * from "./worldTick";

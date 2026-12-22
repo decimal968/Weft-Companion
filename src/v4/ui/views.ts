@@ -1584,6 +1584,8 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
         </div>
       </details>
 
+      ${renderWorldBookSettings(state, ui)}
+
       <details class="wc-fold" data-section="more_surprise"${open("more_surprise")}>
         <summary><span>Surprise Beat Sources</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
         <div class="wc-fold-body" style="padding-top:10px">
@@ -2119,7 +2121,7 @@ function renderGuide(ui: UiLocalState): string {
           <div class="wc-guide-item">
             <div class="wc-guide-copy">
               <strong>Using LumiBooks?</strong>
-              <span class="wc-mute">Keep LumiBooks Codex <strong>off</strong> for Full recall mode (default), or switch AI &rarr; Recall mode to <strong>State only</strong> if you keep Codex on.</span>
+              <span class="wc-mute">Link your LumiBooks World Book in <strong>AI &rarr; World Book Memory</strong> (read-only) so the Decision AI sees old chapters &amp; codex facts and skips duplicate recall. Keep LumiBooks Codex <strong>off</strong> for Full recall mode, or switch Recall mode to <strong>State only</strong> if Codex is on.</span>
             </div>
           </div>
           <div class="wc-guide-item">
@@ -2140,6 +2142,88 @@ function renderGuide(ui: UiLocalState): string {
         </div>
       </div>
     </details>
+  `;
+}
+
+function renderWorldBookSettings(state: BackendStatePayload, ui: UiLocalState): string {
+  const cfg = state.config.worldBookContext ?? {
+    enabled: false,
+    bookIds: [],
+    maxChars: 900,
+    feedPreTurn: true,
+    feedPostTurn: true,
+    dedupeRecall: true,
+  };
+  const cat = state.worldBookCatalog ?? {
+    supported: false,
+    books: [],
+    entryCount: 0,
+    lastMatchedCount: 0,
+    lastError: null,
+    loadedAt: null,
+  };
+  const open = ui.openSections.has("more_world_books") ? " open" : "";
+  const busy = ui.busyActions.has("refresh_world_books") ? ` disabled aria-busy="true"` : "";
+  const selected = new Set(cfg.bookIds);
+  const badge = cat.lastError
+    ? `<span class="wc-tag danger">err</span>`
+    : cfg.enabled && cfg.bookIds.length > 0
+      ? `<span class="wc-tag ok">${esc(cfg.bookIds.length)} on</span>`
+      : `<span class="wc-mono wc-mute">off</span>`;
+
+  return `
+      <details class="wc-fold" data-section="more_world_books"${open}>
+        <summary><span>World Book Memory</span><span class="wc-row" style="gap:6px">${badge}<span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:8px">
+          <div class="wc-subtle">
+            Read-only link to your <strong>LumiBooks</strong> or Codex World Book. Feeds relevant history to the Decision AI and skips duplicate recall &mdash; never edits your book or double-injects prose.
+          </div>
+          <div class="wc-group-row" style="padding:6px 0">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Use linked World Books</span>
+              <span class="wc-group-row-sub">${
+                !cat.supported
+                  ? "Host does not expose World Books API."
+                  : cfg.bookIds.length > 0
+                    ? `${esc(cat.entryCount)} active entr${cat.entryCount === 1 ? "y" : "ies"} loaded${cat.lastMatchedCount ? ` · ${esc(cat.lastMatchedCount)} matched last turn` : ""}`
+                    : "Pick your memory or codex book below."
+              }</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_world_book_enabled"${cfg.enabled ? " checked" : ""}${!cat.supported ? " disabled" : ""} aria-label="Use linked World Books" />
+          </div>
+          ${cat.lastError ? `<div class="wc-error-banner" style="margin:2px 0"><div class="wc-error-banner-msg">${esc(cat.lastError)}</div></div>` : ""}
+          <div class="wc-row-between">
+            <span class="wc-eyebrow">Available Books (${esc(cat.books.length)})</span>
+            <button class="wc-btn ghost xs" data-action="refresh_world_books" type="button"${busy}${!cat.supported ? " disabled" : ""}>${ICONS.refresh} Refresh</button>
+          </div>
+          ${
+            cat.books.length
+              ? `<div class="wc-group">${cat.books
+                  .map(b => {
+                    const checked = selected.has(b.id);
+                    return `<label class="wc-group-row" style="cursor:pointer">
+                      <div class="wc-group-row-main">
+                        <span class="wc-row" style="gap:6px;flex-wrap:wrap">
+                          <span class="wc-group-row-title">${esc(b.name)}</span>
+                          ${b.likelyMemory ? `<span class="wc-tag ok">match</span>` : ""}
+                        </span>
+                        <span class="wc-group-row-sub">${
+                          b.entryCount !== null ? `${esc(b.entryCount)} entries` : esc(b.description || b.id)
+                        }</span>
+                      </div>
+                      <input class="wc-switch" type="checkbox" data-action="toggle_world_book" data-id="${esc(b.id)}"${checked ? " checked" : ""} aria-label="Link ${esc(b.name)}" />
+                    </label>`;
+                  })
+                  .join("")}</div>`
+              : `<div class="wc-mute">${cat.supported ? "No World Books found yet. Tap Refresh after installing or creating a book." : "Requires Lumiverse World Books permission."}</div>`
+          }
+          <div class="wc-seg-pills" role="group" aria-label="World Book Context options" style="margin-top:4px">
+            <button class="wc-seg-pill${cfg.feedPreTurn ? " active" : ""}" data-action="toggle_world_book_opt" data-key="feedPreTurn" type="button" aria-pressed="${cfg.feedPreTurn ? "true" : "false"}" title="Send relevant entries to pre-turn Decision AI">Pre-turn</button>
+            <button class="wc-seg-pill${cfg.feedPostTurn ? " active" : ""}" data-action="toggle_world_book_opt" data-key="feedPostTurn" type="button" aria-pressed="${cfg.feedPostTurn ? "true" : "false"}" title="Send relevant entries to post-turn Decision audits">Post-turn</button>
+            <button class="wc-seg-pill${cfg.dedupeRecall ? " active" : ""}" data-action="toggle_world_book_opt" data-key="dedupeRecall" type="button" aria-pressed="${cfg.dedupeRecall ? "true" : "false"}" title="Skip Weft recall items already in linked World Books">Dedupe</button>
+          </div>
+        </div>
+      </details>
   `;
 }
 

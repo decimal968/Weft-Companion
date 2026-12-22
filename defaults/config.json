@@ -3,6 +3,14 @@
   "floatingButton": true,
   "dialogueColors": true,
   "touchScrollMode": "auto",
+  "worldBookContext": {
+    "enabled": false,
+    "bookIds": [],
+    "maxChars": 900,
+    "feedPreTurn": true,
+    "feedPostTurn": true,
+    "dedupeRecall": true
+  },
   "promptDelivery": {
     "delivery": "injection",
     "placement": {

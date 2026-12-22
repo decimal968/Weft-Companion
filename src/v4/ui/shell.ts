@@ -562,6 +562,25 @@ export class WeftJournalShell {
         return;
       }
 
+      case "refresh_world_books":
+        if (!this.markBusy("refresh_world_books")) return;
+        this.send({ type: "refresh_world_books" });
+        return;
+
+      case "toggle_world_book_opt": {
+        const key = target.dataset.key;
+        if (key !== "feedPreTurn" && key !== "feedPostTurn" && key !== "dedupeRecall") return;
+        const cur = this.state.config.worldBookContext;
+        this.send({
+          type: "update_config",
+          config: {
+            ...this.state.config,
+            worldBookContext: { ...cur, [key]: !cur[key] },
+          },
+        });
+        return;
+      }
+
       case "copy_director_macro": {
         const macro = "{{weft_director}}";
         if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -1098,6 +1117,19 @@ export class WeftJournalShell {
         type: "update_config",
         config: { ...this.state.config, dialogueColors: el.checked },
       });
+    } else if (action === "toggle_world_book_enabled" && el instanceof HTMLInputElement) {
+      const cur = this.state.config.worldBookContext;
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          worldBookContext: { ...cur, enabled: el.checked },
+        },
+      });
+    } else if (action === "toggle_world_book" && el instanceof HTMLInputElement) {
+      const bookId = el.dataset.id;
+      if (!bookId) return;
+      this.send({ type: "toggle_world_book", bookId });
     } else if (action === "toggle_float_tab" && el instanceof HTMLInputElement) {
       const tabId = el.dataset.tab as FloatingTabId | undefined;
       if (!tabId) return;

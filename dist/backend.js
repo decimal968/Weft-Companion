@@ -4041,6 +4041,33 @@ var FLOATING_TAB_IDS = [
   "codex",
   "more"
 ];
+function normalizeWorldBookContext(raw) {
+  const rec = isRecord(raw) ? raw : {};
+  const seen = new Set;
+  const bookIds = [];
+  if (Array.isArray(rec.bookIds)) {
+    for (const id of rec.bookIds) {
+      if (typeof id !== "string")
+        continue;
+      const trimmed = id.trim();
+      if (!trimmed || seen.has(trimmed))
+        continue;
+      seen.add(trimmed);
+      bookIds.push(trimmed);
+      if (bookIds.length >= 12)
+        break;
+    }
+  }
+  const maxRaw = typeof rec.maxChars === "number" && Number.isFinite(rec.maxChars) ? rec.maxChars : 900;
+  return {
+    enabled: typeof rec.enabled === "boolean" ? rec.enabled : false,
+    bookIds,
+    maxChars: clamp(Math.round(maxRaw), 200, 2400),
+    feedPreTurn: typeof rec.feedPreTurn === "boolean" ? rec.feedPreTurn : true,
+    feedPostTurn: typeof rec.feedPostTurn === "boolean" ? rec.feedPostTurn : true,
+    dedupeRecall: typeof rec.dedupeRecall === "boolean" ? rec.dedupeRecall : true
+  };
+}
 function normalizePromptPlacement(raw) {
   const rec = isRecord(raw) ? raw : {};
   const role = rec.role === "user" || rec.role === "assistant" ? rec.role : "system";
@@ -4110,6 +4137,14 @@ function createDefaultConfig() {
         position: "post_history",
         depth: 0
       }
+    },
+    worldBookContext: {
+      enabled: false,
+      bookIds: [],
+      maxChars: 900,
+      feedPreTurn: true,
+      feedPostTurn: true,
+      dedupeRecall: true
     },
     memoryRecallMode: "full",
     memoryRecallIncludeSecrets: true,
@@ -4294,6 +4329,9 @@ function normalizeConfig(raw) {
   }
   if (isRecord(raw.promptDelivery)) {
     base.promptDelivery = normalizePromptDelivery(raw.promptDelivery);
+  }
+  if (isRecord(raw.worldBookContext)) {
+    base.worldBookContext = normalizeWorldBookContext(raw.worldBookContext);
   }
   if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
     base.memoryRecallMode = raw.memoryRecallMode;
@@ -8322,7 +8360,10 @@ async function runPreTurnDirector(input) {
     }
   }
   const historyForRecall = collectStoryHistory(messages, 2, 3200);
-  const worldInfoText = extractWorldInfoText(messages, context.activatedWorldInfo);
+  const rawWorldInfoText = extractWorldInfoText(messages, context.activatedWorldInfo);
+  const linkedDedupeText = config.worldBookContext.enabled && config.worldBookContext.dedupeRecall ? input.worldBookContext?.dedupeText ?? "" : "";
+  const worldInfoText = [rawWorldInfoText, linkedDedupeText].filter(Boolean).join(`
+`);
   const recallPool = config.features.memoryRecall && session.story.turn > 0 ? buildRecallCandidates(session.story, {
     userText,
     recentHistoryText: historyForRecall.map((h) => h.text).join(`
@@ -8529,7 +8570,8 @@ ${fixes.map((f) => `- ${f.note}`).join(`
           activeTimers: activeTimersState,
           activeSeeds: activeSeedsState,
           activeThreads: activeThreadsState,
-          directorQueueCount: consumedDirectorNoteIds.length
+          directorQueueCount: consumedDirectorNoteIds.length,
+          ...config.worldBookContext.enabled && config.worldBookContext.feedPreTurn && input.worldBookContext?.summaryText ? { worldBookContext: input.worldBookContext.summaryText } : {}
         },
         questions
       }, {
@@ -9241,7 +9283,8 @@ async function runPostTurnPipeline(input) {
             unrevealedSecrets,
             ...previousProseForAudit ? { previousProseTail: previousProseForAudit.slice(-500) } : {},
             activeTimers: activeTimersForCheck.map((t) => t.label),
-            activeSeeds: activeSeedsForCheck.map((s) => s.label)
+            activeSeeds: activeSeedsForCheck.map((s) => s.label),
+            ...config.worldBookContext.enabled && config.worldBookContext.feedPostTurn && input.worldBookContext ? { worldBookContext: input.worldBookContext } : {}
           },
           questions
         }, { timeoutMs: budgets.postTurnMs });
@@ -9529,6 +9572,275 @@ async function runThreadCatchup(opts) {
   const next = applyCatchupUpdates(opts.story, updates);
   return { ok: true, story: next.story, applied: next.applied, error: null };
 }
+// src/v4/director/worldBookContext.ts
+var LIKELY_MEMORY_RE = /lumibook|lumi\s*book|codex|memor(y|ies)|chapter|arc\s*summar|chronicle|summary|lore/i;
+var STOPWORDS2 = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "that",
+  "this",
+  "from",
+  "into",
+  "your",
+  "have",
+  "has",
+  "had",
+  "was",
+  "were",
+  "are",
+  "but",
+  "not",
+  "you",
+  "she",
+  "her",
+  "his",
+  "him",
+  "they",
+  "them",
+  "their",
+  "what",
+  "when",
+  "where",
+  "which",
+  "who",
+  "how",
+  "why",
+  "will",
+  "would",
+  "could",
+  "should",
+  "can",
+  "about",
+  "over",
+  "just",
+  "then",
+  "than",
+  "out",
+  "back",
+  "down",
+  "here",
+  "there",
+  "now",
+  "one",
+  "two",
+  "all",
+  "any",
+  "some",
+  "more",
+  "very",
+  "look",
+  "ask",
+  "tell",
+  "say",
+  "said",
+  "walk",
+  "check",
+  "take",
+  "give",
+  "make",
+  "know",
+  "think",
+  "feel",
+  "want",
+  "still",
+  "like",
+  "dont",
+  "cant",
+  "wont",
+  "didnt",
+  "does",
+  "did"
+]);
+function isLikelyMemoryBook(name, description) {
+  return LIKELY_MEMORY_RE.test(`${name} ${description ?? ""}`);
+}
+function unwrapArray(raw, altKeys) {
+  if (Array.isArray(raw))
+    return raw;
+  if (isRecord(raw)) {
+    if (Array.isArray(raw.data))
+      return raw.data;
+    for (const key of altKeys) {
+      if (Array.isArray(raw[key]))
+        return raw[key];
+    }
+  }
+  return [];
+}
+function tokenize(text) {
+  const tokens = new Set;
+  const clean = text.toLowerCase().replace(/[^a-z0-9\s]/g, " ");
+  for (const part of clean.split(/\s+/)) {
+    if (part.length < 3 || STOPWORDS2.has(part))
+      continue;
+    tokens.add(part);
+  }
+  return tokens;
+}
+function compactText(raw, maxLen) {
+  const cleaned = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxLen)
+    return cleaned;
+  return `${cleaned.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
+}
+async function listHostWorldBooks(host) {
+  const listFn = host.world_books?.list;
+  if (typeof listFn !== "function") {
+    return { supported: false, books: [], error: null };
+  }
+  try {
+    const raw = await listFn({ limit: 100, offset: 0 });
+    const rows = unwrapArray(raw, ["world_books", "books"]);
+    const books = rows.filter((b) => b && typeof b.id === "string" && b.id.trim()).map((b) => {
+      const name = typeof b.name === "string" && b.name.trim() ? b.name.trim() : b.id;
+      const description = typeof b.description === "string" ? b.description.trim() : "";
+      const entryCount = typeof b.entry_count === "number" && Number.isFinite(b.entry_count) ? b.entry_count : typeof b.entryCount === "number" && Number.isFinite(b.entryCount) ? b.entryCount : null;
+      return {
+        id: b.id,
+        name,
+        description,
+        entryCount,
+        likelyMemory: isLikelyMemoryBook(name, description)
+      };
+    }).sort((a, b) => Number(b.likelyMemory) - Number(a.likelyMemory) || a.name.localeCompare(b.name));
+    return { supported: true, books, error: null };
+  } catch (err) {
+    return {
+      supported: true,
+      books: [],
+      error: `World Book list failed: ${sanitizeErrorMessage(err)}`
+    };
+  }
+}
+async function fetchWorldBookEntries(host, bookIds, knownNames) {
+  const listEntriesFn = host.world_books?.entries?.list;
+  if (typeof listEntriesFn !== "function" || bookIds.length === 0) {
+    return { entries: [], errors: [] };
+  }
+  const entries = [];
+  const errors = [];
+  for (const bookId of bookIds) {
+    try {
+      let bookName = knownNames.get(bookId) ?? bookId;
+      if (!knownNames.has(bookId) && typeof host.world_books?.get === "function") {
+        const book = await host.world_books.get(bookId);
+        if (book?.name)
+          bookName = book.name;
+      }
+      const raw = await listEntriesFn(bookId, { limit: 200, offset: 0 });
+      const rows = unwrapArray(raw, ["entries"]);
+      for (const row of rows) {
+        if (!row || row.enabled === false)
+          continue;
+        const content = typeof row.content === "string" ? row.content.trim() : "";
+        if (!content)
+          continue;
+        const keys = Array.isArray(row.keys) ? row.keys.filter((k) => typeof k === "string" && k.trim().length > 0).map((k) => k.trim()) : [];
+        const comment = typeof row.comment === "string" ? row.comment.trim() : "";
+        const label = comment || keys[0] || "Entry";
+        entries.push({
+          id: typeof row.id === "string" && row.id ? row.id : `${bookId}:${entries.length}`,
+          bookId,
+          bookName,
+          label,
+          keys,
+          content,
+          constant: row.constant === true,
+          order: typeof row.order === "number" && Number.isFinite(row.order) ? row.order : 0
+        });
+      }
+    } catch (err) {
+      errors.push(`${knownNames.get(bookId) ?? bookId}: ${sanitizeErrorMessage(err)}`);
+    }
+  }
+  return { entries, errors };
+}
+function selectRelevantWorldBookContext(entries, options) {
+  if (entries.length === 0) {
+    return { items: [], summaryText: "", dedupeText: "", totalEntries: 0 };
+  }
+  const maxChars = Math.max(200, Math.min(2400, options.maxChars ?? 900));
+  const maxItems = Math.max(1, Math.min(10, options.maxItems ?? 6));
+  const queryTokens = tokenize(`${options.queryText} ${(options.names ?? []).join(" ")}`);
+  const queryLower = `${options.queryText} ${(options.names ?? []).join(" ")}`.toLowerCase();
+  const dedupeParts = [];
+  const scored = [];
+  for (const entry of entries) {
+    dedupeParts.push(`${entry.label} ${entry.content.slice(0, 600)}`);
+    let score = entry.constant ? 6 : 0;
+    for (const key of entry.keys) {
+      const k = key.toLowerCase();
+      if (k.length >= 2 && queryLower.includes(k)) {
+        score += 5;
+      }
+    }
+    const labelTokens = tokenize(entry.label);
+    for (const tok of labelTokens) {
+      if (queryTokens.has(tok))
+        score += 2.5;
+    }
+    const contentTokens = tokenize(entry.content.slice(0, 900));
+    let bodyHits = 0;
+    for (const tok of contentTokens) {
+      if (queryTokens.has(tok)) {
+        bodyHits++;
+        if (bodyHits >= 6)
+          break;
+      }
+    }
+    score += bodyHits * 1.1;
+    if (score > 0) {
+      score += Math.min(entry.order, 100) * 0.005;
+      scored.push({
+        bookId: entry.bookId,
+        bookName: entry.bookName,
+        label: entry.label,
+        text: compactText(entry.content, 280),
+        constant: entry.constant,
+        score
+      });
+    }
+  }
+  if (scored.length === 0) {
+    const fallback = [...entries].sort((a, b) => Number(b.constant) - Number(a.constant) || b.order - a.order).slice(0, 3);
+    for (const entry of fallback) {
+      scored.push({
+        bookId: entry.bookId,
+        bookName: entry.bookName,
+        label: entry.label,
+        text: compactText(entry.content, 260),
+        constant: entry.constant,
+        score: 0.5
+      });
+    }
+  } else {
+    scored.sort((a, b) => b.score - a.score);
+  }
+  const picked = [];
+  const lines = [];
+  let used = 0;
+  for (const item of scored) {
+    if (picked.length >= maxItems)
+      break;
+    const line = `[${item.bookName} \xB7 ${item.label}] ${item.text}`;
+    if (used + line.length > maxChars && picked.length > 0)
+      continue;
+    const finalLine = line.length > maxChars ? `${line.slice(0, maxChars - 1)}\u2026` : line;
+    picked.push(item);
+    lines.push(finalLine);
+    used += finalLine.length + 1;
+  }
+  return {
+    items: picked,
+    summaryText: lines.join(`
+`),
+    dedupeText: dedupeParts.join(`
+`).slice(0, 12000),
+    totalEntries: entries.length
+  };
+}
 // src/v4/backendHelpers.ts
 async function runPostTurnDirectorSafe(input) {
   try {
@@ -9647,7 +9959,70 @@ function attachWeftV4Backend(host) {
   const presetCache = new Map;
   const presetRefreshWork = new CoalescedWork;
   const decisionCatalogCache = new Map;
+  const worldBookCatalog = {
+    supported: Boolean(host.world_books?.list),
+    books: [],
+    entryCount: 0,
+    lastMatchedCount: 0,
+    lastError: null,
+    loadedAt: null
+  };
+  let worldBookEntryCache = null;
   const lastPostUserMsg = new Map;
+  async function refreshWorldBookCatalog() {
+    const res = await listHostWorldBooks(host);
+    worldBookCatalog.supported = res.supported;
+    worldBookCatalog.books = res.books;
+    worldBookCatalog.lastError = res.error;
+    worldBookCatalog.loadedAt = new Date().toISOString();
+    worldBookEntryCache = null;
+    const cfg = store.getConfig();
+    if (cfg.worldBookContext.bookIds.length > 0 && res.supported && !res.error) {
+      await getLinkedWorldBookEntries(cfg.worldBookContext.bookIds, true);
+    }
+    return worldBookCatalog;
+  }
+  async function getLinkedWorldBookEntries(bookIds, force = false) {
+    if (!bookIds.length || typeof host.world_books?.entries?.list !== "function") {
+      worldBookCatalog.entryCount = 0;
+      return [];
+    }
+    const key = [...bookIds].sort().join(",");
+    const now = Date.now();
+    if (!force && worldBookEntryCache && worldBookEntryCache.key === key && now - worldBookEntryCache.at < 15000) {
+      return worldBookEntryCache.entries;
+    }
+    const knownNames = new Map(worldBookCatalog.books.map((b) => [b.id, b.name]));
+    const loaded = await fetchWorldBookEntries(host, bookIds, knownNames);
+    worldBookEntryCache = { key, at: now, entries: loaded.entries };
+    worldBookCatalog.entryCount = loaded.entries.length;
+    worldBookCatalog.loadedAt = new Date().toISOString();
+    worldBookCatalog.lastError = loaded.errors.length > 0 ? loaded.errors.join(" | ") : null;
+    return loaded.entries;
+  }
+  async function resolveWorldBookContextForTurn(session, queryText) {
+    const cfg = store.getConfig().worldBookContext;
+    if (!cfg.enabled || cfg.bookIds.length === 0)
+      return null;
+    const entries = await getLinkedWorldBookEntries(cfg.bookIds);
+    if (entries.length === 0) {
+      worldBookCatalog.lastMatchedCount = 0;
+      return null;
+    }
+    const names = [
+      ...session.story.cast.characters.filter((c) => c.presence === "present").map((c) => c.name),
+      ...session.story.world.activeTimers.slice(0, 3).map((t) => t.label),
+      ...session.story.world.threads.filter((t) => t.status === "active").slice(0, 3).map((t) => t.text)
+    ];
+    const selected = selectRelevantWorldBookContext(entries, {
+      queryText,
+      names,
+      maxChars: cfg.maxChars,
+      maxItems: 6
+    });
+    worldBookCatalog.lastMatchedCount = selected.items.length;
+    return { summaryText: selected.summaryText, dedupeText: selected.dedupeText };
+  }
   const userIdByChat = new Map;
   let lastUserId;
   let activeChatId = "";
@@ -9812,6 +10187,7 @@ function attachWeftV4Backend(host) {
       meterHistory: session.meta.meterHistory ?? [],
       previouslyOn: buildPreviouslyOnRecap(session.story, session.meta.meterHistory, { deadlines }),
       decisionCatalog: getCachedDecisionCatalog(effectiveUid),
+      worldBookCatalog: { ...worldBookCatalog, books: [...worldBookCatalog.books] },
       preset: {
         presetId: preset.presetId,
         presetName: preset.presetName,
@@ -9850,7 +10226,8 @@ function attachWeftV4Backend(host) {
         presets: Boolean(host.presets?.getActive),
         chat: Boolean(host.chat?.getMessages),
         generation: Boolean(host.generation?.generate || host.generation?.generateQuiet),
-        decisionsV1: caps.decisions
+        decisionsV1: caps.decisions,
+        worldBooks: Boolean(host.world_books?.list && host.world_books?.entries?.list)
       }
     };
   }
@@ -9942,6 +10319,7 @@ function attachWeftV4Backend(host) {
       } : null
     });
     const resolvedUserId = resolveUserId(chatId, context.userId);
+    const wbCtx = await resolveWorldBookContextForTurn(session, userText);
     const outcome = await runPreTurnDirector({
       host,
       session,
@@ -9950,7 +10328,8 @@ function attachWeftV4Backend(host) {
       presetVars: preset.byName,
       messages,
       context,
-      userId: resolvedUserId
+      userId: resolvedUserId,
+      worldBookContext: wbCtx
     });
     lifecycle.attachDirectorOutcome(tx, {
       sceneMode: outcome.sceneMode,
@@ -10031,6 +10410,9 @@ function attachWeftV4Backend(host) {
     const sourceId = buildSourceId(messageId, tx?.targetSwipeId ?? null, genId ?? `turn-${Date.now()}`);
     const prevPostError = session.meta.lastError ?? null;
     const resolvedUserId = resolveUserId(chatId, payload.userId);
+    const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
+    const wbPostCtx = await resolveWorldBookContextForTurn(session, `${postUserMsg}
+${content.slice(-800)}`);
     const outcome = await runPostTurnDirectorSafe({
       host,
       session,
@@ -10039,11 +10421,12 @@ function attachWeftV4Backend(host) {
       sourceId,
       messageId,
       content,
-      userMessage: tx?.userMessage || lastPostUserMsg.get(chatId) || "",
+      userMessage: postUserMsg,
       sceneMode: tx?.sceneMode ?? null,
       proposedCooldowns: tx?.proposedCooldowns,
       proposedWorldTickCooldowns: tx?.proposedWorldTickCooldowns,
       consumedDirectorNoteIds: tx?.consumedDirectorNoteIds,
+      worldBookContext: wbPostCtx?.summaryText ?? null,
       userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);
@@ -10154,9 +10537,47 @@ function attachWeftV4Backend(host) {
         const session = await getSessionOrPreview(chatId);
         await Promise.all([
           refreshPreset(isRealChatId(chatId) ? chatId : "", undefined, effectiveUserId),
-          refreshDecisionCatalog(effectiveUserId)
+          refreshDecisionCatalog(effectiveUserId),
+          worldBookCatalog.supported && !worldBookCatalog.loadedAt ? refreshWorldBookCatalog() : Promise.resolve(worldBookCatalog)
         ]);
         pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
+        return;
+      }
+      case "refresh_world_books": {
+        const res = await refreshWorldBookCatalog();
+        host.sendToFrontend({
+          type: "toast",
+          level: res.lastError ? "error" : "ok",
+          text: res.lastError ? res.lastError : res.supported ? `Found ${res.books.length} World Book(s).` : "Host does not expose World Books API."
+        }, userId);
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+      case "toggle_world_book": {
+        const bookId = typeof payload.bookId === "string" ? payload.bookId.trim() : "";
+        if (!bookId)
+          return;
+        const cfg = store.getConfig();
+        const prev = cfg.worldBookContext.bookIds;
+        const exists = prev.includes(bookId);
+        const nextIds = exists ? prev.filter((id) => id !== bookId) : [...prev, bookId];
+        const nextEnabled = nextIds.length === 0 ? false : exists ? cfg.worldBookContext.enabled : true;
+        await store.saveConfig({
+          ...cfg,
+          worldBookContext: {
+            ...cfg.worldBookContext,
+            enabled: nextEnabled,
+            bookIds: nextIds
+          }
+        });
+        worldBookEntryCache = null;
+        if (nextIds.length > 0 && nextEnabled) {
+          await getLinkedWorldBookEntries(nextIds, true);
+        } else {
+          worldBookCatalog.entryCount = 0;
+          worldBookCatalog.lastMatchedCount = 0;
+        }
+        pushUpdate(await getSessionOrPreview(chatId), userId);
         return;
       }
       case "preview_prompt": {
