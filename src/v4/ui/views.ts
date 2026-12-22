@@ -601,8 +601,8 @@ export function renderHome(state: BackendStatePayload): string {
              <button class="wc-btn primary sm" data-action="queue_director_note" type="button">Queue</button>
            </div>
            <div class="wc-row" style="gap:6px">
-             <label class="wc-row wc-mono wc-mute" style="gap:4px">Turn <input class="wc-input" id="wc-director-when-input" style="width:54px;min-height:28px;padding:0 6px;text-align:center" type="number" min="1" placeholder="next" title="Optional turn number to trigger (blank = next turn)" aria-label="Trigger turn number" /></label>
-             <label class="wc-row wc-mono wc-mute" style="gap:4px">TTL <input class="wc-input" id="wc-director-ttl-input" style="width:50px;min-height:28px;padding:0 6px;text-align:center" type="number" min="0" max="20" placeholder="1t" title="Turns to stay armed (0 = sticky)" aria-label="Turns to stay armed" /></label>
+             <label class="wc-row wc-mono wc-mute" style="gap:4px">Turn <input class="wc-input wc-num-input" id="wc-director-when-input" type="number" min="1" placeholder="next" title="Optional turn number to trigger (blank = next turn)" aria-label="Trigger turn number" /></label>
+             <label class="wc-row wc-mono wc-mute" style="gap:4px">TTL <input class="wc-input wc-num-input" id="wc-director-ttl-input" type="number" min="0" max="20" placeholder="1t" title="Turns to stay armed (0 = sticky)" aria-label="Turns to stay armed" /></label>
            </div>
            <div class="wc-chip-row">
              <button class="wc-chip" data-action="quick_director_note" data-kind="pace" data-text="Slow down and linger on this moment without rushing or skipping ahead." type="button">Slow down</button>
