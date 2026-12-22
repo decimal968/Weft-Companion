@@ -14,6 +14,7 @@ import type { CompanionTheme, HomeCardId, HomePreset } from "../runtime/config";
 import { HOME_LAYOUT_PRESETS } from "../runtime/config";
 import type { SpindleFrontendHost } from "../runtime/hostTypes";
 import { formatDiceTag } from "../director/dice";
+import type { DirectorPromptPreview } from "../director/interceptor";
 import { buildV4Styles } from "./styles";
 import { themeStyleVars } from "./themes";
 import {
@@ -66,6 +67,7 @@ export class WeftJournalShell {
     openSections: new Set(["more_intelligence"]),
     decisionTestMessage: null,
     decisionTestOk: null,
+    promptPreview: null,
     timeskipSpan: "",
     timeskipActivity: "",
     pendingDeleteId: null,
@@ -171,6 +173,15 @@ export class WeftJournalShell {
     this.bodyEl.scrollTop = 0;
   }
 
+  private getActiveElement(): Element | null {
+    const root = this.shellEl.getRootNode?.();
+    if (root && "activeElement" in root) {
+      const shadowActive = (root as ShadowRoot | Document).activeElement;
+      if (shadowActive) return shadowActive;
+    }
+    return typeof document !== "undefined" ? document.activeElement : null;
+  }
+
   public readonly scheduleMeasure = (): void => {
     if (typeof window === "undefined") return;
     if (this.measureRaf !== null) return;
@@ -186,7 +197,7 @@ export class WeftJournalShell {
       const rect = this.shellEl.getBoundingClientRect();
       if (rect.top < 0 && rect.height === 0) return;
       const uiScale = this.readUiScale();
-      const activeTag = document.activeElement?.tagName ?? "";
+      const activeTag = this.getActiveElement()?.tagName ?? "";
       const isEditing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
       const ih = window.innerHeight || 0;
       const vvh = window.visualViewport?.height ?? ih;
@@ -270,6 +281,18 @@ export class WeftJournalShell {
     this.renderBody();
   }
 
+  setPromptPreview(preview: DirectorPromptPreview): void {
+    this.ui.busyActions.delete("preview_prompt");
+    const timer = this.busyTimers.get("preview_prompt");
+    if (timer) {
+      clearTimeout(timer);
+      this.busyTimers.delete("preview_prompt");
+    }
+    this.ui.promptPreview = preview;
+    this.ui.openSections.add("more_prompt_delivery");
+    this.renderBody();
+  }
+
   showToast(level: "ok" | "error" | "info", text: string): void {
     if (this.ui.busyActions.size > 0) {
       this.clearAllBusy();
@@ -331,7 +354,7 @@ export class WeftJournalShell {
 
   private renderBody(): void {
     const prevScroll = this.bodyEl.scrollTop;
-    const activeEl = document.activeElement as HTMLElement | null;
+    const activeEl = this.getActiveElement() as HTMLElement | null;
     const activeBind = activeEl?.dataset?.bind ?? null;
     const selStart =
       activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement
@@ -483,6 +506,61 @@ export class WeftJournalShell {
       case "set_recall_mode_btn":
         if (!target.dataset.value) return;
         this.send({ type: "update_config", config: { ...this.state.config, memoryRecallMode: target.dataset.value } });
+        return;
+
+      case "set_prompt_delivery_mode": {
+        const mode = target.dataset.value === "macros" ? "macros" : "injection";
+        this.send({
+          type: "update_config",
+          config: {
+            ...this.state.config,
+            promptDelivery: { ...this.state.config.promptDelivery, delivery: mode },
+          },
+        });
+        return;
+      }
+
+      case "set_prompt_role": {
+        const role = target.dataset.value === "user" || target.dataset.value === "assistant" ? target.dataset.value : "system";
+        this.send({
+          type: "update_config",
+          config: {
+            ...this.state.config,
+            promptDelivery: {
+              ...this.state.config.promptDelivery,
+              placement: { ...this.state.config.promptDelivery.placement, role },
+            },
+          },
+        });
+        return;
+      }
+
+      case "set_touch_scroll_mode": {
+        const val = target.dataset.value;
+        const mode = val === "native" || val === "guarded" ? val : "auto";
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, touchScrollMode: mode },
+        });
+        return;
+      }
+
+      case "copy_director_macro": {
+        const macro = "{{weft_director}}";
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText(macro).then(
+            () => this.showToast("ok", `Copied ${macro}`),
+            () => this.showToast("info", `Macro: ${macro}`),
+          );
+        } else {
+          this.showToast("info", `Macro: ${macro}`);
+        }
+        return;
+      }
+
+      case "preview_prompt":
+        if (!this.markBusy("preview_prompt")) return;
+        this.send({ type: "preview_prompt", chatId: this.state.chatId });
         return;
 
       case "set_composer_mode_btn":
@@ -940,6 +1018,33 @@ export class WeftJournalShell {
       this.send({
         type: "update_config",
         config: { ...this.state.config, floatingButton: el.checked },
+      });
+    } else if (action === "set_prompt_position" && el instanceof HTMLSelectElement) {
+      const pos =
+        el.value === "pre_history" || el.value === "prompt_end" || el.value === "in_history"
+          ? el.value
+          : "post_history";
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          promptDelivery: {
+            ...this.state.config.promptDelivery,
+            placement: { ...this.state.config.promptDelivery.placement, position: pos },
+          },
+        },
+      });
+    } else if (action === "set_prompt_depth" && el instanceof HTMLInputElement) {
+      const num = Math.max(0, Math.min(100, Math.floor(Number(el.value) || 0)));
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          promptDelivery: {
+            ...this.state.config.promptDelivery,
+            placement: { ...this.state.config.promptDelivery.placement, depth: num },
+          },
+        },
       });
     } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {
       const key = el.dataset.key;

@@ -1,6 +1,15 @@
 {
   "enabled": true,
   "floatingButton": true,
+  "touchScrollMode": "auto",
+  "promptDelivery": {
+    "delivery": "injection",
+    "placement": {
+      "role": "system",
+      "position": "post_history",
+      "depth": 0
+    }
+  },
   "decisionConnectionId": "",
   "decisionModel": "",
   "features": {

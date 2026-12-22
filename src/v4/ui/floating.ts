@@ -12,18 +12,27 @@
  */
 
 import type { BackendStatePayload } from "../backendApp";
-import type { CompanionTheme } from "../runtime/config";
+import type { CompanionTheme, TouchScrollMode } from "../runtime/config";
+import type { SpindleFloatWidgetHandle, SpindleFrontendHost } from "../runtime/hostTypes";
+import {
+  applyTouchScrollMode,
+  applyVisualViewportOffset,
+  readLayoutViewport,
+  resolveTouchScrollMode,
+  toLayoutPx,
+} from "./floatSupport";
 import { ICONS } from "./icons";
 import type { WeftJournalShell } from "./shell";
+import { buildV4Styles } from "./styles";
 import { themeStyleVars } from "./themes";
 
 const FLOAT_ROOT_ID = "weft-companion-float-root";
+const FLOAT_SHADOW_STYLE_ID = "weft-companion-float-shadow-styles";
 const POS_STORAGE_KEY = "weft_companion_fab_pos_v1";
 const WIN_STORAGE_KEY = "weft_companion_float_win_v1";
 const FAB_SIZE = 48;
 const EDGE_MARGIN = 14;
 const DRAG_THRESHOLD = 6;
-const MOBILE_BREAKPOINT = 640;
 const MIN_WIN_W = 220;
 const MIN_WIN_H = 240;
 
@@ -42,17 +51,11 @@ interface WinRect {
 type ResizeDir = "t" | "l" | "r" | "b" | "bl" | "br";
 
 export interface WeftFloatingLauncherOptions {
+  host?: SpindleFrontendHost;
   shell: WeftJournalShell;
   drawerRoot: HTMLElement | null;
   onOpen?: () => void;
   onDockToDrawer?: () => void;
-}
-
-function readUiScale(): number {
-  if (typeof window === "undefined") return 1;
-  const raw = window.getComputedStyle(document.documentElement).getPropertyValue("--lumiverse-ui-scale");
-  const parsed = Number.parseFloat(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -79,12 +82,15 @@ function saveJson(key: string, value: unknown): void {
 }
 
 export class WeftFloatingLauncher {
+  private readonly host?: SpindleFrontendHost;
   private readonly shell: WeftJournalShell;
   private readonly drawerRoot: HTMLElement | null;
   private readonly onOpenCb?: () => void;
   private readonly onDockCb?: () => void;
 
+  private readonly hostEl: HTMLDivElement | null = null;
   private readonly rootEl: HTMLDivElement | null = null;
+  private readonly shadowRoot: ShadowRoot | null = null;
   private readonly backdropEl: HTMLDivElement | null = null;
   private readonly winEl: HTMLDivElement | null = null;
   private readonly winHeadEl: HTMLDivElement | null = null;
@@ -94,6 +100,11 @@ export class WeftFloatingLauncher {
   private readonly fabIconEl: HTMLSpanElement | null = null;
   private readonly fabBadgeEl: HTMLSpanElement | null = null;
   private readonly placeholderEl: HTMLDivElement | null = null;
+  private nativeOrbWidget: SpindleFloatWidgetHandle | null = null;
+  private nativeOrbUnsubDrag: (() => void) | null = null;
+  private nativeOrbHostEl: HTMLDivElement | null = null;
+  private nativeOrbShadow: ShadowRoot | null = null;
+  private touchScrollMode: TouchScrollMode = "auto";
 
   private isOpen = false;
   private enabled = true;
@@ -133,6 +144,7 @@ export class WeftFloatingLauncher {
   private destroyed = false;
 
   constructor(opts: WeftFloatingLauncherOptions) {
+    this.host = opts.host;
     this.shell = opts.shell;
     this.drawerRoot = opts.drawerRoot;
     this.onOpenCb = opts.onOpen;
@@ -165,10 +177,34 @@ export class WeftFloatingLauncher {
     // Remove any stale root left by a hot reload
     document.getElementById(FLOAT_ROOT_ID)?.remove();
 
+    const hostEl = document.createElement("div");
+    hostEl.id = FLOAT_ROOT_ID;
+    hostEl.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:900;";
+
+    // Isolate floating UI inside an open ShadowRoot so hostile host theme CSS
+    // cannot bleed into buttons, inputs, or typography. Falls back to light DOM.
+    let shadowRoot: ShadowRoot | null = null;
+    try {
+      if (typeof hostEl.attachShadow === "function") {
+        shadowRoot = hostEl.attachShadow({ mode: "open" });
+      }
+    } catch {
+      shadowRoot = null;
+    }
+
     const rootEl = document.createElement("div");
-    rootEl.id = FLOAT_ROOT_ID;
     rootEl.className = "wc-float-root";
     rootEl.setAttribute("style", themeStyleVars(this.theme));
+
+    if (shadowRoot) {
+      const styleEl = document.createElement("style");
+      styleEl.id = FLOAT_SHADOW_STYLE_ID;
+      styleEl.textContent = `:host{all:initial;position:fixed;inset:0;pointer-events:none;z-index:900;display:block;}\n${buildV4Styles()}`;
+      shadowRoot.appendChild(styleEl);
+      shadowRoot.appendChild(rootEl);
+    } else {
+      hostEl.appendChild(rootEl);
+    }
 
     const backdropEl = document.createElement("div");
     backdropEl.className = "wc-float-backdrop";
@@ -264,9 +300,11 @@ export class WeftFloatingLauncher {
     });
 
     rootEl.append(backdropEl, winEl, fabEl);
-    document.body.appendChild(rootEl);
+    document.body.appendChild(hostEl);
 
+    this.hostEl = hostEl;
     this.rootEl = rootEl;
+    this.shadowRoot = shadowRoot;
     this.backdropEl = backdropEl;
     this.winEl = winEl;
     this.winHeadEl = winHeadEl;
@@ -280,16 +318,93 @@ export class WeftFloatingLauncher {
     window.addEventListener("resize", this.handleViewportChange, { passive: true });
     window.addEventListener("keydown", this.handleKeyDown);
     window.visualViewport?.addEventListener("resize", this.handleViewportChange, { passive: true });
+    window.visualViewport?.addEventListener("scroll", this.handleViewportChange, { passive: true });
 
     this.applyFabPosition();
+    void this.tryMountNativeOrbWidget();
+  }
+
+  /**
+   * Uses Lumiverse's native `ui.createFloatWidget` for the draggable orb when
+   * `ui_panels` permission is granted; seamlessly falls back to the Shadow DOM orb.
+   */
+  private async tryMountNativeOrbWidget(): Promise<void> {
+    if (!this.host?.ui?.createFloatWidget || !this.fabEl || this.nativeOrbWidget || this.destroyed) return;
+    try {
+      if (this.host.permissions?.getGranted) {
+        const granted = await this.host.permissions.getGranted();
+        if (!granted.includes("ui_panels") || this.destroyed) return;
+      }
+      const vp = this.getViewportLayout();
+      const maxTop = Math.max(EDGE_MARGIN, vp.height - FAB_SIZE - 88);
+      const minTop = Math.max(EDGE_MARGIN, 56);
+      const initialPosition = {
+        x: this.fabPos.side === "left" ? EDGE_MARGIN : Math.max(EDGE_MARGIN, vp.width - FAB_SIZE - EDGE_MARGIN),
+        y: clamp(Math.round(vp.height * this.fabPos.topRatio), minTop, maxTop),
+      };
+      const widget = this.host.ui.createFloatWidget({
+        width: FAB_SIZE,
+        height: FAB_SIZE,
+        initialPosition,
+        snapToEdge: true,
+        tooltip: "Weft Companion",
+        chromeless: true,
+        resizable: false,
+        persistGeometry: false,
+        touchScrollMode: resolveTouchScrollMode(this.touchScrollMode),
+      });
+      if (this.destroyed) {
+        widget.destroy?.();
+        return;
+      }
+      applyTouchScrollMode(widget, this.touchScrollMode);
+
+      const orbHost = document.createElement("div");
+      orbHost.className = "wc-native-orb-host";
+      orbHost.style.cssText = "width:100%;height:100%;display:block;pointer-events:auto;";
+      let orbShadow: ShadowRoot | null = null;
+      try {
+        if (typeof orbHost.attachShadow === "function") {
+          orbShadow = orbHost.attachShadow({ mode: "open" });
+          const st = document.createElement("style");
+          st.textContent = `:host{all:initial;display:block;width:100%;height:100%;}\n${buildV4Styles()}\n.wc-float-root{position:relative !important;inset:auto !important;width:100% !important;height:100% !important;}\n.wc-fab{position:relative !important;left:0 !important;top:0 !important;width:100% !important;height:100% !important;}`;
+          orbShadow.appendChild(st);
+          const inner = document.createElement("div");
+          inner.className = "wc-float-root";
+          inner.setAttribute("style", themeStyleVars(this.theme));
+          inner.appendChild(this.fabEl);
+          orbShadow.appendChild(inner);
+          this.nativeOrbHostEl = inner;
+        } else {
+          orbHost.appendChild(this.fabEl);
+        }
+      } catch {
+        orbHost.appendChild(this.fabEl);
+      }
+
+      widget.root.appendChild(orbHost);
+      widget.setVisible?.(this.enabled && !this.isOpen);
+      this.nativeOrbWidget = widget;
+      this.nativeOrbShadow = orbShadow;
+      this.nativeOrbUnsubDrag = widget.onDragEnd?.(() => {
+        this.suppressNextClick = true;
+        window.setTimeout(() => { this.suppressNextClick = false; }, 180);
+        const pos = widget.getPosition?.();
+        if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return;
+        const curVp = this.getViewportLayout();
+        this.fabPos = {
+          side: pos.x + FAB_SIZE / 2 < curVp.width / 2 ? "left" : "right",
+          topRatio: clamp(pos.y / curVp.height, 0.08, 0.9),
+        };
+        saveJson(POS_STORAGE_KEY, this.fabPos);
+      }) ?? null;
+    } catch {
+      // Keep fallback Shadow DOM orb active
+    }
   }
 
   private getViewportLayout(): { width: number; height: number; isMobile: boolean; scale: number } {
-    const scale = readUiScale();
-    const width = Math.max(280, Math.floor((window.innerWidth || 0) / scale));
-    const vhRaw = window.visualViewport?.height ?? window.innerHeight ?? 0;
-    const height = Math.max(320, Math.floor(Math.max(window.innerHeight || 0, vhRaw) / scale));
-    return { width, height, isMobile: width <= MOBILE_BREAKPOINT, scale };
+    return readLayoutViewport(this.host);
   }
 
   private applyFabPosition(): void {
@@ -332,17 +447,29 @@ export class WeftFloatingLauncher {
     this.winEl.style.left = `${left}px`;
     this.winEl.style.top = `${top}px`;
     this.winEl.classList.toggle("wc-compact-h", height <= 420);
+    applyVisualViewportOffset(this.winEl, this.host);
   }
 
   update(payload: BackendStatePayload): void {
     if (this.destroyed || !this.rootEl || !this.fabEl || !this.fabBadgeEl) return;
 
     this.theme = payload.config.theme;
-    this.rootEl.setAttribute("style", themeStyleVars(this.theme));
+    const vars = themeStyleVars(this.theme);
+    this.rootEl.setAttribute("style", vars);
+    if (this.nativeOrbHostEl) {
+      this.nativeOrbHostEl.setAttribute("style", vars);
+    }
+
+    const nextTouchMode: TouchScrollMode = payload.config.touchScrollMode ?? "auto";
+    if (nextTouchMode !== this.touchScrollMode) {
+      this.touchScrollMode = nextTouchMode;
+      applyTouchScrollMode(this.nativeOrbWidget, nextTouchMode);
+    }
 
     const show = payload.config.floatingButton !== false;
     this.enabled = show;
     this.fabEl.hidden = !show;
+    this.nativeOrbWidget?.setVisible?.(show && !this.isOpen);
     if (!show && this.isOpen) {
       this.close({ dock: true });
     }
@@ -391,6 +518,7 @@ export class WeftFloatingLauncher {
 
     this.fabEl.classList.add("active");
     this.fabEl.setAttribute("aria-expanded", "true");
+    this.nativeOrbWidget?.setVisible?.(false);
     if (this.fabIconEl) this.fabIconEl.innerHTML = ICONS.close;
     this.onOpenCb?.();
   }
@@ -404,6 +532,7 @@ export class WeftFloatingLauncher {
 
     this.fabEl.classList.remove("active");
     this.fabEl.setAttribute("aria-expanded", "false");
+    this.nativeOrbWidget?.setVisible?.(this.enabled);
     if (this.fabIconEl) this.fabIconEl.innerHTML = ICONS.orb;
 
     if (opts?.dock !== false && this.drawerRoot) {
@@ -426,7 +555,14 @@ export class WeftFloatingLauncher {
       window.removeEventListener("resize", this.handleViewportChange);
       window.removeEventListener("keydown", this.handleKeyDown);
       window.visualViewport?.removeEventListener("resize", this.handleViewportChange);
+      window.visualViewport?.removeEventListener("scroll", this.handleViewportChange);
     }
+    this.nativeOrbUnsubDrag?.();
+    this.nativeOrbUnsubDrag = null;
+    this.nativeOrbWidget?.destroy?.();
+    this.nativeOrbWidget = null;
+    this.nativeOrbHostEl = null;
+    this.nativeOrbShadow = null;
     this.backdropEl?.removeEventListener("click", this.handleBackdropClick);
     this.winHeadEl?.removeEventListener("click", this.handleHeadClick);
     this.winHeadEl?.removeEventListener("pointerdown", this.handleWinPointerDown);
@@ -443,6 +579,7 @@ export class WeftFloatingLauncher {
     this.fabEl?.removeEventListener("pointermove", this.handleFabPointerMove);
     this.fabEl?.removeEventListener("pointerup", this.handleFabPointerUp);
     this.fabEl?.removeEventListener("pointercancel", this.handleFabPointerUp);
+    this.hostEl?.remove();
     this.rootEl?.remove();
   }
 
@@ -488,25 +625,23 @@ export class WeftFloatingLauncher {
   };
 
   private readonly handleFabPointerDown = (event: PointerEvent): void => {
-    if (!this.fabEl || event.button !== 0) return;
-    const scale = readUiScale();
+    if (this.nativeOrbWidget || !this.fabEl || event.button !== 0) return;
     const rect = this.fabEl.getBoundingClientRect();
     this.fabDrag = {
       pointerId: event.pointerId,
-      startX: event.clientX / scale,
-      startY: event.clientY / scale,
-      originLeft: rect.left / scale,
-      originTop: rect.top / scale,
+      startX: toLayoutPx(this.host, event.clientX),
+      startY: toLayoutPx(this.host, event.clientY),
+      originLeft: toLayoutPx(this.host, rect.left),
+      originTop: toLayoutPx(this.host, rect.top),
       moved: false,
     };
     this.fabEl.setPointerCapture?.(event.pointerId);
   };
 
   private readonly handleFabPointerMove = (event: PointerEvent): void => {
-    if (!this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId) return;
-    const scale = readUiScale();
-    const dx = event.clientX / scale - this.fabDrag.startX;
-    const dy = event.clientY / scale - this.fabDrag.startY;
+    if (this.nativeOrbWidget || !this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId) return;
+    const dx = toLayoutPx(this.host, event.clientX) - this.fabDrag.startX;
+    const dy = toLayoutPx(this.host, event.clientY) - this.fabDrag.startY;
     if (!this.fabDrag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
     this.fabDrag.moved = true;
     this.fabEl.classList.add("dragging");
@@ -519,7 +654,7 @@ export class WeftFloatingLauncher {
   };
 
   private readonly handleFabPointerUp = (event: PointerEvent): void => {
-    if (!this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId) return;
+    if (this.nativeOrbWidget || !this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId) return;
     const drag = this.fabDrag;
     this.fabDrag = null;
     this.fabEl.releasePointerCapture?.(event.pointerId);
@@ -527,13 +662,12 @@ export class WeftFloatingLauncher {
 
     if (drag.moved) {
       this.suppressNextClick = true;
-      const scale = readUiScale();
       const rect = this.fabEl.getBoundingClientRect();
       const vp = this.getViewportLayout();
-      const centerX = rect.left / scale + FAB_SIZE / 2;
+      const centerX = toLayoutPx(this.host, rect.left) + FAB_SIZE / 2;
       this.fabPos = {
         side: centerX < vp.width / 2 ? "left" : "right",
-        topRatio: clamp(rect.top / scale / vp.height, 0.08, 0.9),
+        topRatio: clamp(toLayoutPx(this.host, rect.top) / vp.height, 0.08, 0.9),
       };
       saveJson(POS_STORAGE_KEY, this.fabPos);
       this.applyFabPosition();

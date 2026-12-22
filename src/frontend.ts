@@ -28,6 +28,7 @@ export function setup(ctx: SpindleFrontendHost): () => void {
   if (mountRoot) {
     shell = new WeftJournalShell(ctx, mountRoot);
     floating = new WeftFloatingLauncher({
+      host: ctx,
       shell,
       drawerRoot: mountRoot,
       onOpen: () => {
@@ -146,6 +147,8 @@ export function setup(ctx: SpindleFrontendHost): () => void {
       shell?.showToast(level, String(payload.text ?? ""));
     } else if (type === "decision_test") {
       shell?.setDecisionTest(Boolean(payload.ok), String(payload.message ?? ""));
+    } else if (type === "prompt_preview" && payload.preview) {
+      shell?.setPromptPreview(payload.preview as Parameters<WeftJournalShell["setPromptPreview"]>[0]);
     } else if (type === "backup_export" && typeof payload.json === "string") {
       shell?.exportBackupJson(payload.json);
     }

@@ -70,6 +70,18 @@ export function isStoredHistory(
   );
 }
 
+export function findFirstHistoryIndex(
+  messages: readonly PromptMessage[],
+): number {
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    if (message && isStoredHistory(message)) {
+      return index;
+    }
+  }
+  return -1;
+}
+
 export function findLastHistoryIndex(
   messages: readonly PromptMessage[],
 ): number {
@@ -197,24 +209,68 @@ export interface DirectorInsertion<
   }>;
 }
 
+export interface DirectorPlacement {
+  role: "system" | "user" | "assistant";
+  position: "post_history" | "pre_history" | "prompt_end" | "in_history";
+  depth: number;
+}
+
 /**
- * Insert exactly one new director message immediately
- * after the last stored history message.
+ * Resolves the insertion index using only host-tagged stored history messages.
+ * Preset and extension messages never count as turns.
+ */
+export function resolveDirectorInsertionIndex(
+  messages: readonly PromptMessage[],
+  placement: DirectorPlacement,
+): number {
+  if (placement.position === "prompt_end") {
+    return messages.length;
+  }
+
+  const historyIndices: number[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
+    if (message && isStoredHistory(message)) {
+      historyIndices.push(i);
+    }
+  }
+
+  if (historyIndices.length === 0) {
+    return placement.position === "pre_history" ? 0 : messages.length;
+  }
+
+  if (placement.position === "pre_history") {
+    return historyIndices[0];
+  }
+
+  const depth = Number.isFinite(placement.depth)
+    ? Math.max(0, Math.floor(placement.depth))
+    : 0;
+
+  if (placement.position === "post_history" || depth === 0) {
+    return historyIndices[historyIndices.length - 1] + 1;
+  }
+
+  return historyIndices[Math.max(0, historyIndices.length - depth)];
+}
+
+/**
+ * Insert exactly one new director message at the configured placement.
+ * When `placement` is omitted, defaults strictly to post_history and does
+ * not guess the history boundary when flags are absent (cache-safe contract).
  *
  * Do not modify the input array or existing messages.
- * Do not guess the history boundary when flags are absent.
  */
 export function insertDirectorBlock<
   T extends PromptMessage,
 >(
   messages: readonly T[],
   directorText: string,
+  placement?: DirectorPlacement,
 ): DirectorInsertion<T> {
   const text = directorText.trim();
 
-  const boundary = findLastHistoryIndex(messages);
-
-  if (!text || boundary < 0) {
+  if (!text) {
     return {
       messages: [...messages],
       inserted: false,
@@ -223,10 +279,27 @@ export function insertDirectorBlock<
     };
   }
 
-  const index = boundary + 1;
+  let index: number;
+  let role: "system" | "user" | "assistant" = "system";
+
+  if (!placement) {
+    const boundary = findLastHistoryIndex(messages);
+    if (boundary < 0) {
+      return {
+        messages: [...messages],
+        inserted: false,
+        messageIndex: null,
+        breakdown: [],
+      };
+    }
+    index = boundary + 1;
+  } else {
+    index = resolveDirectorInsertionIndex(messages, placement);
+    role = placement.role;
+  }
 
   const director: PromptMessage = {
-    role: "system",
+    role,
     content: text,
   };
 

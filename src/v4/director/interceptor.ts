@@ -56,10 +56,12 @@ import {
 import { SURPRISE_PROMPTS } from "./guardrails";
 import {
   buildRecallCandidates,
+  buildRecallLogEntry,
   extractWorldInfoText,
   formatRecallBlock,
-  selectRecallItems,
+  selectRecallItemsWithTrace,
   type RecallCandidate,
+  type RecallTraceEntry,
 } from "./recall";
 import { planWorldTick } from "./worldTick";
 
@@ -252,7 +254,7 @@ export async function runPreTurnDirector(input: {
           includeSecrets: config.memoryRecallIncludeSecrets,
           maxCandidates: 8,
         })
-      : { items: [] as RecallCandidate[], dedupSkipped: 0, totalCandidates: 0 };
+      : { items: [] as RecallCandidate[], dedupSkipped: 0, totalCandidates: 0, trace: [] as RecallTraceEntry[] };
   let promotedRecallId: string | null = null;
   let recallSource: "deterministic" | "decision" = "deterministic";
 
@@ -691,18 +693,19 @@ export async function runPreTurnDirector(input: {
     }
   }
 
-  // 2b. Inject budgeted Contextual Memory Recall items
-  const recalledItems = config.features.memoryRecall
-    ? selectRecallItems(recallPool.items, {
+  // 2b. Inject budgeted Contextual Memory Recall items + record retrieval diagnostics
+  const recallSel = config.features.memoryRecall
+    ? selectRecallItemsWithTrace(recallPool.items, {
         maxItems: 5,
         maxChars: 620,
         promotedId: promotedRecallId,
       })
-    : [];
+    : { picked: [] as RecallCandidate[], trace: [] as RecallTraceEntry[], totalChars: 0 };
+  const recalledItems = recallSel.picked;
   if (recalledItems.length > 0) {
     directiveLines.push(formatRecallBlock(recalledItems));
   }
-  if (config.features.memoryRecall && session.story.turn > 0) {
+  if (session.story.turn > 0 && config.features.memoryRecall) {
     session.meta.lastRecall = {
       turn,
       mode: config.memoryRecallMode,
@@ -719,6 +722,34 @@ export async function runPreTurnDirector(input: {
       totalCandidates: recallPool.totalCandidates,
       source: recallSource,
     };
+    const logEntry = buildRecallLogEntry({
+      turn,
+      mode: config.memoryRecallMode,
+      source: recallSource,
+      selectionTrace: recallSel.trace,
+      candidateTrace: recallPool.trace,
+      totalChars: recallSel.totalChars,
+    });
+    const nextLog = [logEntry, ...(session.meta.recallLog ?? [])].slice(0, 20);
+    session.meta.recallLog = nextLog;
+  } else if (session.story.turn > 0 && !config.features.memoryRecall) {
+    const disabledEntry = buildRecallLogEntry({
+      turn,
+      mode: config.memoryRecallMode,
+      source: "deterministic",
+      selectionTrace: [],
+      candidateTrace: [{
+        id: "recall:disabled",
+        kind: "world",
+        label: "Contextual Memory Recall disabled",
+        chars: 0,
+        score: 0,
+        status: "skipped",
+        reason: "disabled",
+      }],
+      totalChars: 0,
+    });
+    session.meta.recallLog = [disabledEntry, ...(session.meta.recallLog ?? [])].slice(0, 20);
   }
 
   // 2c. Living Offscreen Cast & World Tick (deferred cooldowns, zero extra Decision calls)
@@ -794,7 +825,34 @@ export async function runPreTurnDirector(input: {
     ...directiveLines,
   ].join("\n");
 
-  const insertion = insertDirectorBlock(messages, blockText);
+  session.meta.lastDirectorBlock = {
+    turn,
+    at: new Date().toISOString(),
+    text: blockText,
+  };
+
+  if (config.promptDelivery.delivery === "macros") {
+    return {
+      result: { messages },
+      skippedReason: "MACRO_DELIVERY",
+      isOoc,
+      sceneMode,
+      injectedModules,
+      proposedCooldowns,
+      proposedWorldTickCooldowns,
+      consumedDirectorNoteIds,
+      recalledCount: recalledItems.length,
+      worldTickCount,
+      diceRoll,
+      surpriseSource,
+    };
+  }
+
+  const insertion = insertDirectorBlock(
+    messages,
+    blockText,
+    config.promptDelivery.placement,
+  );
   return {
     result: {
       messages: insertion.messages as SpindleLlmMessage[],
@@ -813,5 +871,122 @@ export async function runPreTurnDirector(input: {
     worldTickCount,
     diceRoll,
     surpriseSource,
+  };
+}
+
+export interface DirectorPromptPreview {
+  createdAt: string;
+  delivery: "injection" | "macros";
+  placement: CompanionConfig["promptDelivery"]["placement"];
+  macro: "{{weft_director}}";
+  chars: number;
+  approxTokens: number;
+  text: string;
+  notes: string[];
+  sections: { name: string; chars: number; conditional: boolean }[];
+}
+
+/**
+ * Pure, read-only serializer matching the pre-turn director block shape.
+ * Never mutates session state, consumes queue notes, rolls dice, or calls AI.
+ */
+export function buildDirectorPreview(
+  session: ChatSessionRecord,
+  config: CompanionConfig,
+  presetVars: Record<string, string | number> = {},
+): DirectorPromptPreview {
+  const sections: { name: string; chars: number; conditional: boolean }[] = [];
+  const directiveLines: string[] = [];
+  const notes: string[] = [];
+
+  const compactState = buildCompactStateLine(session);
+  if (compactState) {
+    sections.push({ name: "Scene state header", chars: compactState.length, conditional: false });
+  }
+
+  if (Array.isArray(session.meta.directorQueue) && session.meta.directorQueue.length > 0) {
+    const queueLines = session.meta.directorQueue
+      .slice(0, 5)
+      .map(n => n.text.trim())
+      .filter(Boolean)
+      .map(t => `- ${t}`);
+    if (queueLines.length > 0) {
+      const qBlock = `[Director Queue · This Turn Only]\n${queueLines.join("\n")}`;
+      directiveLines.push(qBlock);
+      sections.push({ name: `Director Queue (${queueLines.length})`, chars: qBlock.length, conditional: false });
+    }
+  }
+
+  if (config.features.autoCorrect && config.ownership.audits !== "disabled") {
+    const pendingFixes = session.auditFlags.filter(f => !f.dismissed && f.suggestedFix);
+    if (pendingFixes.length > 0) {
+      const fixBlock = `[Auto-Correct]\n- ${pendingFixes.slice(0, 3).map(f => f.suggestedFix).join("\n- ")}`;
+      directiveLines.push(fixBlock);
+      sections.push({ name: `Auto-Correct hints (${Math.min(3, pendingFixes.length)})`, chars: fixBlock.length, conditional: true });
+    }
+  }
+
+  if (config.features.memoryRecall && session.story.turn > 0) {
+    const recallPool = buildRecallCandidates(session.story, {
+      userText: "",
+      recentHistoryText: "",
+      worldInfoText: "",
+      mode: config.memoryRecallMode,
+      includeSecrets: config.memoryRecallIncludeSecrets,
+      maxCandidates: 8,
+    });
+    const sel = selectRecallItemsWithTrace(recallPool.items, { maxItems: 5, maxChars: 620 });
+    if (sel.picked.length > 0) {
+      const rBlock = formatRecallBlock(sel.picked);
+      directiveLines.push(rBlock);
+      sections.push({ name: `Memory Recall (${sel.picked.length}, ${config.memoryRecallMode})`, chars: rBlock.length, conditional: true });
+    } else {
+      notes.push("No passive memory recall items matched without current user input.");
+    }
+  } else if (!config.features.memoryRecall) {
+    notes.push("Contextual Memory Recall is disabled.");
+  }
+
+  if (config.features.worldTick && session.story.turn > 0) {
+    const npcLivesActive = Number(presetVars.npc_lives ?? 0) === 1;
+    const tickPlan = planWorldTick({
+      story: session.story,
+      cooldowns: session.meta.worldTickCooldowns ?? {},
+      nextTurn: session.story.turn + 1,
+      npcLivesActive,
+    });
+    if (tickPlan.directive) {
+      directiveLines.push(tickPlan.directive);
+      sections.push({ name: `World Tick (${tickPlan.items.length})`, chars: tickPlan.directive.length, conditional: true });
+    }
+  }
+
+  if (config.features.preTurnDirector && config.decisionProfile !== "deterministic") {
+    notes.push("Live turn will also append Decision-routed modules, pacing cues, and optional surprise/interrupt nudges.");
+  }
+  if (config.promptDelivery.delivery === "macros") {
+    notes.push("Macro mode active — add {{weft_director}} once in your preset where you want this block placed.");
+  } else if (config.promptDelivery.placement.position === "in_history") {
+    notes.push(`Depth ${config.promptDelivery.placement.depth} counts only host-tagged chat history turns.`);
+  }
+
+  const text = directiveLines.length > 0 || compactState
+    ? [
+        "[Weft Companion Director]",
+        ...(compactState ? [compactState] : []),
+        ...directiveLines,
+      ].join("\n")
+    : "";
+
+  return {
+    createdAt: new Date().toISOString(),
+    delivery: config.promptDelivery.delivery,
+    placement: { ...config.promptDelivery.placement },
+    macro: "{{weft_director}}",
+    chars: text.length,
+    approxTokens: Math.ceil(text.length / 4),
+    text,
+    notes,
+    sections,
   };
 }

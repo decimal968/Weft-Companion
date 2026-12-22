@@ -8,8 +8,8 @@ import {
   isRecord,
   nonEmptyString,
   probability,
-  throwIfAborted,
 } from "./common";
+import { withDeadline } from "./async";
 
 export interface NoulReading {
   probability: number;
@@ -177,8 +177,6 @@ export async function evaluateWithBudget<Request, Result>(
     signal?: AbortSignal;
   },
 ): Promise<Result> {
-  throwIfAborted(options.signal);
-
   if (
     !Number.isFinite(options.timeoutMs) ||
     options.timeoutMs <= 0
@@ -186,79 +184,13 @@ export async function evaluateWithBudget<Request, Result>(
     throw new Error("Invalid Decision time budget");
   }
 
-  const controller = new AbortController();
-
-  let removeAbortListener = (): void => {};
-  let timedOut = false;
-
-  const cancelled = new Promise<never>((_, reject) => {
-    const onAbort = (): void => {
-      const error = new Error(
-        timedOut
-          ? "Decision time budget exceeded"
-          : "Decision evaluation cancelled",
-      );
-
-      error.name = timedOut
-        ? "TimeoutError"
-        : "AbortError";
-
-      reject(error);
-    };
-
-    controller.signal.addEventListener(
-      "abort",
-      onAbort,
-      { once: true },
-    );
-
-    removeAbortListener = () => {
-      controller.signal.removeEventListener(
-        "abort",
-        onAbort,
-      );
-    };
-  });
-
-  const onParentAbort = (): void => {
-    controller.abort();
-  };
-
-  options.signal?.addEventListener(
-    "abort",
-    onParentAbort,
-    { once: true },
+  return withDeadline(
+    signal => evaluate(request, { signal }),
+    {
+      timeoutMs: options.timeoutMs,
+      signal: options.signal,
+      timeoutMessage: "Decision time budget exceeded",
+      abortMessage: "Decision evaluation cancelled",
+    },
   );
-
-  const timeout = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, options.timeoutMs);
-
-  try {
-    throwIfAborted(options.signal);
-
-    const evaluation = evaluate(
-      request,
-      { signal: controller.signal },
-    );
-
-    const result = await Promise.race([
-      evaluation,
-      cancelled,
-    ]);
-
-    throwIfAborted(controller.signal);
-
-    return result;
-  } finally {
-    clearTimeout(timeout);
-
-    removeAbortListener();
-
-    options.signal?.removeEventListener(
-      "abort",
-      onParentAbort,
-    );
-  }
 }

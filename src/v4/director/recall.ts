@@ -30,10 +30,41 @@ export interface RecallCandidate {
   dedupKeys: string[];
 }
 
+export type RecallTraceReason =
+  | "included"
+  | "deduped_world_info"
+  | "deduped_recent_history"
+  | "candidate_cap"
+  | "budget_limit"
+  | "item_cap"
+  | "disabled";
+
+export interface RecallTraceEntry {
+  id: string;
+  kind: RecallKind;
+  label: string;
+  chars: number;
+  score: number;
+  status: "included" | "skipped";
+  reason: RecallTraceReason;
+}
+
+export interface RecallLogEntry {
+  at: string;
+  turn: number;
+  mode: MemoryRecallMode;
+  source: "deterministic" | "decision";
+  includedCount: number;
+  skippedCount: number;
+  totalChars: number;
+  entries: RecallTraceEntry[];
+}
+
 export interface RecallSelection {
   items: RecallCandidate[];
   dedupSkipped: number;
   totalCandidates: number;
+  trace: RecallTraceEntry[];
 }
 
 export interface RecallRecordItem {
@@ -162,21 +193,23 @@ export function extractWorldInfoText(
   return parts.join("\n");
 }
 
-function isAlreadyPresent(
+function checkAlreadyPresent(
   candidate: RecallCandidate,
   normRecent: string,
   normWorldInfo: string,
-): boolean {
+): "deduped_world_info" | "deduped_recent_history" | null {
   // Always allow active unresolved timers unless literally repeated in recent text
   if (candidate.id.startsWith("timer:")) {
-    return candidate.dedupKeys.some(k => phraseInText(k, normRecent));
+    return candidate.dedupKeys.some(k => phraseInText(k, normRecent))
+      ? "deduped_recent_history"
+      : null;
   }
   for (const key of candidate.dedupKeys) {
     if (key.trim().length < 6) continue;
-    if (phraseInText(key, normWorldInfo)) return true;
-    if (phraseInText(key, normRecent)) return true;
+    if (phraseInText(key, normWorldInfo)) return "deduped_world_info";
+    if (phraseInText(key, normRecent)) return "deduped_recent_history";
   }
-  return false;
+  return null;
 }
 
 /**
@@ -201,12 +234,25 @@ export function buildRecallCandidates(
   const normWorldInfo = normalizeText(options.worldInfoText ?? "");
 
   const raw: RecallCandidate[] = [];
+  const trace: RecallTraceEntry[] = [];
   let dedupSkipped = 0;
 
   const pushCandidate = (candidate: RecallCandidate) => {
     if (candidate.score <= 0) return;
-    if (isAlreadyPresent(candidate, normRecent, normWorldInfo)) {
+    const dupReason = checkAlreadyPresent(candidate, normRecent, normWorldInfo);
+    if (dupReason) {
       dedupSkipped++;
+      if (trace.length < 40) {
+        trace.push({
+          id: candidate.id,
+          kind: candidate.kind,
+          label: candidate.label,
+          chars: candidate.text.length,
+          score: Number(candidate.score.toFixed(1)),
+          status: "skipped",
+          reason: dupReason,
+        });
+      }
       return;
     }
     raw.push(candidate);
@@ -560,15 +606,96 @@ export function buildRecallCandidates(
   for (const item of raw) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
+    if (unique.length >= maxCandidates) {
+      if (trace.length < 40) {
+        trace.push({
+          id: item.id,
+          kind: item.kind,
+          label: item.label,
+          chars: item.text.length,
+          score: Number(item.score.toFixed(1)),
+          status: "skipped",
+          reason: "candidate_cap",
+        });
+      }
+      continue;
+    }
     unique.push(item);
-    if (unique.length >= maxCandidates) break;
   }
 
   return {
     items: unique,
     dedupSkipped,
     totalCandidates: raw.length,
+    trace,
   };
+}
+
+/**
+ * Selects the final budgeted subset of memory cards for prompt injection,
+ * with per-entry trace reasons for retrieval diagnostics.
+ */
+export function selectRecallItemsWithTrace(
+  candidates: readonly RecallCandidate[],
+  opts?: {
+    maxItems?: number;
+    maxChars?: number;
+    promotedId?: string | null;
+  },
+): { picked: RecallCandidate[]; trace: RecallTraceEntry[]; totalChars: number } {
+  const maxItems = Math.max(1, opts?.maxItems ?? 5);
+  const maxChars = Math.max(120, opts?.maxChars ?? 620);
+  const promotedId = opts?.promotedId ?? null;
+
+  const ordered = promotedId
+    ? [
+        ...candidates.filter(c => c.id === promotedId),
+        ...candidates.filter(c => c.id !== promotedId),
+      ]
+    : [...candidates];
+
+  const picked: RecallCandidate[] = [];
+  const trace: RecallTraceEntry[] = [];
+  let used = 0;
+  for (const item of ordered) {
+    const lineLen = item.text.length + 2;
+    if (picked.length >= maxItems) {
+      trace.push({
+        id: item.id,
+        kind: item.kind,
+        label: item.label,
+        chars: item.text.length,
+        score: Number(item.score.toFixed(1)),
+        status: "skipped",
+        reason: "item_cap",
+      });
+      continue;
+    }
+    if (picked.length > 0 && used + lineLen + 1 > maxChars) {
+      trace.push({
+        id: item.id,
+        kind: item.kind,
+        label: item.label,
+        chars: item.text.length,
+        score: Number(item.score.toFixed(1)),
+        status: "skipped",
+        reason: "budget_limit",
+      });
+      continue;
+    }
+    picked.push(item);
+    used += lineLen + 1;
+    trace.push({
+      id: item.id,
+      kind: item.kind,
+      label: item.label,
+      chars: item.text.length,
+      score: Number(item.score.toFixed(1)),
+      status: "included",
+      reason: "included",
+    });
+  }
+  return { picked, trace, totalChars: used };
 }
 
 /**
@@ -582,27 +709,31 @@ export function selectRecallItems(
     promotedId?: string | null;
   },
 ): RecallCandidate[] {
-  const maxItems = Math.max(1, opts?.maxItems ?? 5);
-  const maxChars = Math.max(120, opts?.maxChars ?? 620);
-  const promotedId = opts?.promotedId ?? null;
+  return selectRecallItemsWithTrace(candidates, opts).picked;
+}
 
-  const ordered = promotedId
-    ? [
-        ...candidates.filter(c => c.id === promotedId),
-        ...candidates.filter(c => c.id !== promotedId),
-      ]
-    : [...candidates];
-
-  const picked: RecallCandidate[] = [];
-  let used = 0;
-  for (const item of ordered) {
-    if (picked.length >= maxItems) break;
-    const line = `- ${item.text}`;
-    if (picked.length > 0 && used + line.length + 1 > maxChars) continue;
-    picked.push(item);
-    used += line.length + 1;
-  }
-  return picked;
+export function buildRecallLogEntry(params: {
+  turn: number;
+  mode: MemoryRecallMode;
+  source: "deterministic" | "decision";
+  selectionTrace: readonly RecallTraceEntry[];
+  candidateTrace: readonly RecallTraceEntry[];
+  totalChars: number;
+  at?: string;
+}): RecallLogEntry {
+  const entries = [...params.selectionTrace, ...params.candidateTrace].slice(0, 40);
+  const includedCount = entries.filter(e => e.status === "included").length;
+  const skippedCount = entries.filter(e => e.status === "skipped").length;
+  return {
+    at: params.at ?? new Date().toISOString(),
+    turn: params.turn,
+    mode: params.mode,
+    source: params.source,
+    includedCount,
+    skippedCount,
+    totalChars: params.totalChars,
+    entries,
+  };
 }
 
 export function formatRecallBlock(items: readonly RecallCandidate[]): string {

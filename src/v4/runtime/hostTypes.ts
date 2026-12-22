@@ -210,9 +210,26 @@ export interface SpindleComponentHandle<T = unknown> {
   destroy(): void;
 }
 
+export interface SpindleFloatWidgetHandle {
+  root: HTMLElement;
+  setVisible?(visible: boolean): void;
+  isVisible?(): boolean;
+  setSize?(width: number, height: number): void;
+  setFullscreen?(fullscreen: boolean): void;
+  isFullscreen?(): boolean;
+  moveTo?(x: number, y: number): void;
+  getPosition?(): { x: number; y: number } | null;
+  onDragEnd?(fn: () => void): () => void;
+  setTouchScrollMode?(mode: "guarded" | "native"): void;
+  destroy?(): void;
+}
+
 export interface SpindleFrontendHost {
   host?: {
     capabilities?: Record<string, number | boolean | undefined>;
+  };
+  permissions?: {
+    getGranted?(): Promise<string[]>;
   };
   deferReady?(): void;
   ready?(): void;
@@ -234,6 +251,22 @@ export interface SpindleFrontendHost {
     send?(): Promise<void>;
   };
   ui?: {
+    geometry?: {
+      layoutViewportSize?(): { width: number; height: number };
+      toLayoutPx?(pixels: number): number;
+    };
+    createFloatWidget?(opts: {
+      width: number;
+      height: number;
+      initialPosition?: { x: number; y: number };
+      snapToEdge?: boolean;
+      tooltip?: string;
+      chromeless?: boolean;
+      resizable?: boolean;
+      fullscreen?: boolean;
+      persistGeometry?: boolean;
+      touchScrollMode?: "guarded" | "native";
+    }): SpindleFloatWidgetHandle;
     registerDrawerTab?(opts: {
       id: string;
       title: string;

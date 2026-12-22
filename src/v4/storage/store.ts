@@ -53,7 +53,7 @@ export interface AuditFlagEntry {
 }
 
 import type { MeterDeltaEntry } from "../director/chronicle";
-import type { LastRecallSummary } from "../director/recall";
+import type { LastRecallSummary, RecallLogEntry } from "../director/recall";
 import type { LastWorldTickSummary } from "../director/worldTick";
 
 export interface DirectorNote {
@@ -78,6 +78,8 @@ export interface ChatRuntimeMeta {
   } | null;
   directorQueue: DirectorNote[];
   lastRecall: LastRecallSummary | null;
+  recallLog?: RecallLogEntry[];
+  lastDirectorBlock?: { turn: number; at: string; text: string } | null;
   lastAssistantProse?: string | null;
   worldTickCooldowns?: Record<string, number>;
   lastWorldTick?: LastWorldTickSummary | null;

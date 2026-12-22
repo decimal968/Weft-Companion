@@ -7,6 +7,7 @@
  */
 
 import {
+  CoalescedWork,
   Diagnostics,
   detectCapabilities,
   evaluateWithBudget,
@@ -76,6 +77,7 @@ import {
 import {
   appendMeterHistory,
   buildAuditFixNote,
+  buildDirectorPreview,
   buildPreviouslyOnRecap,
   collectWorldPulse,
   diffCharacterMeters,
@@ -83,6 +85,7 @@ import {
   snapshotCharacterMeters,
   type MeterDeltaEntry,
   type PreviouslyOnRecap,
+  type RecallLogEntry,
   type WorldPulseItem,
 } from "./director";
 
@@ -129,6 +132,7 @@ export interface BackendStatePayload {
   auditFlags: ChatSessionRecord["auditFlags"];
   directorQueue: ChatSessionRecord["meta"]["directorQueue"];
   lastRecall: ChatSessionRecord["meta"]["lastRecall"];
+  recallLog: RecallLogEntry[];
   worldPulse: WorldPulseItem[];
   lastWorldTick: ChatSessionRecord["meta"]["lastWorldTick"];
   meterHistory: MeterDeltaEntry[];
@@ -294,6 +298,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     },
   });
   const presetCache = new Map<string, ActivePresetSnapshot>();
+  const presetRefreshWork = new CoalescedWork<ActivePresetSnapshot>();
   const decisionCatalogCache = new Map<string, DecisionCatalogState>();
   const lastPostUserMsg = new Map<string, string>();
   const userIdByChat = new Map<string, string>();
@@ -340,21 +345,23 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
   ): Promise<ActivePresetSnapshot> {
     const realChat = isRealChatId(chatId) ? chatId : undefined;
     const uid = resolveUserId(realChat, explicitUserId);
-    const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId, uid);
     const key = realChat ?? "__default__";
-    presetCache.set(key, snap);
-    if (snap.error) {
-      diagnostics.record(
-        "preset",
-        "degraded",
-        `${uid ? "U1_" : "U0_"}${snap.error.slice(0, 36).toUpperCase().replace(/[^A-Z0-9_]/g, "_")}`,
-      );
-    } else if (snap.presetId) {
-      diagnostics.record("preset", "connected", snap.hasNpcLives ? "WEFT_V141" : snap.isWeft ? "WEFT_OK" : "NON_WEFT");
-    } else {
-      diagnostics.record("preset", "unknown", uid ? "U1_NO_PRESET" : "U0_NO_PRESET");
-    }
-    return snap;
+    return presetRefreshWork.run(key, async () => {
+      const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId, uid);
+      presetCache.set(key, snap);
+      if (snap.error) {
+        diagnostics.record(
+          "preset",
+          "degraded",
+          `${uid ? "U1_" : "U0_"}${snap.error.slice(0, 36).toUpperCase().replace(/[^A-Z0-9_]/g, "_")}`,
+        );
+      } else if (snap.presetId) {
+        diagnostics.record("preset", "connected", snap.hasNpcLives ? "WEFT_V141" : snap.isWeft ? "WEFT_OK" : "NON_WEFT");
+      } else {
+        diagnostics.record("preset", "unknown", uid ? "U1_NO_PRESET" : "U0_NO_PRESET");
+      }
+      return snap;
+    });
   }
 
   function getCachedPreset(chatId: string): ActivePresetSnapshot {
@@ -487,6 +494,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       auditFlags: session.auditFlags,
       directorQueue: session.meta.directorQueue ?? [],
       lastRecall: session.meta.lastRecall ?? null,
+      recallLog: session.meta.recallLog ?? [],
       worldPulse: collectWorldPulse(session.story, {
         maxItems: 6,
         includeOnCooldown: true,
@@ -576,6 +584,19 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       if (present.length) bits.push(`Present: ${present.join(", ")}`);
       return bits.join(" | ");
     });
+    host.registerMacro("weft_director", async ctx => {
+      await store.ready;
+      const cfg = store.getConfig();
+      if (!cfg.enabled || cfg.promptDelivery.delivery !== "macros") return "";
+      const id = ctx?.chatId ?? activeChatId;
+      if (!isRealChatId(id)) return "";
+      const session = await store.getSession(id);
+      if (session.meta.lastDirectorBlock?.turn === session.story.turn + 1 && session.meta.lastDirectorBlock.text) {
+        return session.meta.lastDirectorBlock.text;
+      }
+      const preset = getCachedPreset(id);
+      return buildDirectorPreview(session, cfg, preset.byName).text;
+    });
   }
 
   // Cache-safe pre-turn interceptor
@@ -603,6 +624,9 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const hadTap = Boolean(session.meta.verifiedChoiceTap);
     const prevLogLen = session.decisionLog.length;
     const prevRecallTurn = session.meta.lastRecall?.turn ?? -1;
+    const prevRecallLogLen = session.meta.recallLog?.length ?? 0;
+    const prevRecallLogAt = session.meta.recallLog?.[0]?.at ?? "";
+    const prevBlockAt = session.meta.lastDirectorBlock?.at ?? "";
     const prevTickTurn = session.meta.lastWorldTick?.turn ?? -1;
 
     const tx = lifecycle.beginFromInterceptor({
@@ -654,6 +678,9 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       outcome.isOoc ||
       (hadTap && !session.meta.verifiedChoiceTap) ||
       (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn ||
+      (session.meta.recallLog?.length ?? 0) !== prevRecallLogLen ||
+      (session.meta.recallLog?.[0]?.at ?? "") !== prevRecallLogAt ||
+      (session.meta.lastDirectorBlock?.at ?? "") !== prevBlockAt ||
       (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn ||
       session.decisionLog.length !== prevLogLen
     ) {
@@ -881,6 +908,14 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
           refreshDecisionCatalog(effectiveUserId),
         ]);
         pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
+        return;
+      }
+
+      case "preview_prompt": {
+        const session = await getSessionOrPreview(chatId);
+        const preset = getCachedPreset(session.chatId);
+        const preview = buildDirectorPreview(session, store.getConfig(), preset.byName);
+        host.sendToFrontend({ type: "prompt_preview", chatId: session.chatId, preview }, userId);
         return;
       }
 

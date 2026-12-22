@@ -10,10 +10,12 @@
 
 import type { BackendStatePayload } from "../backendApp";
 import { selectAutoCorrections } from "../director/focus";
+import type { DirectorPromptPreview } from "../director/interceptor";
 import { attributeModifier } from "../parsers/mechanics";
 import {
   COMPANION_THEMES,
   DECISION_PROFILES,
+  formatPromptPlacementLabel,
   HOME_CARD_IDS,
   HOME_PRESETS,
   SURPRISE_SOURCE_KEYS,
@@ -39,6 +41,7 @@ export interface UiLocalState {
   openSections: Set<string>;
   decisionTestMessage: string | null;
   decisionTestOk: boolean | null;
+  promptPreview: DirectorPromptPreview | null;
   timeskipSpan: string;
   timeskipActivity: string;
   pendingDeleteId: string | null;
@@ -1375,6 +1378,115 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
         </div>
       </div>
 
+      <details class="wc-fold" data-section="more_prompt_delivery"${open("more_prompt_delivery")}>
+        <summary><span>Prompt Delivery</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute" style="white-space:nowrap">${esc(
+          cfg.promptDelivery.delivery === "macros"
+            ? "macro"
+            : `${cfg.promptDelivery.placement.role === "assistant" ? "asst" : cfg.promptDelivery.placement.role === "user" ? "user" : "sys"} · ${
+                cfg.promptDelivery.placement.position === "pre_history"
+                  ? "pre"
+                  : cfg.promptDelivery.placement.position === "prompt_end"
+                    ? "end"
+                    : cfg.promptDelivery.placement.position === "in_history"
+                      ? `d${cfg.promptDelivery.placement.depth}`
+                      : "post"
+              }`,
+        )}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:10px;display:flex;flex-direction:column;gap:10px">
+          <div class="wc-seg-pills" role="group" aria-label="Prompt delivery mode">
+            <button class="wc-seg-pill${cfg.promptDelivery.delivery === "injection" ? " active" : ""}" data-action="set_prompt_delivery_mode" data-value="injection" type="button">Auto Inject</button>
+            <button class="wc-seg-pill${cfg.promptDelivery.delivery === "macros" ? " active" : ""}" data-action="set_prompt_delivery_mode" data-value="macros" type="button">Macro Mode</button>
+          </div>
+          ${
+            cfg.promptDelivery.delivery === "macros"
+              ? `<div class="wc-macro-box">
+                   <div class="wc-row-between">
+                     <span class="wc-mono" style="color:var(--wc-accent-text)">{{weft_director}}</span>
+                     <button class="wc-btn xs" data-action="copy_director_macro" type="button">${ICONS.copy} Copy</button>
+                   </div>
+                   <div class="wc-group-row-sub">Place once in your preset. Automatic injection is paused while macro mode is active.</div>
+                 </div>`
+              : `<div class="wc-stack-sm">
+                   <div class="wc-row-between">
+                     <span class="wc-group-row-sub">Role</span>
+                     <div class="wc-seg-pills" style="width:auto" role="group" aria-label="Prompt injection role">
+                       ${(["system", "user", "assistant"] as const)
+                         .map(r => `<button class="wc-seg-pill${cfg.promptDelivery.placement.role === r ? " active" : ""}" style="padding:3px 9px" data-action="set_prompt_role" data-value="${r}" type="button">${r}</button>`)
+                         .join("")}
+                     </div>
+                   </div>
+                   <div class="wc-row-between" style="gap:8px">
+                     <span class="wc-group-row-sub">Position</span>
+                     <select class="wc-select" style="width:auto;min-width:150px;min-height:34px;padding:4px 8px" data-action="set_prompt_position" aria-label="Prompt injection position">
+                       <option value="post_history"${cfg.promptDelivery.placement.position === "post_history" ? " selected" : ""}>After chat history</option>
+                       <option value="pre_history"${cfg.promptDelivery.placement.position === "pre_history" ? " selected" : ""}>Before chat history</option>
+                       <option value="in_history"${cfg.promptDelivery.placement.position === "in_history" ? " selected" : ""}>At history depth</option>
+                       <option value="prompt_end"${cfg.promptDelivery.placement.position === "prompt_end" ? " selected" : ""}>After full prompt</option>
+                     </select>
+                   </div>
+                   ${
+                     cfg.promptDelivery.placement.position === "in_history"
+                       ? `<div class="wc-row-between" style="gap:8px">
+                            <span class="wc-group-row-sub">Depth (turns from end)</span>
+                            <input class="wc-input" style="width:76px;min-height:34px;text-align:center" type="number" min="0" max="100" value="${esc(cfg.promptDelivery.placement.depth)}" data-action="set_prompt_depth" aria-label="History insertion depth" />
+                          </div>`
+                       : ""
+                   }
+                 </div>`
+          }
+          <button class="wc-btn sm" data-action="preview_prompt" type="button"${busy("preview_prompt")}>${ICONS.eye} Review Exact Block</button>
+          ${
+            ui.promptPreview
+              ? `<div class="wc-preview-box">
+                   <div class="wc-row-between">
+                     <span class="wc-mono wc-mute">${esc(ui.promptPreview.delivery === "macros" ? ui.promptPreview.macro : formatPromptPlacementLabel(ui.promptPreview.placement))}</span>
+                     <span class="wc-tag">${esc(ui.promptPreview.chars)} ch · ~${esc(ui.promptPreview.approxTokens)} tok</span>
+                   </div>
+                   ${ui.promptPreview.sections.length ? `<div class="wc-row" style="gap:4px;flex-wrap:wrap">${ui.promptPreview.sections.map(s => `<span class="wc-tag${s.conditional ? " warn" : ""}">${esc(s.name)}</span>`).join("")}</div>` : ""}
+                   <pre class="wc-pre">${esc(ui.promptPreview.text || "(Block is empty right now — no active scene state, queue, or recall items.)")}</pre>
+                   ${ui.promptPreview.notes.length ? `<div class="wc-group-row-sub">${ui.promptPreview.notes.map(n => esc(n)).join(" · ")}</div>` : ""}
+                 </div>`
+              : ""
+          }
+        </div>
+      </details>
+
+      <details class="wc-fold" data-section="more_recall_log"${open("more_recall_log")}>
+        <summary><span>Recall Retrieval Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.recallLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:8px">
+          ${
+            state.recallLog.length
+              ? state.recallLog
+                  .slice(0, 10)
+                  .map(
+                    entry => `<details class="wc-recall-run">
+                      <summary>
+                        <span class="wc-mono" style="color:var(--wc-text)">T${esc(entry.turn)} · ${esc(entry.mode)}</span>
+                        <span class="wc-row" style="gap:4px"><span class="wc-tag ok">${esc(entry.includedCount)} in</span>${entry.skippedCount ? `<span class="wc-tag">${esc(entry.skippedCount)} skip</span>` : ""}<span class="wc-mono wc-mute">${esc(entry.totalChars)}ch</span></span>
+                      </summary>
+                      <div class="wc-ledger" style="margin-top:6px">
+                        ${entry.entries.length
+                          ? entry.entries
+                              .map(
+                                r => `<div class="wc-ledger-row">
+                                  <div class="wc-ledger-main">
+                                    <span class="wc-ledger-title">${esc(r.label)}</span>
+                                    <span class="wc-mono wc-mute">${esc(r.kind)} · s${esc(r.score)} · ${esc(r.chars)}ch</span>
+                                  </div>
+                                  <span class="wc-tag ${r.status === "included" ? "ok" : ""}">${esc(r.reason.replace(/_/g, " "))}</span>
+                                </div>`,
+                              )
+                              .join("")
+                          : `<div class="wc-mute">No recall candidates scored on this turn.</div>`}
+                      </div>
+                    </details>`,
+                  )
+                  .join("")
+              : `<div class="wc-mute">No recall retrievals recorded yet.</div>`
+          }
+        </div>
+      </details>
+
       <details class="wc-fold" data-section="more_surprise"${open("more_surprise")}>
         <summary><span>Surprise Beat Sources</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
         <div class="wc-fold-body" style="padding-top:10px">
@@ -1486,6 +1598,20 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
               <span class="wc-group-row-sub">Draggable icon in chat to open a floating tab</span>
             </div>
             <input class="wc-switch" type="checkbox" data-action="toggle_floating_btn"${cfg.floatingButton !== false ? " checked" : ""} aria-label="Toggle floating chat button" />
+          </div>
+          <div class="wc-group-row col" style="gap:7px">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Float Touch Scrolling</span>
+              <span class="wc-group-row-sub">Native scroll defaults on for iPhone/iPod widgets</span>
+            </div>
+            <div class="wc-seg-pills" role="group" aria-label="Touch scroll mode">
+              ${(["auto", "native", "guarded"] as const)
+                .map(
+                  m =>
+                    `<button class="wc-seg-pill${(cfg.touchScrollMode ?? "auto") === m ? " active" : ""}" data-action="set_touch_scroll_mode" data-value="${m}" type="button">${m[0].toUpperCase() + m.slice(1)}</button>`,
+                )
+                .join("")}
+            </div>
           </div>
         </div>
       </div>

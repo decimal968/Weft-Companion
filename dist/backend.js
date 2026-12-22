@@ -46,6 +46,83 @@ function throwIfAborted(signal) {
   error.name = "AbortError";
   throw error;
 }
+
+// src/v4/foundation/async.ts
+async function withDeadline(work, options) {
+  throwIfAborted(options.signal);
+  if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
+    throw new Error("Invalid time budget");
+  }
+  const controller = new AbortController;
+  let timedOut = false;
+  let removeAbortListener = () => {};
+  const cancelled = new Promise((_, reject) => {
+    const onAbort = () => {
+      const error = new Error(timedOut ? options.timeoutMessage ?? "Operation time budget exceeded" : options.abortMessage ?? "Operation cancelled");
+      error.name = timedOut ? "TimeoutError" : "AbortError";
+      reject(error);
+    };
+    controller.signal.addEventListener("abort", onAbort, { once: true });
+    removeAbortListener = () => {
+      controller.signal.removeEventListener("abort", onAbort);
+    };
+  });
+  const onParentAbort = () => {
+    controller.abort();
+  };
+  options.signal?.addEventListener("abort", onParentAbort, { once: true });
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, options.timeoutMs);
+  try {
+    throwIfAborted(options.signal);
+    const task = work(controller.signal);
+    const result = await Promise.race([task, cancelled]);
+    throwIfAborted(controller.signal);
+    return result;
+  } finally {
+    clearTimeout(timeout);
+    removeAbortListener();
+    options.signal?.removeEventListener("abort", onParentAbort);
+    controller.abort();
+  }
+}
+
+class CoalescedWork {
+  flights = new Map;
+  run(key, work) {
+    const existing = this.flights.get(key);
+    if (existing) {
+      existing.next = work;
+      return existing.promise;
+    }
+    const flight = {
+      next: work,
+      promise: Promise.resolve(undefined)
+    };
+    flight.promise = Promise.resolve().then(async () => {
+      try {
+        let result;
+        while (flight.next) {
+          const next = flight.next;
+          flight.next = undefined;
+          result = await next();
+        }
+        return result;
+      } finally {
+        if (this.flights.get(key) === flight) {
+          this.flights.delete(key);
+        }
+      }
+    });
+    this.flights.set(key, flight);
+    return flight.promise;
+  }
+  hasPending(key) {
+    return this.flights.has(key);
+  }
+}
 // src/v4/foundation/preset.ts
 var VARIABLE_KINDS = new Set([
   "select",
@@ -426,46 +503,15 @@ function readScoreAnswer(answer) {
   };
 }
 async function evaluateWithBudget(evaluate, request, options) {
-  throwIfAborted(options.signal);
   if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
     throw new Error("Invalid Decision time budget");
   }
-  const controller = new AbortController;
-  let removeAbortListener = () => {};
-  let timedOut = false;
-  const cancelled = new Promise((_, reject) => {
-    const onAbort = () => {
-      const error = new Error(timedOut ? "Decision time budget exceeded" : "Decision evaluation cancelled");
-      error.name = timedOut ? "TimeoutError" : "AbortError";
-      reject(error);
-    };
-    controller.signal.addEventListener("abort", onAbort, { once: true });
-    removeAbortListener = () => {
-      controller.signal.removeEventListener("abort", onAbort);
-    };
+  return withDeadline((signal) => evaluate(request, { signal }), {
+    timeoutMs: options.timeoutMs,
+    signal: options.signal,
+    timeoutMessage: "Decision time budget exceeded",
+    abortMessage: "Decision evaluation cancelled"
   });
-  const onParentAbort = () => {
-    controller.abort();
-  };
-  options.signal?.addEventListener("abort", onParentAbort, { once: true });
-  const timeout = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, options.timeoutMs);
-  try {
-    throwIfAborted(options.signal);
-    const evaluation = evaluate(request, { signal: controller.signal });
-    const result = await Promise.race([
-      evaluation,
-      cancelled
-    ]);
-    throwIfAborted(controller.signal);
-    return result;
-  } finally {
-    clearTimeout(timeout);
-    removeAbortListener();
-    options.signal?.removeEventListener("abort", onParentAbort);
-  }
 }
 // src/v4/foundation/messages.ts
 function isStoryGeneration(kind) {
@@ -535,10 +581,32 @@ function collectStoryHistory(messages, maximumEntries = 6, maximumCharacters = 5
   }
   return result.reverse();
 }
-function insertDirectorBlock(messages, directorText) {
+function resolveDirectorInsertionIndex(messages, placement) {
+  if (placement.position === "prompt_end") {
+    return messages.length;
+  }
+  const historyIndices = [];
+  for (let i = 0;i < messages.length; i++) {
+    const message = messages[i];
+    if (message && isStoredHistory(message)) {
+      historyIndices.push(i);
+    }
+  }
+  if (historyIndices.length === 0) {
+    return placement.position === "pre_history" ? 0 : messages.length;
+  }
+  if (placement.position === "pre_history") {
+    return historyIndices[0];
+  }
+  const depth = Number.isFinite(placement.depth) ? Math.max(0, Math.floor(placement.depth)) : 0;
+  if (placement.position === "post_history" || depth === 0) {
+    return historyIndices[historyIndices.length - 1] + 1;
+  }
+  return historyIndices[Math.max(0, historyIndices.length - depth)];
+}
+function insertDirectorBlock(messages, directorText, placement) {
   const text = directorText.trim();
-  const boundary = findLastHistoryIndex(messages);
-  if (!text || boundary < 0) {
+  if (!text) {
     return {
       messages: [...messages],
       inserted: false,
@@ -546,9 +614,25 @@ function insertDirectorBlock(messages, directorText) {
       breakdown: []
     };
   }
-  const index = boundary + 1;
+  let index;
+  let role = "system";
+  if (!placement) {
+    const boundary = findLastHistoryIndex(messages);
+    if (boundary < 0) {
+      return {
+        messages: [...messages],
+        inserted: false,
+        messageIndex: null,
+        breakdown: []
+      };
+    }
+    index = boundary + 1;
+  } else {
+    index = resolveDirectorInsertionIndex(messages, placement);
+    role = placement.role;
+  }
   const director = {
-    role: "system",
+    role,
     content: text
   };
   return {
@@ -3817,6 +3901,24 @@ var SURPRISE_SOURCE_KEYS = [
   "setting",
   "mishap"
 ];
+function normalizePromptPlacement(raw) {
+  const rec = isRecord(raw) ? raw : {};
+  const role = rec.role === "user" || rec.role === "assistant" ? rec.role : "system";
+  const position = rec.position === "pre_history" || rec.position === "prompt_end" || rec.position === "in_history" ? rec.position : "post_history";
+  const depthRaw = typeof rec.depth === "number" && Number.isFinite(rec.depth) ? rec.depth : 0;
+  return {
+    role,
+    position,
+    depth: clamp(Math.floor(depthRaw), 0, 100)
+  };
+}
+function normalizePromptDelivery(raw) {
+  const rec = isRecord(raw) ? raw : {};
+  return {
+    delivery: rec.delivery === "macros" ? "macros" : "injection",
+    placement: normalizePromptPlacement(rec.placement)
+  };
+}
 var DECISION_PROFILE_TIMEOUTS = {
   deterministic: { preTurnMs: 0, postTurnMs: 0, enablePre: false, enablePost: false, enableAudits: false },
   fast: { preTurnMs: 3000, postTurnMs: 5000, enablePre: true, enablePost: true, enableAudits: false },
@@ -3858,6 +3960,15 @@ function createDefaultConfig() {
     composerSendMode: "insert",
     autoRevealSpoilers: false,
     floatingButton: true,
+    touchScrollMode: "auto",
+    promptDelivery: {
+      delivery: "injection",
+      placement: {
+        role: "system",
+        position: "post_history",
+        depth: 0
+      }
+    },
     memoryRecallMode: "full",
     memoryRecallIncludeSecrets: true,
     features: {
@@ -4021,6 +4132,12 @@ function normalizeConfig(raw) {
     base.autoRevealSpoilers = raw.autoRevealSpoilers;
   if (typeof raw.floatingButton === "boolean")
     base.floatingButton = raw.floatingButton;
+  if (raw.touchScrollMode === "auto" || raw.touchScrollMode === "native" || raw.touchScrollMode === "guarded") {
+    base.touchScrollMode = raw.touchScrollMode;
+  }
+  if (isRecord(raw.promptDelivery)) {
+    base.promptDelivery = normalizePromptDelivery(raw.promptDelivery);
+  }
   if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
     base.memoryRecallMode = raw.memoryRecallMode;
   }
@@ -6645,19 +6762,19 @@ function extractWorldInfoText(messages, activatedWorldInfo) {
   return parts.join(`
 `);
 }
-function isAlreadyPresent(candidate, normRecent, normWorldInfo) {
+function checkAlreadyPresent(candidate, normRecent, normWorldInfo) {
   if (candidate.id.startsWith("timer:")) {
-    return candidate.dedupKeys.some((k) => phraseInText(k, normRecent));
+    return candidate.dedupKeys.some((k) => phraseInText(k, normRecent)) ? "deduped_recent_history" : null;
   }
   for (const key of candidate.dedupKeys) {
     if (key.trim().length < 6)
       continue;
     if (phraseInText(key, normWorldInfo))
-      return true;
+      return "deduped_world_info";
     if (phraseInText(key, normRecent))
-      return true;
+      return "deduped_recent_history";
   }
-  return false;
+  return null;
 }
 function buildRecallCandidates(story, options) {
   const mode = options.mode ?? "full";
@@ -6672,12 +6789,25 @@ function buildRecallCandidates(story, options) {
   const normRecent = normalizeText(options.recentHistoryText ?? "");
   const normWorldInfo = normalizeText(options.worldInfoText ?? "");
   const raw = [];
+  const trace = [];
   let dedupSkipped = 0;
   const pushCandidate = (candidate) => {
     if (candidate.score <= 0)
       return;
-    if (isAlreadyPresent(candidate, normRecent, normWorldInfo)) {
+    const dupReason = checkAlreadyPresent(candidate, normRecent, normWorldInfo);
+    if (dupReason) {
       dedupSkipped++;
+      if (trace.length < 40) {
+        trace.push({
+          id: candidate.id,
+          kind: candidate.kind,
+          label: candidate.label,
+          chars: candidate.text.length,
+          score: Number(candidate.score.toFixed(1)),
+          status: "skipped",
+          reason: dupReason
+        });
+      }
       return;
     }
     raw.push(candidate);
@@ -7004,17 +7134,30 @@ function buildRecallCandidates(story, options) {
     if (seen.has(item.id))
       continue;
     seen.add(item.id);
+    if (unique.length >= maxCandidates) {
+      if (trace.length < 40) {
+        trace.push({
+          id: item.id,
+          kind: item.kind,
+          label: item.label,
+          chars: item.text.length,
+          score: Number(item.score.toFixed(1)),
+          status: "skipped",
+          reason: "candidate_cap"
+        });
+      }
+      continue;
+    }
     unique.push(item);
-    if (unique.length >= maxCandidates)
-      break;
   }
   return {
     items: unique,
     dedupSkipped,
-    totalCandidates: raw.length
+    totalCandidates: raw.length,
+    trace
   };
 }
-function selectRecallItems(candidates, opts) {
+function selectRecallItemsWithTrace(candidates, opts) {
   const maxItems = Math.max(1, opts?.maxItems ?? 5);
   const maxChars = Math.max(120, opts?.maxChars ?? 620);
   const promotedId = opts?.promotedId ?? null;
@@ -7023,17 +7166,62 @@ function selectRecallItems(candidates, opts) {
     ...candidates.filter((c) => c.id !== promotedId)
   ] : [...candidates];
   const picked = [];
+  const trace = [];
   let used = 0;
   for (const item of ordered) {
-    if (picked.length >= maxItems)
-      break;
-    const line = `- ${item.text}`;
-    if (picked.length > 0 && used + line.length + 1 > maxChars)
+    const lineLen = item.text.length + 2;
+    if (picked.length >= maxItems) {
+      trace.push({
+        id: item.id,
+        kind: item.kind,
+        label: item.label,
+        chars: item.text.length,
+        score: Number(item.score.toFixed(1)),
+        status: "skipped",
+        reason: "item_cap"
+      });
       continue;
+    }
+    if (picked.length > 0 && used + lineLen + 1 > maxChars) {
+      trace.push({
+        id: item.id,
+        kind: item.kind,
+        label: item.label,
+        chars: item.text.length,
+        score: Number(item.score.toFixed(1)),
+        status: "skipped",
+        reason: "budget_limit"
+      });
+      continue;
+    }
     picked.push(item);
-    used += line.length + 1;
+    used += lineLen + 1;
+    trace.push({
+      id: item.id,
+      kind: item.kind,
+      label: item.label,
+      chars: item.text.length,
+      score: Number(item.score.toFixed(1)),
+      status: "included",
+      reason: "included"
+    });
   }
-  return picked;
+  return { picked, trace, totalChars: used };
+}
+function buildRecallLogEntry(params) {
+  const entries = [...params.selectionTrace, ...params.candidateTrace].slice(0, 40);
+  const includedCount = entries.filter((e) => e.status === "included").length;
+  const skippedCount = entries.filter((e) => e.status === "skipped").length;
+  return {
+    at: params.at ?? new Date().toISOString(),
+    turn: params.turn,
+    mode: params.mode,
+    source: params.source,
+    includedCount,
+    skippedCount,
+    totalChars: params.totalChars,
+    entries
+  };
 }
 function formatRecallBlock(items) {
   if (items.length === 0)
@@ -7355,7 +7543,7 @@ async function runPreTurnDirector(input) {
     mode: config.memoryRecallMode,
     includeSecrets: config.memoryRecallIncludeSecrets,
     maxCandidates: 8
-  }) : { items: [], dedupSkipped: 0, totalCandidates: 0 };
+  }) : { items: [], dedupSkipped: 0, totalCandidates: 0, trace: [] };
   let promotedRecallId = null;
   let recallSource = "deterministic";
   if ((genType === "normal" || genType === "regenerate") && Array.isArray(session.meta.directorQueue) && session.meta.directorQueue.length > 0) {
@@ -7708,15 +7896,16 @@ ${fixes.map((f) => `- ${f.note}`).join(`
       });
     }
   }
-  const recalledItems = config.features.memoryRecall ? selectRecallItems(recallPool.items, {
+  const recallSel = config.features.memoryRecall ? selectRecallItemsWithTrace(recallPool.items, {
     maxItems: 5,
     maxChars: 620,
     promotedId: promotedRecallId
-  }) : [];
+  }) : { picked: [], trace: [], totalChars: 0 };
+  const recalledItems = recallSel.picked;
   if (recalledItems.length > 0) {
     directiveLines.push(formatRecallBlock(recalledItems));
   }
-  if (config.features.memoryRecall && session.story.turn > 0) {
+  if (session.story.turn > 0 && config.features.memoryRecall) {
     session.meta.lastRecall = {
       turn,
       mode: config.memoryRecallMode,
@@ -7733,6 +7922,34 @@ ${fixes.map((f) => `- ${f.note}`).join(`
       totalCandidates: recallPool.totalCandidates,
       source: recallSource
     };
+    const logEntry = buildRecallLogEntry({
+      turn,
+      mode: config.memoryRecallMode,
+      source: recallSource,
+      selectionTrace: recallSel.trace,
+      candidateTrace: recallPool.trace,
+      totalChars: recallSel.totalChars
+    });
+    const nextLog = [logEntry, ...session.meta.recallLog ?? []].slice(0, 20);
+    session.meta.recallLog = nextLog;
+  } else if (session.story.turn > 0 && !config.features.memoryRecall) {
+    const disabledEntry = buildRecallLogEntry({
+      turn,
+      mode: config.memoryRecallMode,
+      source: "deterministic",
+      selectionTrace: [],
+      candidateTrace: [{
+        id: "recall:disabled",
+        kind: "world",
+        label: "Contextual Memory Recall disabled",
+        chars: 0,
+        score: 0,
+        status: "skipped",
+        reason: "disabled"
+      }],
+      totalChars: 0
+    });
+    session.meta.recallLog = [disabledEntry, ...session.meta.recallLog ?? []].slice(0, 20);
   }
   if (config.features.worldTick && (genType === "normal" || genType === "regenerate") && session.story.turn > 0) {
     const npcLivesActive = Number(presetVars.npc_lives ?? 0) === 1;
@@ -7789,7 +8006,28 @@ ${fixes.map((f) => `- ${f.note}`).join(`
     ...directiveLines
   ].join(`
 `);
-  const insertion = insertDirectorBlock(messages, blockText);
+  session.meta.lastDirectorBlock = {
+    turn,
+    at: new Date().toISOString(),
+    text: blockText
+  };
+  if (config.promptDelivery.delivery === "macros") {
+    return {
+      result: { messages },
+      skippedReason: "MACRO_DELIVERY",
+      isOoc,
+      sceneMode,
+      injectedModules,
+      proposedCooldowns,
+      proposedWorldTickCooldowns,
+      consumedDirectorNoteIds,
+      recalledCount: recalledItems.length,
+      worldTickCount,
+      diceRoll,
+      surpriseSource
+    };
+  }
+  const insertion = insertDirectorBlock(messages, blockText, config.promptDelivery.placement);
   return {
     result: {
       messages: insertion.messages,
@@ -7806,6 +8044,93 @@ ${fixes.map((f) => `- ${f.note}`).join(`
     worldTickCount,
     diceRoll,
     surpriseSource
+  };
+}
+function buildDirectorPreview(session, config, presetVars = {}) {
+  const sections = [];
+  const directiveLines = [];
+  const notes = [];
+  const compactState = buildCompactStateLine(session);
+  if (compactState) {
+    sections.push({ name: "Scene state header", chars: compactState.length, conditional: false });
+  }
+  if (Array.isArray(session.meta.directorQueue) && session.meta.directorQueue.length > 0) {
+    const queueLines = session.meta.directorQueue.slice(0, 5).map((n) => n.text.trim()).filter(Boolean).map((t) => `- ${t}`);
+    if (queueLines.length > 0) {
+      const qBlock = `[Director Queue \xB7 This Turn Only]
+${queueLines.join(`
+`)}`;
+      directiveLines.push(qBlock);
+      sections.push({ name: `Director Queue (${queueLines.length})`, chars: qBlock.length, conditional: false });
+    }
+  }
+  if (config.features.autoCorrect && config.ownership.audits !== "disabled") {
+    const pendingFixes = session.auditFlags.filter((f) => !f.dismissed && f.suggestedFix);
+    if (pendingFixes.length > 0) {
+      const fixBlock = `[Auto-Correct]
+- ${pendingFixes.slice(0, 3).map((f) => f.suggestedFix).join(`
+- `)}`;
+      directiveLines.push(fixBlock);
+      sections.push({ name: `Auto-Correct hints (${Math.min(3, pendingFixes.length)})`, chars: fixBlock.length, conditional: true });
+    }
+  }
+  if (config.features.memoryRecall && session.story.turn > 0) {
+    const recallPool = buildRecallCandidates(session.story, {
+      userText: "",
+      recentHistoryText: "",
+      worldInfoText: "",
+      mode: config.memoryRecallMode,
+      includeSecrets: config.memoryRecallIncludeSecrets,
+      maxCandidates: 8
+    });
+    const sel = selectRecallItemsWithTrace(recallPool.items, { maxItems: 5, maxChars: 620 });
+    if (sel.picked.length > 0) {
+      const rBlock = formatRecallBlock(sel.picked);
+      directiveLines.push(rBlock);
+      sections.push({ name: `Memory Recall (${sel.picked.length}, ${config.memoryRecallMode})`, chars: rBlock.length, conditional: true });
+    } else {
+      notes.push("No passive memory recall items matched without current user input.");
+    }
+  } else if (!config.features.memoryRecall) {
+    notes.push("Contextual Memory Recall is disabled.");
+  }
+  if (config.features.worldTick && session.story.turn > 0) {
+    const npcLivesActive = Number(presetVars.npc_lives ?? 0) === 1;
+    const tickPlan = planWorldTick({
+      story: session.story,
+      cooldowns: session.meta.worldTickCooldowns ?? {},
+      nextTurn: session.story.turn + 1,
+      npcLivesActive
+    });
+    if (tickPlan.directive) {
+      directiveLines.push(tickPlan.directive);
+      sections.push({ name: `World Tick (${tickPlan.items.length})`, chars: tickPlan.directive.length, conditional: true });
+    }
+  }
+  if (config.features.preTurnDirector && config.decisionProfile !== "deterministic") {
+    notes.push("Live turn will also append Decision-routed modules, pacing cues, and optional surprise/interrupt nudges.");
+  }
+  if (config.promptDelivery.delivery === "macros") {
+    notes.push("Macro mode active \u2014 add {{weft_director}} once in your preset where you want this block placed.");
+  } else if (config.promptDelivery.placement.position === "in_history") {
+    notes.push(`Depth ${config.promptDelivery.placement.depth} counts only host-tagged chat history turns.`);
+  }
+  const text = directiveLines.length > 0 || compactState ? [
+    "[Weft Companion Director]",
+    ...compactState ? [compactState] : [],
+    ...directiveLines
+  ].join(`
+`) : "";
+  return {
+    createdAt: new Date().toISOString(),
+    delivery: config.promptDelivery.delivery,
+    placement: { ...config.promptDelivery.placement },
+    macro: "{{weft_director}}",
+    chars: text.length,
+    approxTokens: Math.ceil(text.length / 4),
+    text,
+    notes,
+    sections
   };
 }
 // src/v4/director/postTurn.ts
@@ -8336,6 +8661,7 @@ function attachWeftV4Backend(host) {
     }
   });
   const presetCache = new Map;
+  const presetRefreshWork = new CoalescedWork;
   const decisionCatalogCache = new Map;
   const lastPostUserMsg = new Map;
   const userIdByChat = new Map;
@@ -8368,17 +8694,19 @@ function attachWeftV4Backend(host) {
   async function refreshPreset(chatId, explicitPresetId, explicitUserId) {
     const realChat = isRealChatId(chatId) ? chatId : undefined;
     const uid = resolveUserId(realChat, explicitUserId);
-    const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId, uid);
     const key = realChat ?? "__default__";
-    presetCache.set(key, snap);
-    if (snap.error) {
-      diagnostics.record("preset", "degraded", `${uid ? "U1_" : "U0_"}${snap.error.slice(0, 36).toUpperCase().replace(/[^A-Z0-9_]/g, "_")}`);
-    } else if (snap.presetId) {
-      diagnostics.record("preset", "connected", snap.hasNpcLives ? "WEFT_V141" : snap.isWeft ? "WEFT_OK" : "NON_WEFT");
-    } else {
-      diagnostics.record("preset", "unknown", uid ? "U1_NO_PRESET" : "U0_NO_PRESET");
-    }
-    return snap;
+    return presetRefreshWork.run(key, async () => {
+      const snap = await readActivePresetSnapshot(host, realChat, explicitPresetId, uid);
+      presetCache.set(key, snap);
+      if (snap.error) {
+        diagnostics.record("preset", "degraded", `${uid ? "U1_" : "U0_"}${snap.error.slice(0, 36).toUpperCase().replace(/[^A-Z0-9_]/g, "_")}`);
+      } else if (snap.presetId) {
+        diagnostics.record("preset", "connected", snap.hasNpcLives ? "WEFT_V141" : snap.isWeft ? "WEFT_OK" : "NON_WEFT");
+      } else {
+        diagnostics.record("preset", "unknown", uid ? "U1_NO_PRESET" : "U0_NO_PRESET");
+      }
+      return snap;
+    });
   }
   function getCachedPreset(chatId) {
     const key = isRealChatId(chatId) ? chatId : "__default__";
@@ -8476,6 +8804,7 @@ function attachWeftV4Backend(host) {
       auditFlags: session.auditFlags,
       directorQueue: session.meta.directorQueue ?? [],
       lastRecall: session.meta.lastRecall ?? null,
+      recallLog: session.meta.recallLog ?? [],
       worldPulse: collectWorldPulse(session.story, {
         maxItems: 6,
         includeOnCooldown: true,
@@ -8564,6 +8893,21 @@ function attachWeftV4Backend(host) {
         bits.push(`Present: ${present.join(", ")}`);
       return bits.join(" | ");
     });
+    host.registerMacro("weft_director", async (ctx) => {
+      await store.ready;
+      const cfg = store.getConfig();
+      if (!cfg.enabled || cfg.promptDelivery.delivery !== "macros")
+        return "";
+      const id = ctx?.chatId ?? activeChatId;
+      if (!isRealChatId(id))
+        return "";
+      const session = await store.getSession(id);
+      if (session.meta.lastDirectorBlock?.turn === session.story.turn + 1 && session.meta.lastDirectorBlock.text) {
+        return session.meta.lastDirectorBlock.text;
+      }
+      const preset = getCachedPreset(id);
+      return buildDirectorPreview(session, cfg, preset.byName).text;
+    });
   }
   host.registerInterceptor(async (messages, context) => {
     await store.ready;
@@ -8582,6 +8926,9 @@ function attachWeftV4Backend(host) {
     const hadTap = Boolean(session.meta.verifiedChoiceTap);
     const prevLogLen = session.decisionLog.length;
     const prevRecallTurn = session.meta.lastRecall?.turn ?? -1;
+    const prevRecallLogLen = session.meta.recallLog?.length ?? 0;
+    const prevRecallLogAt = session.meta.recallLog?.[0]?.at ?? "";
+    const prevBlockAt = session.meta.lastDirectorBlock?.at ?? "";
     const prevTickTurn = session.meta.lastWorldTick?.turn ?? -1;
     const tx = lifecycle.beginFromInterceptor({
       chatId,
@@ -8612,7 +8959,7 @@ function attachWeftV4Backend(host) {
       consumedDirectorNoteIds: outcome.consumedDirectorNoteIds
     });
     diagnostics.record("interceptor", outcome.skippedReason ? "ready" : "working", outcome.skippedReason ?? "DIRECTOR_APPLIED");
-    if (outcome.diceRoll || outcome.injectedModules.length > 0 || outcome.recalledCount > 0 || outcome.worldTickCount > 0 || outcome.isOoc || hadTap && !session.meta.verifiedChoiceTap || (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn || (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn || session.decisionLog.length !== prevLogLen) {
+    if (outcome.diceRoll || outcome.injectedModules.length > 0 || outcome.recalledCount > 0 || outcome.worldTickCount > 0 || outcome.isOoc || hadTap && !session.meta.verifiedChoiceTap || (session.meta.lastRecall?.turn ?? -1) !== prevRecallTurn || (session.meta.recallLog?.length ?? 0) !== prevRecallLogLen || (session.meta.recallLog?.[0]?.at ?? "") !== prevRecallLogAt || (session.meta.lastDirectorBlock?.at ?? "") !== prevBlockAt || (session.meta.lastWorldTick?.turn ?? -1) !== prevTickTurn || session.decisionLog.length !== prevLogLen) {
       await safeSaveSession(session);
     }
     return outcome.result;
@@ -8800,6 +9147,13 @@ function attachWeftV4Backend(host) {
           refreshDecisionCatalog(effectiveUserId)
         ]);
         pushUpdate(session, userId, "init_state", explicitEmptyChat ? "chat_switch" : undefined);
+        return;
+      }
+      case "preview_prompt": {
+        const session = await getSessionOrPreview(chatId);
+        const preset = getCachedPreset(session.chatId);
+        const preview = buildDirectorPreview(session, store.getConfig(), preset.byName);
+        host.sendToFrontend({ type: "prompt_preview", chatId: session.chatId, preview }, userId);
         return;
       }
       case "update_config": {

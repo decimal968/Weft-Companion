@@ -71,6 +71,59 @@ export type SurpriseSourceKey = typeof SURPRISE_SOURCE_KEYS[number];
 
 export type ComposerSendMode = "insert" | "send" | "preview";
 export type MemoryRecallMode = "full" | "state_only";
+export type TouchScrollMode = "auto" | "native" | "guarded";
+export type DirectorPromptDelivery = "injection" | "macros";
+export type DirectorPromptRole = "system" | "user" | "assistant";
+export type DirectorPromptPosition = "post_history" | "pre_history" | "prompt_end" | "in_history";
+
+export interface DirectorPromptPlacement {
+  role: DirectorPromptRole;
+  position: DirectorPromptPosition;
+  depth: number;
+}
+
+export interface PromptDeliveryConfig {
+  delivery: DirectorPromptDelivery;
+  placement: DirectorPromptPlacement;
+}
+
+export function normalizePromptPlacement(raw: unknown): DirectorPromptPlacement {
+  const rec = isRecord(raw) ? raw : {};
+  const role: DirectorPromptRole =
+    rec.role === "user" || rec.role === "assistant" ? rec.role : "system";
+  const position: DirectorPromptPosition =
+    rec.position === "pre_history" ||
+    rec.position === "prompt_end" ||
+    rec.position === "in_history"
+      ? rec.position
+      : "post_history";
+  const depthRaw = typeof rec.depth === "number" && Number.isFinite(rec.depth) ? rec.depth : 0;
+  return {
+    role,
+    position,
+    depth: clamp(Math.floor(depthRaw), 0, 100),
+  };
+}
+
+export function normalizePromptDelivery(raw: unknown): PromptDeliveryConfig {
+  const rec = isRecord(raw) ? raw : {};
+  return {
+    delivery: rec.delivery === "macros" ? "macros" : "injection",
+    placement: normalizePromptPlacement(rec.placement),
+  };
+}
+
+export function formatPromptPlacementLabel(placement: DirectorPromptPlacement): string {
+  const pos =
+    placement.position === "pre_history"
+      ? "before chat history"
+      : placement.position === "prompt_end"
+        ? "after prompt"
+        : placement.position === "in_history"
+          ? `at depth ${placement.depth}`
+          : "after chat history";
+  return `${placement.role} · ${pos}`;
+}
 
 export interface MechanicOwnershipMap {
   relations: MechanicOwnership;
@@ -142,6 +195,8 @@ export interface CompanionConfig {
   composerSendMode: ComposerSendMode;
   autoRevealSpoilers: boolean;
   floatingButton: boolean;
+  touchScrollMode: TouchScrollMode;
+  promptDelivery: PromptDeliveryConfig;
   memoryRecallMode: MemoryRecallMode;
   memoryRecallIncludeSecrets: boolean;
 
@@ -203,6 +258,15 @@ export function createDefaultConfig(): CompanionConfig {
     composerSendMode: "insert",
     autoRevealSpoilers: false,
     floatingButton: true,
+    touchScrollMode: "auto",
+    promptDelivery: {
+      delivery: "injection",
+      placement: {
+        role: "system",
+        position: "post_history",
+        depth: 0,
+      },
+    },
     memoryRecallMode: "full",
     memoryRecallIncludeSecrets: true,
     features: {
@@ -367,6 +431,12 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
   }
   if (typeof raw.autoRevealSpoilers === "boolean") base.autoRevealSpoilers = raw.autoRevealSpoilers;
   if (typeof raw.floatingButton === "boolean") base.floatingButton = raw.floatingButton;
+  if (raw.touchScrollMode === "auto" || raw.touchScrollMode === "native" || raw.touchScrollMode === "guarded") {
+    base.touchScrollMode = raw.touchScrollMode;
+  }
+  if (isRecord(raw.promptDelivery)) {
+    base.promptDelivery = normalizePromptDelivery(raw.promptDelivery);
+  }
   if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
     base.memoryRecallMode = raw.memoryRecallMode;
   }

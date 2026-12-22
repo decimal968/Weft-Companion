@@ -28,1040 +28,69 @@ var ICONS = {
   orb: `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h10a2.5 2.5 0 0 1 2.5 2.5v15L12 16l-7.5 4.5z"/><path d="M9 8.5h6M10.5 11.5h3"/></svg>`
 };
 
-// src/v4/ui/themes.ts
-var DARK_METERS = {
-  bond: "#45d093",
-  spark: "#f179ab",
-  heat: "#f59256",
-  hp: "#ef6468",
-  sp: "#eab54c",
-  mp: "#69a9f5",
-  xp: "#a88af5"
-};
-var LIGHT_METERS = {
-  bond: "#167a50",
-  spark: "#b0326a",
-  heat: "#b85116",
-  hp: "#b42b38",
-  sp: "#9a6608",
-  mp: "#1f5fb4",
-  xp: "#5a3ca8"
-};
-var THEME_PALETTES = {
-  nocturne: {
-    id: "nocturne",
-    label: "Nocturne",
-    scheme: "dark",
-    bg: "#0b0e13",
-    bgGlow: "rgba(227, 184, 104, 0.11)",
-    surface: "#12161f",
-    surfaceAlt: "#181d29",
-    surfaceLift: "#212737",
-    border: "rgba(255, 255, 255, 0.08)",
-    borderStrong: "rgba(227, 184, 104, 0.28)",
-    text: "#f3efe7",
-    textDim: "#b8b6ad",
-    textMute: "#7e828f",
-    accent: "#e3b868",
-    accent2: "#c89742",
-    accentSoft: "rgba(227, 184, 104, 0.14)",
-    accentText: "#f5d79b",
-    accentInk: "#151108",
-    ok: "#58d4b0",
-    okSoft: "rgba(88, 212, 176, 0.13)",
-    warn: "#f0ad58",
-    warnSoft: "rgba(240, 173, 88, 0.13)",
-    danger: "#f27474",
-    dangerSoft: "rgba(242, 116, 116, 0.14)",
-    bond: "#58d4b0",
-    spark: "#f28cb1",
-    heat: "#f29d5e",
-    hp: "#ef6c6c",
-    sp: "#e5b96b",
-    mp: "#6eb2f7",
-    xp: "#a898f7"
-  },
-  aurora: {
-    id: "aurora",
-    label: "Aurora",
-    scheme: "dark",
-    bg: "#081014",
-    bgGlow: "rgba(88, 212, 232, 0.12)",
-    surface: "#0e191f",
-    surfaceAlt: "#14232c",
-    surfaceLift: "#1b2e39",
-    border: "rgba(176, 232, 244, 0.09)",
-    borderStrong: "rgba(95, 212, 232, 0.28)",
-    text: "#ebf6f8",
-    textDim: "#9ebbc2",
-    textMute: "#6e8b93",
-    accent: "#5fd4e8",
-    accent2: "#35acc4",
-    accentSoft: "rgba(95, 212, 232, 0.14)",
-    accentText: "#b8f0fa",
-    accentInk: "#04161a",
-    ok: "#5ce0a8",
-    okSoft: "rgba(92, 224, 168, 0.13)",
-    warn: "#f0be5e",
-    warnSoft: "rgba(240, 190, 94, 0.13)",
-    danger: "#f27676",
-    dangerSoft: "rgba(242, 118, 118, 0.14)",
-    ...DARK_METERS
-  },
-  terracotta: {
-    id: "terracotta",
-    label: "Dusk",
-    scheme: "dark",
-    bg: "#120f0d",
-    bgGlow: "rgba(222, 122, 84, 0.12)",
-    surface: "#1a1512",
-    surfaceAlt: "#231c18",
-    surfaceLift: "#2e241f",
-    border: "rgba(244, 212, 192, 0.09)",
-    borderStrong: "rgba(222, 122, 84, 0.3)",
-    text: "#f7f0ea",
-    textDim: "#c5b3a7",
-    textMute: "#8c7a6e",
-    accent: "#e07e57",
-    accent2: "#bd5f3c",
-    accentSoft: "rgba(224, 126, 87, 0.15)",
-    accentText: "#f9c8b3",
-    accentInk: "#1a0b05",
-    ok: "#6dc497",
-    okSoft: "rgba(109, 196, 151, 0.14)",
-    warn: "#eebb5d",
-    warnSoft: "rgba(238, 187, 93, 0.14)",
-    danger: "#f07167",
-    dangerSoft: "rgba(240, 113, 103, 0.15)",
-    ...DARK_METERS
-  },
-  paper: {
-    id: "paper",
-    label: "Paper",
-    scheme: "light",
-    bg: "#f5f1e8",
-    bgGlow: "rgba(184, 74, 45, 0.07)",
-    surface: "#fffdf9",
-    surfaceAlt: "#ede8dd",
-    surfaceLift: "#e3dcd0",
-    border: "rgba(26, 25, 23, 0.1)",
-    borderStrong: "rgba(26, 25, 23, 0.22)",
-    text: "#1a1917",
-    textDim: "#57534e",
-    textMute: "#7d7770",
-    accent: "#b84a2d",
-    accent2: "#94381f",
-    accentSoft: "rgba(184, 74, 45, 0.1)",
-    accentText: "#8a321a",
-    accentInk: "#ffffff",
-    ok: "#167550",
-    okSoft: "rgba(22, 117, 80, 0.1)",
-    warn: "#9c620a",
-    warnSoft: "rgba(156, 98, 10, 0.1)",
-    danger: "#b22e35",
-    dangerSoft: "rgba(178, 46, 53, 0.1)",
-    ...LIGHT_METERS
-  },
-  crimson: {
-    id: "crimson",
-    label: "Crimson",
-    scheme: "dark",
-    bg: "#120a0d",
-    bgGlow: "rgba(196, 62, 92, 0.14)",
-    surface: "#1a1014",
-    surfaceAlt: "#23151b",
-    surfaceLift: "#2c1b22",
-    border: "rgba(244, 166, 184, 0.13)",
-    borderStrong: "rgba(244, 166, 184, 0.28)",
-    text: "#f9eff2",
-    textDim: "#c9adb5",
-    textMute: "#9b7e87",
-    accent: "#d94f6e",
-    accent2: "#b63a57",
-    accentSoft: "rgba(217, 79, 110, 0.16)",
-    accentText: "#ffd1dc",
-    accentInk: "#ffffff",
-    ok: "#4cd495",
-    okSoft: "rgba(76, 212, 149, 0.14)",
-    warn: "#f0b454",
-    warnSoft: "rgba(240, 180, 84, 0.14)",
-    danger: "#f26b6e",
-    dangerSoft: "rgba(242, 107, 110, 0.15)",
-    ...DARK_METERS
-  },
-  obsidian: {
-    id: "obsidian",
-    label: "Obsidian",
-    scheme: "dark",
-    bg: "#0b0c0f",
-    bgGlow: "rgba(160, 174, 198, 0.1)",
-    surface: "#13151a",
-    surfaceAlt: "#1b1e25",
-    surfaceLift: "#232730",
-    border: "rgba(255, 255, 255, 0.1)",
-    borderStrong: "rgba(255, 255, 255, 0.24)",
-    text: "#f2f4f8",
-    textDim: "#b3bac7",
-    textMute: "#858d9d",
-    accent: "#a5b1c6",
-    accent2: "#7c889e",
-    accentSoft: "rgba(165, 177, 198, 0.15)",
-    accentText: "#e6ebf4",
-    accentInk: "#0e1014",
-    ok: "#4cd495",
-    okSoft: "rgba(76, 212, 149, 0.14)",
-    warn: "#f0b454",
-    warnSoft: "rgba(240, 180, 84, 0.14)",
-    danger: "#f26b6e",
-    dangerSoft: "rgba(242, 107, 110, 0.15)",
-    ...DARK_METERS
-  },
-  amber: {
-    id: "amber",
-    label: "Amber",
-    scheme: "dark",
-    bg: "#120e08",
-    bgGlow: "rgba(217, 147, 53, 0.14)",
-    surface: "#1a140d",
-    surfaceAlt: "#241c12",
-    surfaceLift: "#2e2417",
-    border: "rgba(240, 192, 112, 0.14)",
-    borderStrong: "rgba(240, 192, 112, 0.3)",
-    text: "#faf3e8",
-    textDim: "#ceb99b",
-    textMute: "#9f8a6e",
-    accent: "#dc9536",
-    accent2: "#b67420",
-    accentSoft: "rgba(220, 149, 54, 0.16)",
-    accentText: "#ffe3b8",
-    accentInk: "#171005",
-    ok: "#55d194",
-    okSoft: "rgba(85, 209, 148, 0.14)",
-    warn: "#f2bf57",
-    warnSoft: "rgba(242, 191, 87, 0.15)",
-    danger: "#f07167",
-    dangerSoft: "rgba(240, 113, 103, 0.15)",
-    ...DARK_METERS
-  },
-  emerald: {
-    id: "emerald",
-    label: "Emerald",
-    scheme: "dark",
-    bg: "#09110e",
-    bgGlow: "rgba(56, 178, 122, 0.13)",
-    surface: "#101b16",
-    surfaceAlt: "#16251f",
-    surfaceLift: "#1d3028",
-    border: "rgba(116, 218, 170, 0.13)",
-    borderStrong: "rgba(116, 218, 170, 0.28)",
-    text: "#eef8f3",
-    textDim: "#a8c9b8",
-    textMute: "#7a9b8b",
-    accent: "#3cb37c",
-    accent2: "#288b5e",
-    accentSoft: "rgba(60, 179, 124, 0.16)",
-    accentText: "#c2f2db",
-    accentInk: "#07140e",
-    ok: "#55d89a",
-    okSoft: "rgba(85, 216, 154, 0.15)",
-    warn: "#ebb553",
-    warnSoft: "rgba(235, 181, 83, 0.14)",
-    danger: "#f06f70",
-    dangerSoft: "rgba(240, 111, 112, 0.15)",
-    ...DARK_METERS
-  },
-  cobalt: {
-    id: "cobalt",
-    label: "Cobalt",
-    scheme: "dark",
-    bg: "#090e16",
-    bgGlow: "rgba(78, 139, 230, 0.14)",
-    surface: "#101825",
-    surfaceAlt: "#162133",
-    surfaceLift: "#1e2c42",
-    border: "rgba(140, 184, 248, 0.14)",
-    borderStrong: "rgba(140, 184, 248, 0.28)",
-    text: "#eff4fc",
-    textDim: "#a9bddb",
-    textMute: "#7d92b1",
-    accent: "#5291ed",
-    accent2: "#336cc4",
-    accentSoft: "rgba(82, 145, 237, 0.16)",
-    accentText: "#cce0ff",
-    accentInk: "#071122",
-    ok: "#4cd495",
-    okSoft: "rgba(76, 212, 149, 0.14)",
-    warn: "#efb553",
-    warnSoft: "rgba(239, 181, 83, 0.14)",
-    danger: "#f27070",
-    dangerSoft: "rgba(242, 112, 112, 0.15)",
-    ...DARK_METERS
-  },
-  violet: {
-    id: "violet",
-    label: "Violet",
-    scheme: "dark",
-    bg: "#0e0a14",
-    bgGlow: "rgba(154, 110, 227, 0.14)",
-    surface: "#161121",
-    surfaceAlt: "#1f182e",
-    surfaceLift: "#29203b",
-    border: "rgba(196, 166, 250, 0.14)",
-    borderStrong: "rgba(196, 166, 250, 0.28)",
-    text: "#f4f0fc",
-    textDim: "#c1b0db",
-    textMute: "#9180ad",
-    accent: "#9f74e8",
-    accent2: "#7d51c9",
-    accentSoft: "rgba(159, 116, 232, 0.16)",
-    accentText: "#e3d4ff",
-    accentInk: "#ffffff",
-    ok: "#4cd495",
-    okSoft: "rgba(76, 212, 149, 0.14)",
-    warn: "#efb553",
-    warnSoft: "rgba(239, 181, 83, 0.14)",
-    danger: "#f26e80",
-    dangerSoft: "rgba(242, 110, 128, 0.15)",
-    ...DARK_METERS
-  },
-  rose: {
-    id: "rose",
-    label: "Rose",
-    scheme: "dark",
-    bg: "#140a10",
-    bgGlow: "rgba(223, 111, 158, 0.14)",
-    surface: "#1d1018",
-    surfaceAlt: "#271620",
-    surfaceLift: "#321d2a",
-    border: "rgba(248, 174, 206, 0.14)",
-    borderStrong: "rgba(248, 174, 206, 0.28)",
-    text: "#fbf0f5",
-    textDim: "#d0adb9",
-    textMute: "#9f7c8a",
-    accent: "#e36d9e",
-    accent2: "#bd4a7b",
-    accentSoft: "rgba(227, 109, 158, 0.16)",
-    accentText: "#ffd4e7",
-    accentInk: "#1d0610",
-    ok: "#50d295",
-    okSoft: "rgba(80, 210, 149, 0.14)",
-    warn: "#f0b657",
-    warnSoft: "rgba(240, 182, 87, 0.14)",
-    danger: "#f26b6e",
-    dangerSoft: "rgba(242, 107, 110, 0.15)",
-    ...DARK_METERS
-  },
-  slate: {
-    id: "slate",
-    label: "Slate",
-    scheme: "dark",
-    bg: "#0b1015",
-    bgGlow: "rgba(111, 150, 184, 0.13)",
-    surface: "#121a22",
-    surfaceAlt: "#1a2530",
-    surfaceLift: "#22303e",
-    border: "rgba(166, 192, 214, 0.14)",
-    borderStrong: "rgba(166, 192, 214, 0.28)",
-    text: "#eff4f8",
-    textDim: "#a7bacb",
-    textMute: "#7b8f9f",
-    accent: "#709cc2",
-    accent2: "#4d789e",
-    accentSoft: "rgba(112, 156, 194, 0.17)",
-    accentText: "#d3e8f9",
-    accentInk: "#071018",
-    ok: "#50d093",
-    okSoft: "rgba(80, 208, 147, 0.14)",
-    warn: "#ebb553",
-    warnSoft: "rgba(235, 181, 83, 0.14)",
-    danger: "#f0706c",
-    dangerSoft: "rgba(240, 112, 108, 0.15)",
-    ...DARK_METERS
-  },
-  ivory: {
-    id: "ivory",
-    label: "Ivory",
-    scheme: "light",
-    bg: "#f4efe8",
-    bgGlow: "rgba(166, 58, 82, 0.08)",
-    surface: "#ffffff",
-    surfaceAlt: "#f0eae1",
-    surfaceLift: "#e6dfd4",
-    border: "rgba(74, 48, 52, 0.14)",
-    borderStrong: "rgba(74, 48, 52, 0.28)",
-    text: "#221619",
-    textDim: "#5d494e",
-    textMute: "#7e696f",
-    accent: "#a8324d",
-    accent2: "#832238",
-    accentSoft: "rgba(168, 50, 77, 0.1)",
-    accentText: "#7a1d33",
-    accentInk: "#ffffff",
-    ok: "#157347",
-    okSoft: "rgba(21, 115, 71, 0.1)",
-    warn: "#935a08",
-    warnSoft: "rgba(147, 90, 8, 0.11)",
-    danger: "#a8242b",
-    dangerSoft: "rgba(168, 36, 43, 0.1)",
-    ...LIGHT_METERS
-  }
-};
-function themeStyleVars(theme) {
-  const p = THEME_PALETTES[theme] ?? THEME_PALETTES.nocturne;
-  return [
-    `color-scheme:${p.scheme}`,
-    `--wc-bg:${p.bg}`,
-    `--wc-bg-glow:${p.bgGlow}`,
-    `--wc-surface:${p.surface}`,
-    `--wc-surface-alt:${p.surfaceAlt}`,
-    `--wc-surface-lift:${p.surfaceLift}`,
-    `--wc-border:${p.border}`,
-    `--wc-border-strong:${p.borderStrong}`,
-    `--wc-text:${p.text}`,
-    `--wc-text-dim:${p.textDim}`,
-    `--wc-text-mute:${p.textMute}`,
-    `--wc-accent:${p.accent}`,
-    `--wc-accent-2:${p.accent2}`,
-    `--wc-accent-soft:${p.accentSoft}`,
-    `--wc-accent-text:${p.accentText}`,
-    `--wc-accent-ink:${p.accentInk}`,
-    `--wc-ok:${p.ok}`,
-    `--wc-ok-soft:${p.okSoft}`,
-    `--wc-warn:${p.warn}`,
-    `--wc-warn-soft:${p.warnSoft}`,
-    `--wc-danger:${p.danger}`,
-    `--wc-danger-soft:${p.dangerSoft}`,
-    `--wc-bond:${p.bond}`,
-    `--wc-spark:${p.spark}`,
-    `--wc-heat:${p.heat}`,
-    `--wc-hp:${p.hp}`,
-    `--wc-sp:${p.sp}`,
-    `--wc-mp:${p.mp}`,
-    `--wc-xp:${p.xp}`
-  ].join(";");
+// src/v4/ui/floatSupport.ts
+var visualOffsetCache = new WeakMap;
+var MOBILE_FLOAT_BREAKPOINT = 640;
+function resolveTouchScrollMode(preference, userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "") {
+  if (preference === "native" || preference === "guarded")
+    return preference;
+  return /iPhone|iPod/i.test(userAgent) ? "native" : "guarded";
 }
-
-// src/v4/ui/floating.ts
-var FLOAT_ROOT_ID = "weft-companion-float-root";
-var POS_STORAGE_KEY = "weft_companion_fab_pos_v1";
-var WIN_STORAGE_KEY = "weft_companion_float_win_v1";
-var FAB_SIZE = 48;
-var EDGE_MARGIN = 14;
-var DRAG_THRESHOLD = 6;
-var MOBILE_BREAKPOINT = 640;
-var MIN_WIN_W = 220;
-var MIN_WIN_H = 240;
+function applyTouchScrollMode(widget, preference) {
+  if (!widget || typeof widget.setTouchScrollMode !== "function")
+    return false;
+  widget.setTouchScrollMode(resolveTouchScrollMode(preference));
+  return true;
+}
 function readUiScale() {
-  if (typeof window === "undefined")
+  if (typeof window === "undefined" || typeof document === "undefined")
     return 1;
   const raw = window.getComputedStyle(document.documentElement).getPropertyValue("--lumiverse-ui-scale");
   const parsed = Number.parseFloat(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
 }
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
+function toLayoutPx(host, pixels) {
+  if (host?.ui?.geometry?.toLayoutPx) {
+    const converted = host.ui.geometry.toLayoutPx(pixels);
+    if (Number.isFinite(converted))
+      return converted;
+  }
+  const scale = readUiScale();
+  return pixels / scale;
 }
-function loadJson(key) {
-  try {
-    if (typeof localStorage === "undefined")
-      return null;
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
+function readLayoutViewport(host) {
+  const scale = readUiScale();
+  if (host?.ui?.geometry?.layoutViewportSize) {
+    const size = host.ui.geometry.layoutViewportSize();
+    if (size && Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0) {
+      const width = Math.max(280, Math.floor(size.width));
+      const height = Math.max(320, Math.floor(size.height));
+      return { width, height, scale, isMobile: width <= MOBILE_FLOAT_BREAKPOINT };
+    }
   }
+  if (typeof window === "undefined") {
+    return { width: 390, height: 844, scale: 1, isMobile: true };
+  }
+  const width = Math.max(280, Math.floor((window.innerWidth || 0) / scale));
+  const vhRaw = window.visualViewport?.height ?? window.innerHeight ?? 0;
+  const height = Math.max(320, Math.floor(Math.max(window.innerHeight || 0, vhRaw) / scale));
+  return { width, height, scale, isMobile: width <= MOBILE_FLOAT_BREAKPOINT };
 }
-function saveJson(key, value) {
-  try {
-    if (typeof localStorage === "undefined")
-      return;
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {}
-}
-
-class WeftFloatingLauncher {
-  shell;
-  drawerRoot;
-  onOpenCb;
-  onDockCb;
-  rootEl = null;
-  backdropEl = null;
-  winEl = null;
-  winHeadEl = null;
-  winTitleMetaEl = null;
-  winBodyEl = null;
-  fabEl = null;
-  fabIconEl = null;
-  fabBadgeEl = null;
-  placeholderEl = null;
-  isOpen = false;
-  enabled = true;
-  theme = "nocturne";
-  fabPos = { side: "right", topRatio: 0.72 };
-  winRect = {};
-  fabDrag = null;
-  winDrag = null;
-  winResize = null;
-  suppressNextClick = false;
-  destroyed = false;
-  constructor(opts) {
-    this.shell = opts.shell;
-    this.drawerRoot = opts.drawerRoot;
-    this.onOpenCb = opts.onOpen;
-    this.onDockCb = opts.onDockToDrawer;
-    if (typeof document === "undefined" || typeof window === "undefined" || !document.body) {
-      return;
-    }
-    const savedFab = loadJson(POS_STORAGE_KEY);
-    if (savedFab && (savedFab.side === "left" || savedFab.side === "right") && typeof savedFab.topRatio === "number" && Number.isFinite(savedFab.topRatio)) {
-      this.fabPos = { side: savedFab.side, topRatio: clamp(savedFab.topRatio, 0.08, 0.9) };
-    }
-    const savedWin = loadJson(WIN_STORAGE_KEY);
-    if (savedWin && typeof savedWin === "object") {
-      this.winRect = {
-        left: typeof savedWin.left === "number" && Number.isFinite(savedWin.left) ? savedWin.left : undefined,
-        top: typeof savedWin.top === "number" && Number.isFinite(savedWin.top) ? savedWin.top : undefined,
-        width: typeof savedWin.width === "number" && Number.isFinite(savedWin.width) ? savedWin.width : undefined,
-        height: typeof savedWin.height === "number" && Number.isFinite(savedWin.height) ? savedWin.height : undefined
-      };
-    }
-    document.getElementById(FLOAT_ROOT_ID)?.remove();
-    const rootEl = document.createElement("div");
-    rootEl.id = FLOAT_ROOT_ID;
-    rootEl.className = "wc-float-root";
-    rootEl.setAttribute("style", themeStyleVars(this.theme));
-    const backdropEl = document.createElement("div");
-    backdropEl.className = "wc-float-backdrop";
-    backdropEl.hidden = true;
-    backdropEl.addEventListener("click", this.handleBackdropClick);
-    const winEl = document.createElement("div");
-    winEl.className = "wc-float-win";
-    winEl.setAttribute("role", "dialog");
-    winEl.setAttribute("aria-label", "Weft Companion");
-    winEl.hidden = true;
-    const winHeadEl = document.createElement("div");
-    winHeadEl.className = "wc-float-head";
-    winHeadEl.innerHTML = `
-      <span class="wc-float-brand">
-        <span class="wc-float-grip" aria-hidden="true"></span>
-        <span class="wc-float-title">Weft Companion</span>
-        <span class="wc-float-meta"></span>
-      </span>
-      <span class="wc-float-actions">
-        <button class="wc-float-btn" type="button" data-float-action="dock" title="Open in drawer" aria-label="Dock into sidebar drawer">${ICONS.dock}</button>
-        <button class="wc-float-btn" type="button" data-float-action="close" title="Close floating tab" aria-label="Close floating tab">${ICONS.close}</button>
-      </span>
-    `;
-    const winTitleMetaEl = winHeadEl.querySelector(".wc-float-meta");
-    winHeadEl.addEventListener("click", this.handleHeadClick);
-    winHeadEl.addEventListener("pointerdown", this.handleWinPointerDown);
-    winHeadEl.addEventListener("pointermove", this.handleWinPointerMove);
-    winHeadEl.addEventListener("pointerup", this.handleWinPointerUp);
-    winHeadEl.addEventListener("pointercancel", this.handleWinPointerUp);
-    const winBodyEl = document.createElement("div");
-    winBodyEl.className = "wc-float-body";
-    const winFootEl = document.createElement("div");
-    winFootEl.className = "wc-float-foot";
-    winFootEl.innerHTML = `
-      <div class="wc-foot-grip wc-foot-bl" data-resize="bl" aria-label="Resize bottom-left" title="Drag to resize (double-click to reset)"></div>
-      <div class="wc-foot-grip wc-foot-b" data-resize="b" aria-label="Resize height" title="Drag to resize height (double-click to reset)"></div>
-      <div class="wc-foot-grip wc-foot-br" data-resize="br" aria-label="Resize bottom-right" title="Drag to resize (double-click to reset)"></div>
-    `;
-    winEl.append(winHeadEl, winBodyEl, winFootEl);
-    for (const h of [
-      { dir: "l", cls: "wc-resize wc-resize-l", label: "Resize width" },
-      { dir: "r", cls: "wc-resize wc-resize-r", label: "Resize width" }
-    ]) {
-      const handle = document.createElement("div");
-      handle.className = h.cls;
-      handle.dataset.resize = h.dir;
-      handle.setAttribute("aria-label", h.label);
-      handle.title = "Drag to resize (double-click to reset)";
-      winEl.appendChild(handle);
-    }
-    winEl.addEventListener("pointerdown", this.handleResizePointerDown);
-    winEl.addEventListener("pointermove", this.handleResizePointerMove);
-    winEl.addEventListener("pointerup", this.handleResizePointerUp);
-    winEl.addEventListener("pointercancel", this.handleResizePointerUp);
-    winEl.addEventListener("dblclick", this.handleResizeReset);
-    const fabEl = document.createElement("button");
-    fabEl.type = "button";
-    fabEl.className = "wc-fab";
-    fabEl.setAttribute("aria-label", "Toggle Weft Companion floating tab");
-    fabEl.setAttribute("aria-expanded", "false");
-    fabEl.setAttribute("title", "Weft Companion (drag to move)");
-    const fabIconEl = document.createElement("span");
-    fabIconEl.className = "wc-fab-ico";
-    fabIconEl.innerHTML = ICONS.orb;
-    const fabBadgeEl = document.createElement("span");
-    fabBadgeEl.className = "wc-fab-badge";
-    fabBadgeEl.hidden = true;
-    fabEl.append(fabIconEl, fabBadgeEl);
-    fabEl.addEventListener("click", this.handleFabClick);
-    fabEl.addEventListener("pointerdown", this.handleFabPointerDown);
-    fabEl.addEventListener("pointermove", this.handleFabPointerMove);
-    fabEl.addEventListener("pointerup", this.handleFabPointerUp);
-    fabEl.addEventListener("pointercancel", this.handleFabPointerUp);
-    const placeholderEl = document.createElement("div");
-    placeholderEl.className = "wc-float-placeholder";
-    placeholderEl.innerHTML = `
-      <span class="wc-float-placeholder-title">Open in floating mode</span>
-      <span class="wc-float-placeholder-sub">Weft Companion is currently floating over the chat.</span>
-      <button class="wc-float-placeholder-btn" type="button">Dock here</button>
-    `;
-    placeholderEl.querySelector("button")?.addEventListener("click", () => {
-      this.close({ dock: true });
-    });
-    rootEl.append(backdropEl, winEl, fabEl);
-    document.body.appendChild(rootEl);
-    this.rootEl = rootEl;
-    this.backdropEl = backdropEl;
-    this.winEl = winEl;
-    this.winHeadEl = winHeadEl;
-    this.winTitleMetaEl = winTitleMetaEl;
-    this.winBodyEl = winBodyEl;
-    this.fabEl = fabEl;
-    this.fabIconEl = fabIconEl;
-    this.fabBadgeEl = fabBadgeEl;
-    this.placeholderEl = placeholderEl;
-    window.addEventListener("resize", this.handleViewportChange, { passive: true });
-    window.addEventListener("keydown", this.handleKeyDown);
-    window.visualViewport?.addEventListener("resize", this.handleViewportChange, { passive: true });
-    this.applyFabPosition();
+function applyVisualViewportOffset(el, host) {
+  if (typeof window === "undefined")
+    return;
+  const vv = window.visualViewport;
+  const txNum = Math.round(toLayoutPx(host, vv?.offsetLeft ?? 0));
+  const tyNum = Math.round(toLayoutPx(host, vv?.offsetTop ?? 0));
+  const tx = `${txNum}px`;
+  const ty = `${tyNum}px`;
+  const value = txNum === 0 && tyNum === 0 ? "" : `translate3d(${tx},${ty},0)`;
+  const prev = visualOffsetCache.get(el);
+  if (prev && prev.tx === tx && prev.ty === ty && el.style.transform === prev.applied) {
+    return;
   }
-  getViewportLayout() {
-    const scale = readUiScale();
-    const width = Math.max(280, Math.floor((window.innerWidth || 0) / scale));
-    const vhRaw = window.visualViewport?.height ?? window.innerHeight ?? 0;
-    const height = Math.max(320, Math.floor(Math.max(window.innerHeight || 0, vhRaw) / scale));
-    return { width, height, isMobile: width <= MOBILE_BREAKPOINT, scale };
-  }
-  applyFabPosition() {
-    if (!this.fabEl)
-      return;
-    const vp = this.getViewportLayout();
-    const maxTop = Math.max(EDGE_MARGIN, vp.height - FAB_SIZE - 88);
-    const minTop = Math.max(EDGE_MARGIN, 56);
-    const top = clamp(Math.round(vp.height * this.fabPos.topRatio), minTop, maxTop);
-    const left = this.fabPos.side === "left" ? EDGE_MARGIN : Math.max(EDGE_MARGIN, vp.width - FAB_SIZE - EDGE_MARGIN);
-    this.fabEl.style.left = `${left}px`;
-    this.fabEl.style.top = `${top}px`;
-    this.fabEl.dataset.side = this.fabPos.side;
-  }
-  applyWinPosition() {
-    if (!this.winEl)
-      return;
-    const vp = this.getViewportLayout();
-    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
-    this.winEl.classList.toggle("mobile", vp.isMobile);
-    this.winEl.classList.toggle("desktop", !vp.isMobile);
-    const maxW = Math.max(MIN_WIN_W, vp.width - margin * 2);
-    const maxH = Math.max(MIN_WIN_H, vp.height - margin * 2);
-    const defaultW = vp.isMobile ? maxW : Math.min(404, maxW);
-    const defaultH = vp.isMobile ? Math.min(660, Math.max(360, Math.round(vp.height * 0.72))) : Math.min(680, Math.max(420, vp.height - 96));
-    const width = clamp(Math.round(this.winRect.width ?? defaultW), MIN_WIN_W, maxW);
-    const height = clamp(Math.round(this.winRect.height ?? defaultH), MIN_WIN_H, maxH);
-    let left = this.winRect.left ?? (vp.isMobile ? Math.round((vp.width - width) / 2) : this.fabPos.side === "left" ? margin : vp.width - width - margin);
-    let top = this.winRect.top ?? Math.max(margin, vp.height - height - (vp.isMobile ? 72 : 76));
-    left = clamp(Math.round(left), margin, Math.max(margin, vp.width - width - margin));
-    top = clamp(Math.round(top), margin, Math.max(margin, vp.height - height - margin));
-    this.winEl.style.width = `${width}px`;
-    this.winEl.style.height = `${height}px`;
-    this.winEl.style.left = `${left}px`;
-    this.winEl.style.top = `${top}px`;
-    this.winEl.classList.toggle("wc-compact-h", height <= 420);
-  }
-  update(payload) {
-    if (this.destroyed || !this.rootEl || !this.fabEl || !this.fabBadgeEl)
-      return;
-    this.theme = payload.config.theme;
-    this.rootEl.setAttribute("style", themeStyleVars(this.theme));
-    const show = payload.config.floatingButton !== false;
-    this.enabled = show;
-    this.fabEl.hidden = !show;
-    if (!show && this.isOpen) {
-      this.close({ dock: true });
-    }
-    const flagCount = payload.auditFlags.filter((f) => !f.dismissed).length;
-    if (flagCount > 0) {
-      this.fabBadgeEl.textContent = flagCount > 9 ? "9+" : String(flagCount);
-      this.fabBadgeEl.hidden = false;
-    } else {
-      this.fabBadgeEl.hidden = true;
-    }
-    if (this.winTitleMetaEl) {
-      const turn = payload.publicView?.turn ?? 0;
-      this.winTitleMetaEl.textContent = `T${turn}`;
-    }
-  }
-  toggle() {
-    if (this.isOpen) {
-      this.close({ dock: true });
-    } else {
-      this.open();
-    }
-  }
-  open() {
-    if (this.destroyed || this.isOpen || !this.winEl || !this.winBodyEl || !this.backdropEl || !this.fabEl) {
-      return;
-    }
-    this.fabEl.blur?.();
-    this.isOpen = true;
-    this.rootEl?.classList.add("open");
-    const vp = this.getViewportLayout();
-    this.backdropEl.hidden = true;
-    this.winEl.hidden = false;
-    this.applyWinPosition();
-    if (this.drawerRoot && this.placeholderEl) {
-      this.drawerRoot.appendChild(this.placeholderEl);
-    }
-    this.shell.dockInto(this.winBodyEl, "floating");
-    this.shell.resetScroll();
-    this.fabEl.classList.add("active");
-    this.fabEl.setAttribute("aria-expanded", "true");
-    if (this.fabIconEl)
-      this.fabIconEl.innerHTML = ICONS.close;
-    this.onOpenCb?.();
-  }
-  close(opts) {
-    if (this.destroyed || !this.isOpen || !this.winEl || !this.backdropEl || !this.fabEl)
-      return;
-    this.isOpen = false;
-    this.rootEl?.classList.remove("open");
-    this.winEl.hidden = true;
-    this.backdropEl.hidden = true;
-    this.fabEl.classList.remove("active");
-    this.fabEl.setAttribute("aria-expanded", "false");
-    if (this.fabIconEl)
-      this.fabIconEl.innerHTML = ICONS.orb;
-    if (opts?.dock !== false && this.drawerRoot) {
-      this.placeholderEl?.remove();
-      this.shell.dockInto(this.drawerRoot, "drawer");
-    }
-  }
-  isFloatingOpen() {
-    return this.isOpen;
-  }
-  destroy() {
-    this.destroyed = true;
-    if (this.isOpen) {
-      this.close({ dock: true });
-    }
-    this.placeholderEl?.remove();
-    if (typeof window !== "undefined") {
-      window.removeEventListener("resize", this.handleViewportChange);
-      window.removeEventListener("keydown", this.handleKeyDown);
-      window.visualViewport?.removeEventListener("resize", this.handleViewportChange);
-    }
-    this.backdropEl?.removeEventListener("click", this.handleBackdropClick);
-    this.winHeadEl?.removeEventListener("click", this.handleHeadClick);
-    this.winHeadEl?.removeEventListener("pointerdown", this.handleWinPointerDown);
-    this.winHeadEl?.removeEventListener("pointermove", this.handleWinPointerMove);
-    this.winHeadEl?.removeEventListener("pointerup", this.handleWinPointerUp);
-    this.winHeadEl?.removeEventListener("pointercancel", this.handleWinPointerUp);
-    this.winEl?.removeEventListener("pointerdown", this.handleResizePointerDown);
-    this.winEl?.removeEventListener("pointermove", this.handleResizePointerMove);
-    this.winEl?.removeEventListener("pointerup", this.handleResizePointerUp);
-    this.winEl?.removeEventListener("pointercancel", this.handleResizePointerUp);
-    this.winEl?.removeEventListener("dblclick", this.handleResizeReset);
-    this.fabEl?.removeEventListener("click", this.handleFabClick);
-    this.fabEl?.removeEventListener("pointerdown", this.handleFabPointerDown);
-    this.fabEl?.removeEventListener("pointermove", this.handleFabPointerMove);
-    this.fabEl?.removeEventListener("pointerup", this.handleFabPointerUp);
-    this.fabEl?.removeEventListener("pointercancel", this.handleFabPointerUp);
-    this.rootEl?.remove();
-  }
-  handleViewportChange = () => {
-    if (this.destroyed)
-      return;
-    if (this.enabled)
-      this.applyFabPosition();
-    if (this.isOpen && this.backdropEl) {
-      this.backdropEl.hidden = true;
-      this.applyWinPosition();
-      this.shell.scheduleMeasure();
-    }
-  };
-  handleKeyDown = (event) => {
-    if (event.key === "Escape" && this.isOpen) {
-      this.close({ dock: true });
-    }
-  };
-  handleBackdropClick = () => {
-    this.close({ dock: true });
-  };
-  handleHeadClick = (event) => {
-    const target = event.target;
-    const btn = target?.closest("[data-float-action]");
-    if (!btn)
-      return;
-    const action = btn.dataset.floatAction;
-    if (action === "close") {
-      this.close({ dock: true });
-    } else if (action === "dock") {
-      this.close({ dock: true });
-      this.onDockCb?.();
-    }
-  };
-  handleFabClick = () => {
-    if (this.suppressNextClick) {
-      this.suppressNextClick = false;
-      return;
-    }
-    this.toggle();
-  };
-  handleFabPointerDown = (event) => {
-    if (!this.fabEl || event.button !== 0)
-      return;
-    const scale = readUiScale();
-    const rect = this.fabEl.getBoundingClientRect();
-    this.fabDrag = {
-      pointerId: event.pointerId,
-      startX: event.clientX / scale,
-      startY: event.clientY / scale,
-      originLeft: rect.left / scale,
-      originTop: rect.top / scale,
-      moved: false
-    };
-    this.fabEl.setPointerCapture?.(event.pointerId);
-  };
-  handleFabPointerMove = (event) => {
-    if (!this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId)
-      return;
-    const scale = readUiScale();
-    const dx = event.clientX / scale - this.fabDrag.startX;
-    const dy = event.clientY / scale - this.fabDrag.startY;
-    if (!this.fabDrag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD)
-      return;
-    this.fabDrag.moved = true;
-    this.fabEl.classList.add("dragging");
-    const vp = this.getViewportLayout();
-    const left = clamp(this.fabDrag.originLeft + dx, EDGE_MARGIN, vp.width - FAB_SIZE - EDGE_MARGIN);
-    const top = clamp(this.fabDrag.originTop + dy, EDGE_MARGIN, vp.height - FAB_SIZE - EDGE_MARGIN);
-    this.fabEl.style.left = `${Math.round(left)}px`;
-    this.fabEl.style.top = `${Math.round(top)}px`;
-  };
-  handleFabPointerUp = (event) => {
-    if (!this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId)
-      return;
-    const drag = this.fabDrag;
-    this.fabDrag = null;
-    this.fabEl.releasePointerCapture?.(event.pointerId);
-    this.fabEl.classList.remove("dragging");
-    if (drag.moved) {
-      this.suppressNextClick = true;
-      const scale = readUiScale();
-      const rect = this.fabEl.getBoundingClientRect();
-      const vp = this.getViewportLayout();
-      const centerX = rect.left / scale + FAB_SIZE / 2;
-      this.fabPos = {
-        side: centerX < vp.width / 2 ? "left" : "right",
-        topRatio: clamp(rect.top / scale / vp.height, 0.08, 0.9)
-      };
-      saveJson(POS_STORAGE_KEY, this.fabPos);
-      this.applyFabPosition();
-    }
-  };
-  handleWinPointerDown = (event) => {
-    if (!this.winEl || !this.winHeadEl || event.button !== 0)
-      return;
-    const target = event.target;
-    if (target?.closest("[data-float-action]") || target?.closest("[data-resize]"))
-      return;
-    const vp = this.getViewportLayout();
-    event.preventDefault();
-    const rect = this.winEl.getBoundingClientRect();
-    this.winDrag = {
-      pointerId: event.pointerId,
-      startX: event.clientX / vp.scale,
-      startY: event.clientY / vp.scale,
-      originLeft: rect.left / vp.scale,
-      originTop: rect.top / vp.scale
-    };
-    this.winHeadEl.setPointerCapture?.(event.pointerId);
-    this.winEl.classList.add("dragging");
-  };
-  handleWinPointerMove = (event) => {
-    if (!this.winEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
-      return;
-    const vp = this.getViewportLayout();
-    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
-    const dx = event.clientX / vp.scale - this.winDrag.startX;
-    const dy = event.clientY / vp.scale - this.winDrag.startY;
-    const rect = this.winEl.getBoundingClientRect();
-    const w = rect.width / vp.scale;
-    const h = rect.height / vp.scale;
-    const left = clamp(Math.round(this.winDrag.originLeft + dx), margin, Math.max(margin, vp.width - w - margin));
-    const top = clamp(Math.round(this.winDrag.originTop + dy), margin, Math.max(margin, vp.height - h - margin));
-    this.winEl.style.left = `${left}px`;
-    this.winEl.style.top = `${top}px`;
-    this.winRect = { ...this.winRect, left, top };
-  };
-  handleWinPointerUp = (event) => {
-    if (!this.winEl || !this.winHeadEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
-      return;
-    this.winDrag = null;
-    this.winHeadEl.releasePointerCapture?.(event.pointerId);
-    this.winEl.classList.remove("dragging");
-    saveJson(WIN_STORAGE_KEY, this.winRect);
-  };
-  handleResizePointerDown = (event) => {
-    if (!this.winEl || event.button !== 0)
-      return;
-    const handle = event.target?.closest("[data-resize]");
-    if (!handle)
-      return;
-    const dir = handle.dataset.resize;
-    if (!dir)
-      return;
-    const vp = this.getViewportLayout();
-    event.preventDefault();
-    event.stopPropagation();
-    const rect = this.winEl.getBoundingClientRect();
-    this.winResize = {
-      pointerId: event.pointerId,
-      dir,
-      startX: event.clientX / vp.scale,
-      startY: event.clientY / vp.scale,
-      originLeft: rect.left / vp.scale,
-      originTop: rect.top / vp.scale,
-      originWidth: rect.width / vp.scale,
-      originHeight: rect.height / vp.scale
-    };
-    handle.setPointerCapture?.(event.pointerId);
-    this.winEl.classList.add("dragging");
-  };
-  handleResizePointerMove = (event) => {
-    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId)
-      return;
-    const r = this.winResize;
-    const vp = this.getViewportLayout();
-    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
-    const dx = event.clientX / vp.scale - r.startX;
-    const dy = event.clientY / vp.scale - r.startY;
-    let left = r.originLeft;
-    let top = r.originTop;
-    let width = r.originWidth;
-    let height = r.originHeight;
-    if (r.dir === "r" || r.dir === "br") {
-      width = clamp(r.originWidth + dx, MIN_WIN_W, vp.width - margin - left);
-    }
-    if (r.dir === "l" || r.dir === "bl") {
-      const rightEdge = r.originLeft + r.originWidth;
-      width = clamp(r.originWidth - dx, MIN_WIN_W, rightEdge - margin);
-      left = rightEdge - width;
-    }
-    if (r.dir === "b" || r.dir === "br" || r.dir === "bl") {
-      height = clamp(r.originHeight + dy, MIN_WIN_H, vp.height - margin - top);
-    }
-    if (r.dir === "t") {
-      const bottomEdge = r.originTop + r.originHeight;
-      height = clamp(r.originHeight - dy, MIN_WIN_H, bottomEdge - margin);
-      top = bottomEdge - height;
-    }
-    left = Math.round(left);
-    top = Math.round(top);
-    width = Math.round(width);
-    height = Math.round(height);
-    this.winEl.style.left = `${left}px`;
-    this.winEl.style.top = `${top}px`;
-    this.winEl.style.width = `${width}px`;
-    this.winEl.style.height = `${height}px`;
-    this.winEl.classList.toggle("wc-compact-h", height <= 420);
-    this.winRect = { ...this.winRect, left, top, width, height };
-    this.shell.scheduleMeasure();
-  };
-  handleResizePointerUp = (event) => {
-    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId)
-      return;
-    this.winResize = null;
-    event.target?.releasePointerCapture?.(event.pointerId);
-    this.winEl.classList.remove("dragging");
-    saveJson(WIN_STORAGE_KEY, this.winRect);
-    this.shell.scheduleMeasure();
-  };
-  handleResizeReset = (event) => {
-    const handle = event.target?.closest("[data-resize]");
-    if (!handle)
-      return;
-    this.winRect = {};
-    saveJson(WIN_STORAGE_KEY, this.winRect);
-    this.applyWinPosition();
-    this.shell.scheduleMeasure();
-  };
-}
-
-// src/v4/runtime/config.ts
-var COMPANION_THEMES = [
-  "nocturne",
-  "aurora",
-  "terracotta",
-  "paper",
-  "obsidian",
-  "cobalt",
-  "emerald",
-  "violet",
-  "amber",
-  "slate",
-  "rose",
-  "crimson",
-  "ivory"
-];
-var HOME_PRESETS = [
-  "adaptive",
-  "relationship",
-  "adventure",
-  "minimal"
-];
-var HOME_CARD_IDS = [
-  "scene",
-  "turn_changes",
-  "actions",
-  "cast",
-  "rpg",
-  "quests",
-  "events"
-];
-var SURPRISE_SOURCE_KEYS = [
-  "anatomy",
-  "powers",
-  "personality",
-  "initiative",
-  "setting",
-  "mishap"
-];
-var HOME_LAYOUT_PRESETS = {
-  adaptive: {
-    preset: "adaptive",
-    order: ["scene", "cast", "events", "quests", "rpg", "turn_changes", "actions"],
-    hidden: ["actions"]
-  },
-  relationship: {
-    preset: "relationship",
-    order: ["scene", "cast", "events", "quests", "turn_changes", "rpg", "actions"],
-    hidden: ["rpg", "actions"]
-  },
-  adventure: {
-    preset: "adventure",
-    order: ["scene", "rpg", "quests", "events", "cast", "turn_changes", "actions"],
-    hidden: ["actions"]
-  },
-  minimal: {
-    preset: "minimal",
-    order: ["scene", "cast", "events", "quests", "turn_changes", "rpg", "actions"],
-    hidden: ["events", "quests", "turn_changes", "actions"]
-  }
-};
-var VALID_OWNERSHIP = new Set([
-  "native",
-  "assisted",
-  "managed",
-  "disabled"
-]);
-
-// src/v4/director/dice.ts
-function formatDiceTag(kind) {
-  return `[roll:${kind.trim().toLowerCase()}]`;
+  el.style.transform = value;
+  visualOffsetCache.set(el, { tx, ty, applied: el.style.transform });
 }
 
 // src/v4/ui/styles.ts
@@ -2504,6 +1533,33 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   font:600 0.8rem/1 inherit;
   cursor:pointer;
 }
+.wc-macro-box,
+.wc-preview-box{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding:9px 10px;
+  border-radius:10px;
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+}
+.wc-stack-sm{display:flex;flex-direction:column;gap:8px;}
+.wc-recall-run{
+  border:1px solid var(--wc-border);
+  border-radius:10px;
+  padding:7px 9px;
+  background:var(--wc-surface-alt);
+}
+.wc-recall-run + .wc-recall-run{margin-top:6px;}
+.wc-recall-run > summary{
+  list-style:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  cursor:pointer;
+}
+.wc-recall-run > summary::-webkit-details-marker{display:none;}
 @keyframes wcFadeIn{
   from{opacity:0;}
   to{opacity:1;}
@@ -2513,6 +1569,1164 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   to{opacity:1;transform:translateY(0) scale(1);}
 }
 `;
+}
+
+// src/v4/ui/themes.ts
+var DARK_METERS = {
+  bond: "#45d093",
+  spark: "#f179ab",
+  heat: "#f59256",
+  hp: "#ef6468",
+  sp: "#eab54c",
+  mp: "#69a9f5",
+  xp: "#a88af5"
+};
+var LIGHT_METERS = {
+  bond: "#167a50",
+  spark: "#b0326a",
+  heat: "#b85116",
+  hp: "#b42b38",
+  sp: "#9a6608",
+  mp: "#1f5fb4",
+  xp: "#5a3ca8"
+};
+var THEME_PALETTES = {
+  nocturne: {
+    id: "nocturne",
+    label: "Nocturne",
+    scheme: "dark",
+    bg: "#0b0e13",
+    bgGlow: "rgba(227, 184, 104, 0.11)",
+    surface: "#12161f",
+    surfaceAlt: "#181d29",
+    surfaceLift: "#212737",
+    border: "rgba(255, 255, 255, 0.08)",
+    borderStrong: "rgba(227, 184, 104, 0.28)",
+    text: "#f3efe7",
+    textDim: "#b8b6ad",
+    textMute: "#7e828f",
+    accent: "#e3b868",
+    accent2: "#c89742",
+    accentSoft: "rgba(227, 184, 104, 0.14)",
+    accentText: "#f5d79b",
+    accentInk: "#151108",
+    ok: "#58d4b0",
+    okSoft: "rgba(88, 212, 176, 0.13)",
+    warn: "#f0ad58",
+    warnSoft: "rgba(240, 173, 88, 0.13)",
+    danger: "#f27474",
+    dangerSoft: "rgba(242, 116, 116, 0.14)",
+    bond: "#58d4b0",
+    spark: "#f28cb1",
+    heat: "#f29d5e",
+    hp: "#ef6c6c",
+    sp: "#e5b96b",
+    mp: "#6eb2f7",
+    xp: "#a898f7"
+  },
+  aurora: {
+    id: "aurora",
+    label: "Aurora",
+    scheme: "dark",
+    bg: "#081014",
+    bgGlow: "rgba(88, 212, 232, 0.12)",
+    surface: "#0e191f",
+    surfaceAlt: "#14232c",
+    surfaceLift: "#1b2e39",
+    border: "rgba(176, 232, 244, 0.09)",
+    borderStrong: "rgba(95, 212, 232, 0.28)",
+    text: "#ebf6f8",
+    textDim: "#9ebbc2",
+    textMute: "#6e8b93",
+    accent: "#5fd4e8",
+    accent2: "#35acc4",
+    accentSoft: "rgba(95, 212, 232, 0.14)",
+    accentText: "#b8f0fa",
+    accentInk: "#04161a",
+    ok: "#5ce0a8",
+    okSoft: "rgba(92, 224, 168, 0.13)",
+    warn: "#f0be5e",
+    warnSoft: "rgba(240, 190, 94, 0.13)",
+    danger: "#f27676",
+    dangerSoft: "rgba(242, 118, 118, 0.14)",
+    ...DARK_METERS
+  },
+  terracotta: {
+    id: "terracotta",
+    label: "Dusk",
+    scheme: "dark",
+    bg: "#120f0d",
+    bgGlow: "rgba(222, 122, 84, 0.12)",
+    surface: "#1a1512",
+    surfaceAlt: "#231c18",
+    surfaceLift: "#2e241f",
+    border: "rgba(244, 212, 192, 0.09)",
+    borderStrong: "rgba(222, 122, 84, 0.3)",
+    text: "#f7f0ea",
+    textDim: "#c5b3a7",
+    textMute: "#8c7a6e",
+    accent: "#e07e57",
+    accent2: "#bd5f3c",
+    accentSoft: "rgba(224, 126, 87, 0.15)",
+    accentText: "#f9c8b3",
+    accentInk: "#1a0b05",
+    ok: "#6dc497",
+    okSoft: "rgba(109, 196, 151, 0.14)",
+    warn: "#eebb5d",
+    warnSoft: "rgba(238, 187, 93, 0.14)",
+    danger: "#f07167",
+    dangerSoft: "rgba(240, 113, 103, 0.15)",
+    ...DARK_METERS
+  },
+  paper: {
+    id: "paper",
+    label: "Paper",
+    scheme: "light",
+    bg: "#f5f1e8",
+    bgGlow: "rgba(184, 74, 45, 0.07)",
+    surface: "#fffdf9",
+    surfaceAlt: "#ede8dd",
+    surfaceLift: "#e3dcd0",
+    border: "rgba(26, 25, 23, 0.1)",
+    borderStrong: "rgba(26, 25, 23, 0.22)",
+    text: "#1a1917",
+    textDim: "#57534e",
+    textMute: "#7d7770",
+    accent: "#b84a2d",
+    accent2: "#94381f",
+    accentSoft: "rgba(184, 74, 45, 0.1)",
+    accentText: "#8a321a",
+    accentInk: "#ffffff",
+    ok: "#167550",
+    okSoft: "rgba(22, 117, 80, 0.1)",
+    warn: "#9c620a",
+    warnSoft: "rgba(156, 98, 10, 0.1)",
+    danger: "#b22e35",
+    dangerSoft: "rgba(178, 46, 53, 0.1)",
+    ...LIGHT_METERS
+  },
+  crimson: {
+    id: "crimson",
+    label: "Crimson",
+    scheme: "dark",
+    bg: "#120a0d",
+    bgGlow: "rgba(196, 62, 92, 0.14)",
+    surface: "#1a1014",
+    surfaceAlt: "#23151b",
+    surfaceLift: "#2c1b22",
+    border: "rgba(244, 166, 184, 0.13)",
+    borderStrong: "rgba(244, 166, 184, 0.28)",
+    text: "#f9eff2",
+    textDim: "#c9adb5",
+    textMute: "#9b7e87",
+    accent: "#d94f6e",
+    accent2: "#b63a57",
+    accentSoft: "rgba(217, 79, 110, 0.16)",
+    accentText: "#ffd1dc",
+    accentInk: "#ffffff",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#f0b454",
+    warnSoft: "rgba(240, 180, 84, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  obsidian: {
+    id: "obsidian",
+    label: "Obsidian",
+    scheme: "dark",
+    bg: "#0b0c0f",
+    bgGlow: "rgba(160, 174, 198, 0.1)",
+    surface: "#13151a",
+    surfaceAlt: "#1b1e25",
+    surfaceLift: "#232730",
+    border: "rgba(255, 255, 255, 0.1)",
+    borderStrong: "rgba(255, 255, 255, 0.24)",
+    text: "#f2f4f8",
+    textDim: "#b3bac7",
+    textMute: "#858d9d",
+    accent: "#a5b1c6",
+    accent2: "#7c889e",
+    accentSoft: "rgba(165, 177, 198, 0.15)",
+    accentText: "#e6ebf4",
+    accentInk: "#0e1014",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#f0b454",
+    warnSoft: "rgba(240, 180, 84, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  amber: {
+    id: "amber",
+    label: "Amber",
+    scheme: "dark",
+    bg: "#120e08",
+    bgGlow: "rgba(217, 147, 53, 0.14)",
+    surface: "#1a140d",
+    surfaceAlt: "#241c12",
+    surfaceLift: "#2e2417",
+    border: "rgba(240, 192, 112, 0.14)",
+    borderStrong: "rgba(240, 192, 112, 0.3)",
+    text: "#faf3e8",
+    textDim: "#ceb99b",
+    textMute: "#9f8a6e",
+    accent: "#dc9536",
+    accent2: "#b67420",
+    accentSoft: "rgba(220, 149, 54, 0.16)",
+    accentText: "#ffe3b8",
+    accentInk: "#171005",
+    ok: "#55d194",
+    okSoft: "rgba(85, 209, 148, 0.14)",
+    warn: "#f2bf57",
+    warnSoft: "rgba(242, 191, 87, 0.15)",
+    danger: "#f07167",
+    dangerSoft: "rgba(240, 113, 103, 0.15)",
+    ...DARK_METERS
+  },
+  emerald: {
+    id: "emerald",
+    label: "Emerald",
+    scheme: "dark",
+    bg: "#09110e",
+    bgGlow: "rgba(56, 178, 122, 0.13)",
+    surface: "#101b16",
+    surfaceAlt: "#16251f",
+    surfaceLift: "#1d3028",
+    border: "rgba(116, 218, 170, 0.13)",
+    borderStrong: "rgba(116, 218, 170, 0.28)",
+    text: "#eef8f3",
+    textDim: "#a8c9b8",
+    textMute: "#7a9b8b",
+    accent: "#3cb37c",
+    accent2: "#288b5e",
+    accentSoft: "rgba(60, 179, 124, 0.16)",
+    accentText: "#c2f2db",
+    accentInk: "#07140e",
+    ok: "#55d89a",
+    okSoft: "rgba(85, 216, 154, 0.15)",
+    warn: "#ebb553",
+    warnSoft: "rgba(235, 181, 83, 0.14)",
+    danger: "#f06f70",
+    dangerSoft: "rgba(240, 111, 112, 0.15)",
+    ...DARK_METERS
+  },
+  cobalt: {
+    id: "cobalt",
+    label: "Cobalt",
+    scheme: "dark",
+    bg: "#090e16",
+    bgGlow: "rgba(78, 139, 230, 0.14)",
+    surface: "#101825",
+    surfaceAlt: "#162133",
+    surfaceLift: "#1e2c42",
+    border: "rgba(140, 184, 248, 0.14)",
+    borderStrong: "rgba(140, 184, 248, 0.28)",
+    text: "#eff4fc",
+    textDim: "#a9bddb",
+    textMute: "#7d92b1",
+    accent: "#5291ed",
+    accent2: "#336cc4",
+    accentSoft: "rgba(82, 145, 237, 0.16)",
+    accentText: "#cce0ff",
+    accentInk: "#071122",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#efb553",
+    warnSoft: "rgba(239, 181, 83, 0.14)",
+    danger: "#f27070",
+    dangerSoft: "rgba(242, 112, 112, 0.15)",
+    ...DARK_METERS
+  },
+  violet: {
+    id: "violet",
+    label: "Violet",
+    scheme: "dark",
+    bg: "#0e0a14",
+    bgGlow: "rgba(154, 110, 227, 0.14)",
+    surface: "#161121",
+    surfaceAlt: "#1f182e",
+    surfaceLift: "#29203b",
+    border: "rgba(196, 166, 250, 0.14)",
+    borderStrong: "rgba(196, 166, 250, 0.28)",
+    text: "#f4f0fc",
+    textDim: "#c1b0db",
+    textMute: "#9180ad",
+    accent: "#9f74e8",
+    accent2: "#7d51c9",
+    accentSoft: "rgba(159, 116, 232, 0.16)",
+    accentText: "#e3d4ff",
+    accentInk: "#ffffff",
+    ok: "#4cd495",
+    okSoft: "rgba(76, 212, 149, 0.14)",
+    warn: "#efb553",
+    warnSoft: "rgba(239, 181, 83, 0.14)",
+    danger: "#f26e80",
+    dangerSoft: "rgba(242, 110, 128, 0.15)",
+    ...DARK_METERS
+  },
+  rose: {
+    id: "rose",
+    label: "Rose",
+    scheme: "dark",
+    bg: "#140a10",
+    bgGlow: "rgba(223, 111, 158, 0.14)",
+    surface: "#1d1018",
+    surfaceAlt: "#271620",
+    surfaceLift: "#321d2a",
+    border: "rgba(248, 174, 206, 0.14)",
+    borderStrong: "rgba(248, 174, 206, 0.28)",
+    text: "#fbf0f5",
+    textDim: "#d0adb9",
+    textMute: "#9f7c8a",
+    accent: "#e36d9e",
+    accent2: "#bd4a7b",
+    accentSoft: "rgba(227, 109, 158, 0.16)",
+    accentText: "#ffd4e7",
+    accentInk: "#1d0610",
+    ok: "#50d295",
+    okSoft: "rgba(80, 210, 149, 0.14)",
+    warn: "#f0b657",
+    warnSoft: "rgba(240, 182, 87, 0.14)",
+    danger: "#f26b6e",
+    dangerSoft: "rgba(242, 107, 110, 0.15)",
+    ...DARK_METERS
+  },
+  slate: {
+    id: "slate",
+    label: "Slate",
+    scheme: "dark",
+    bg: "#0b1015",
+    bgGlow: "rgba(111, 150, 184, 0.13)",
+    surface: "#121a22",
+    surfaceAlt: "#1a2530",
+    surfaceLift: "#22303e",
+    border: "rgba(166, 192, 214, 0.14)",
+    borderStrong: "rgba(166, 192, 214, 0.28)",
+    text: "#eff4f8",
+    textDim: "#a7bacb",
+    textMute: "#7b8f9f",
+    accent: "#709cc2",
+    accent2: "#4d789e",
+    accentSoft: "rgba(112, 156, 194, 0.17)",
+    accentText: "#d3e8f9",
+    accentInk: "#071018",
+    ok: "#50d093",
+    okSoft: "rgba(80, 208, 147, 0.14)",
+    warn: "#ebb553",
+    warnSoft: "rgba(235, 181, 83, 0.14)",
+    danger: "#f0706c",
+    dangerSoft: "rgba(240, 112, 108, 0.15)",
+    ...DARK_METERS
+  },
+  ivory: {
+    id: "ivory",
+    label: "Ivory",
+    scheme: "light",
+    bg: "#f4efe8",
+    bgGlow: "rgba(166, 58, 82, 0.08)",
+    surface: "#ffffff",
+    surfaceAlt: "#f0eae1",
+    surfaceLift: "#e6dfd4",
+    border: "rgba(74, 48, 52, 0.14)",
+    borderStrong: "rgba(74, 48, 52, 0.28)",
+    text: "#221619",
+    textDim: "#5d494e",
+    textMute: "#7e696f",
+    accent: "#a8324d",
+    accent2: "#832238",
+    accentSoft: "rgba(168, 50, 77, 0.1)",
+    accentText: "#7a1d33",
+    accentInk: "#ffffff",
+    ok: "#157347",
+    okSoft: "rgba(21, 115, 71, 0.1)",
+    warn: "#935a08",
+    warnSoft: "rgba(147, 90, 8, 0.11)",
+    danger: "#a8242b",
+    dangerSoft: "rgba(168, 36, 43, 0.1)",
+    ...LIGHT_METERS
+  }
+};
+function themeStyleVars(theme) {
+  const p = THEME_PALETTES[theme] ?? THEME_PALETTES.nocturne;
+  return [
+    `color-scheme:${p.scheme}`,
+    `--wc-bg:${p.bg}`,
+    `--wc-bg-glow:${p.bgGlow}`,
+    `--wc-surface:${p.surface}`,
+    `--wc-surface-alt:${p.surfaceAlt}`,
+    `--wc-surface-lift:${p.surfaceLift}`,
+    `--wc-border:${p.border}`,
+    `--wc-border-strong:${p.borderStrong}`,
+    `--wc-text:${p.text}`,
+    `--wc-text-dim:${p.textDim}`,
+    `--wc-text-mute:${p.textMute}`,
+    `--wc-accent:${p.accent}`,
+    `--wc-accent-2:${p.accent2}`,
+    `--wc-accent-soft:${p.accentSoft}`,
+    `--wc-accent-text:${p.accentText}`,
+    `--wc-accent-ink:${p.accentInk}`,
+    `--wc-ok:${p.ok}`,
+    `--wc-ok-soft:${p.okSoft}`,
+    `--wc-warn:${p.warn}`,
+    `--wc-warn-soft:${p.warnSoft}`,
+    `--wc-danger:${p.danger}`,
+    `--wc-danger-soft:${p.dangerSoft}`,
+    `--wc-bond:${p.bond}`,
+    `--wc-spark:${p.spark}`,
+    `--wc-heat:${p.heat}`,
+    `--wc-hp:${p.hp}`,
+    `--wc-sp:${p.sp}`,
+    `--wc-mp:${p.mp}`,
+    `--wc-xp:${p.xp}`
+  ].join(";");
+}
+
+// src/v4/ui/floating.ts
+var FLOAT_ROOT_ID = "weft-companion-float-root";
+var FLOAT_SHADOW_STYLE_ID = "weft-companion-float-shadow-styles";
+var POS_STORAGE_KEY = "weft_companion_fab_pos_v1";
+var WIN_STORAGE_KEY = "weft_companion_float_win_v1";
+var FAB_SIZE = 48;
+var EDGE_MARGIN = 14;
+var DRAG_THRESHOLD = 6;
+var MIN_WIN_W = 220;
+var MIN_WIN_H = 240;
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+function loadJson(key) {
+  try {
+    if (typeof localStorage === "undefined")
+      return null;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+function saveJson(key, value) {
+  try {
+    if (typeof localStorage === "undefined")
+      return;
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+class WeftFloatingLauncher {
+  host;
+  shell;
+  drawerRoot;
+  onOpenCb;
+  onDockCb;
+  hostEl = null;
+  rootEl = null;
+  shadowRoot = null;
+  backdropEl = null;
+  winEl = null;
+  winHeadEl = null;
+  winTitleMetaEl = null;
+  winBodyEl = null;
+  fabEl = null;
+  fabIconEl = null;
+  fabBadgeEl = null;
+  placeholderEl = null;
+  nativeOrbWidget = null;
+  nativeOrbUnsubDrag = null;
+  nativeOrbHostEl = null;
+  nativeOrbShadow = null;
+  touchScrollMode = "auto";
+  isOpen = false;
+  enabled = true;
+  theme = "nocturne";
+  fabPos = { side: "right", topRatio: 0.72 };
+  winRect = {};
+  fabDrag = null;
+  winDrag = null;
+  winResize = null;
+  suppressNextClick = false;
+  destroyed = false;
+  constructor(opts) {
+    this.host = opts.host;
+    this.shell = opts.shell;
+    this.drawerRoot = opts.drawerRoot;
+    this.onOpenCb = opts.onOpen;
+    this.onDockCb = opts.onDockToDrawer;
+    if (typeof document === "undefined" || typeof window === "undefined" || !document.body) {
+      return;
+    }
+    const savedFab = loadJson(POS_STORAGE_KEY);
+    if (savedFab && (savedFab.side === "left" || savedFab.side === "right") && typeof savedFab.topRatio === "number" && Number.isFinite(savedFab.topRatio)) {
+      this.fabPos = { side: savedFab.side, topRatio: clamp(savedFab.topRatio, 0.08, 0.9) };
+    }
+    const savedWin = loadJson(WIN_STORAGE_KEY);
+    if (savedWin && typeof savedWin === "object") {
+      this.winRect = {
+        left: typeof savedWin.left === "number" && Number.isFinite(savedWin.left) ? savedWin.left : undefined,
+        top: typeof savedWin.top === "number" && Number.isFinite(savedWin.top) ? savedWin.top : undefined,
+        width: typeof savedWin.width === "number" && Number.isFinite(savedWin.width) ? savedWin.width : undefined,
+        height: typeof savedWin.height === "number" && Number.isFinite(savedWin.height) ? savedWin.height : undefined
+      };
+    }
+    document.getElementById(FLOAT_ROOT_ID)?.remove();
+    const hostEl = document.createElement("div");
+    hostEl.id = FLOAT_ROOT_ID;
+    hostEl.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:900;";
+    let shadowRoot = null;
+    try {
+      if (typeof hostEl.attachShadow === "function") {
+        shadowRoot = hostEl.attachShadow({ mode: "open" });
+      }
+    } catch {
+      shadowRoot = null;
+    }
+    const rootEl = document.createElement("div");
+    rootEl.className = "wc-float-root";
+    rootEl.setAttribute("style", themeStyleVars(this.theme));
+    if (shadowRoot) {
+      const styleEl = document.createElement("style");
+      styleEl.id = FLOAT_SHADOW_STYLE_ID;
+      styleEl.textContent = `:host{all:initial;position:fixed;inset:0;pointer-events:none;z-index:900;display:block;}
+${buildV4Styles()}`;
+      shadowRoot.appendChild(styleEl);
+      shadowRoot.appendChild(rootEl);
+    } else {
+      hostEl.appendChild(rootEl);
+    }
+    const backdropEl = document.createElement("div");
+    backdropEl.className = "wc-float-backdrop";
+    backdropEl.hidden = true;
+    backdropEl.addEventListener("click", this.handleBackdropClick);
+    const winEl = document.createElement("div");
+    winEl.className = "wc-float-win";
+    winEl.setAttribute("role", "dialog");
+    winEl.setAttribute("aria-label", "Weft Companion");
+    winEl.hidden = true;
+    const winHeadEl = document.createElement("div");
+    winHeadEl.className = "wc-float-head";
+    winHeadEl.innerHTML = `
+      <span class="wc-float-brand">
+        <span class="wc-float-grip" aria-hidden="true"></span>
+        <span class="wc-float-title">Weft Companion</span>
+        <span class="wc-float-meta"></span>
+      </span>
+      <span class="wc-float-actions">
+        <button class="wc-float-btn" type="button" data-float-action="dock" title="Open in drawer" aria-label="Dock into sidebar drawer">${ICONS.dock}</button>
+        <button class="wc-float-btn" type="button" data-float-action="close" title="Close floating tab" aria-label="Close floating tab">${ICONS.close}</button>
+      </span>
+    `;
+    const winTitleMetaEl = winHeadEl.querySelector(".wc-float-meta");
+    winHeadEl.addEventListener("click", this.handleHeadClick);
+    winHeadEl.addEventListener("pointerdown", this.handleWinPointerDown);
+    winHeadEl.addEventListener("pointermove", this.handleWinPointerMove);
+    winHeadEl.addEventListener("pointerup", this.handleWinPointerUp);
+    winHeadEl.addEventListener("pointercancel", this.handleWinPointerUp);
+    const winBodyEl = document.createElement("div");
+    winBodyEl.className = "wc-float-body";
+    const winFootEl = document.createElement("div");
+    winFootEl.className = "wc-float-foot";
+    winFootEl.innerHTML = `
+      <div class="wc-foot-grip wc-foot-bl" data-resize="bl" aria-label="Resize bottom-left" title="Drag to resize (double-click to reset)"></div>
+      <div class="wc-foot-grip wc-foot-b" data-resize="b" aria-label="Resize height" title="Drag to resize height (double-click to reset)"></div>
+      <div class="wc-foot-grip wc-foot-br" data-resize="br" aria-label="Resize bottom-right" title="Drag to resize (double-click to reset)"></div>
+    `;
+    winEl.append(winHeadEl, winBodyEl, winFootEl);
+    for (const h of [
+      { dir: "l", cls: "wc-resize wc-resize-l", label: "Resize width" },
+      { dir: "r", cls: "wc-resize wc-resize-r", label: "Resize width" }
+    ]) {
+      const handle = document.createElement("div");
+      handle.className = h.cls;
+      handle.dataset.resize = h.dir;
+      handle.setAttribute("aria-label", h.label);
+      handle.title = "Drag to resize (double-click to reset)";
+      winEl.appendChild(handle);
+    }
+    winEl.addEventListener("pointerdown", this.handleResizePointerDown);
+    winEl.addEventListener("pointermove", this.handleResizePointerMove);
+    winEl.addEventListener("pointerup", this.handleResizePointerUp);
+    winEl.addEventListener("pointercancel", this.handleResizePointerUp);
+    winEl.addEventListener("dblclick", this.handleResizeReset);
+    const fabEl = document.createElement("button");
+    fabEl.type = "button";
+    fabEl.className = "wc-fab";
+    fabEl.setAttribute("aria-label", "Toggle Weft Companion floating tab");
+    fabEl.setAttribute("aria-expanded", "false");
+    fabEl.setAttribute("title", "Weft Companion (drag to move)");
+    const fabIconEl = document.createElement("span");
+    fabIconEl.className = "wc-fab-ico";
+    fabIconEl.innerHTML = ICONS.orb;
+    const fabBadgeEl = document.createElement("span");
+    fabBadgeEl.className = "wc-fab-badge";
+    fabBadgeEl.hidden = true;
+    fabEl.append(fabIconEl, fabBadgeEl);
+    fabEl.addEventListener("click", this.handleFabClick);
+    fabEl.addEventListener("pointerdown", this.handleFabPointerDown);
+    fabEl.addEventListener("pointermove", this.handleFabPointerMove);
+    fabEl.addEventListener("pointerup", this.handleFabPointerUp);
+    fabEl.addEventListener("pointercancel", this.handleFabPointerUp);
+    const placeholderEl = document.createElement("div");
+    placeholderEl.className = "wc-float-placeholder";
+    placeholderEl.innerHTML = `
+      <span class="wc-float-placeholder-title">Open in floating mode</span>
+      <span class="wc-float-placeholder-sub">Weft Companion is currently floating over the chat.</span>
+      <button class="wc-float-placeholder-btn" type="button">Dock here</button>
+    `;
+    placeholderEl.querySelector("button")?.addEventListener("click", () => {
+      this.close({ dock: true });
+    });
+    rootEl.append(backdropEl, winEl, fabEl);
+    document.body.appendChild(hostEl);
+    this.hostEl = hostEl;
+    this.rootEl = rootEl;
+    this.shadowRoot = shadowRoot;
+    this.backdropEl = backdropEl;
+    this.winEl = winEl;
+    this.winHeadEl = winHeadEl;
+    this.winTitleMetaEl = winTitleMetaEl;
+    this.winBodyEl = winBodyEl;
+    this.fabEl = fabEl;
+    this.fabIconEl = fabIconEl;
+    this.fabBadgeEl = fabBadgeEl;
+    this.placeholderEl = placeholderEl;
+    window.addEventListener("resize", this.handleViewportChange, { passive: true });
+    window.addEventListener("keydown", this.handleKeyDown);
+    window.visualViewport?.addEventListener("resize", this.handleViewportChange, { passive: true });
+    window.visualViewport?.addEventListener("scroll", this.handleViewportChange, { passive: true });
+    this.applyFabPosition();
+    this.tryMountNativeOrbWidget();
+  }
+  async tryMountNativeOrbWidget() {
+    if (!this.host?.ui?.createFloatWidget || !this.fabEl || this.nativeOrbWidget || this.destroyed)
+      return;
+    try {
+      if (this.host.permissions?.getGranted) {
+        const granted = await this.host.permissions.getGranted();
+        if (!granted.includes("ui_panels") || this.destroyed)
+          return;
+      }
+      const vp = this.getViewportLayout();
+      const maxTop = Math.max(EDGE_MARGIN, vp.height - FAB_SIZE - 88);
+      const minTop = Math.max(EDGE_MARGIN, 56);
+      const initialPosition = {
+        x: this.fabPos.side === "left" ? EDGE_MARGIN : Math.max(EDGE_MARGIN, vp.width - FAB_SIZE - EDGE_MARGIN),
+        y: clamp(Math.round(vp.height * this.fabPos.topRatio), minTop, maxTop)
+      };
+      const widget = this.host.ui.createFloatWidget({
+        width: FAB_SIZE,
+        height: FAB_SIZE,
+        initialPosition,
+        snapToEdge: true,
+        tooltip: "Weft Companion",
+        chromeless: true,
+        resizable: false,
+        persistGeometry: false,
+        touchScrollMode: resolveTouchScrollMode(this.touchScrollMode)
+      });
+      if (this.destroyed) {
+        widget.destroy?.();
+        return;
+      }
+      applyTouchScrollMode(widget, this.touchScrollMode);
+      const orbHost = document.createElement("div");
+      orbHost.className = "wc-native-orb-host";
+      orbHost.style.cssText = "width:100%;height:100%;display:block;pointer-events:auto;";
+      let orbShadow = null;
+      try {
+        if (typeof orbHost.attachShadow === "function") {
+          orbShadow = orbHost.attachShadow({ mode: "open" });
+          const st = document.createElement("style");
+          st.textContent = `:host{all:initial;display:block;width:100%;height:100%;}
+${buildV4Styles()}
+.wc-float-root{position:relative !important;inset:auto !important;width:100% !important;height:100% !important;}
+.wc-fab{position:relative !important;left:0 !important;top:0 !important;width:100% !important;height:100% !important;}`;
+          orbShadow.appendChild(st);
+          const inner = document.createElement("div");
+          inner.className = "wc-float-root";
+          inner.setAttribute("style", themeStyleVars(this.theme));
+          inner.appendChild(this.fabEl);
+          orbShadow.appendChild(inner);
+          this.nativeOrbHostEl = inner;
+        } else {
+          orbHost.appendChild(this.fabEl);
+        }
+      } catch {
+        orbHost.appendChild(this.fabEl);
+      }
+      widget.root.appendChild(orbHost);
+      widget.setVisible?.(this.enabled && !this.isOpen);
+      this.nativeOrbWidget = widget;
+      this.nativeOrbShadow = orbShadow;
+      this.nativeOrbUnsubDrag = widget.onDragEnd?.(() => {
+        this.suppressNextClick = true;
+        window.setTimeout(() => {
+          this.suppressNextClick = false;
+        }, 180);
+        const pos = widget.getPosition?.();
+        if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y))
+          return;
+        const curVp = this.getViewportLayout();
+        this.fabPos = {
+          side: pos.x + FAB_SIZE / 2 < curVp.width / 2 ? "left" : "right",
+          topRatio: clamp(pos.y / curVp.height, 0.08, 0.9)
+        };
+        saveJson(POS_STORAGE_KEY, this.fabPos);
+      }) ?? null;
+    } catch {}
+  }
+  getViewportLayout() {
+    return readLayoutViewport(this.host);
+  }
+  applyFabPosition() {
+    if (!this.fabEl)
+      return;
+    const vp = this.getViewportLayout();
+    const maxTop = Math.max(EDGE_MARGIN, vp.height - FAB_SIZE - 88);
+    const minTop = Math.max(EDGE_MARGIN, 56);
+    const top = clamp(Math.round(vp.height * this.fabPos.topRatio), minTop, maxTop);
+    const left = this.fabPos.side === "left" ? EDGE_MARGIN : Math.max(EDGE_MARGIN, vp.width - FAB_SIZE - EDGE_MARGIN);
+    this.fabEl.style.left = `${left}px`;
+    this.fabEl.style.top = `${top}px`;
+    this.fabEl.dataset.side = this.fabPos.side;
+  }
+  applyWinPosition() {
+    if (!this.winEl)
+      return;
+    const vp = this.getViewportLayout();
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
+    this.winEl.classList.toggle("mobile", vp.isMobile);
+    this.winEl.classList.toggle("desktop", !vp.isMobile);
+    const maxW = Math.max(MIN_WIN_W, vp.width - margin * 2);
+    const maxH = Math.max(MIN_WIN_H, vp.height - margin * 2);
+    const defaultW = vp.isMobile ? maxW : Math.min(404, maxW);
+    const defaultH = vp.isMobile ? Math.min(660, Math.max(360, Math.round(vp.height * 0.72))) : Math.min(680, Math.max(420, vp.height - 96));
+    const width = clamp(Math.round(this.winRect.width ?? defaultW), MIN_WIN_W, maxW);
+    const height = clamp(Math.round(this.winRect.height ?? defaultH), MIN_WIN_H, maxH);
+    let left = this.winRect.left ?? (vp.isMobile ? Math.round((vp.width - width) / 2) : this.fabPos.side === "left" ? margin : vp.width - width - margin);
+    let top = this.winRect.top ?? Math.max(margin, vp.height - height - (vp.isMobile ? 72 : 76));
+    left = clamp(Math.round(left), margin, Math.max(margin, vp.width - width - margin));
+    top = clamp(Math.round(top), margin, Math.max(margin, vp.height - height - margin));
+    this.winEl.style.width = `${width}px`;
+    this.winEl.style.height = `${height}px`;
+    this.winEl.style.left = `${left}px`;
+    this.winEl.style.top = `${top}px`;
+    this.winEl.classList.toggle("wc-compact-h", height <= 420);
+    applyVisualViewportOffset(this.winEl, this.host);
+  }
+  update(payload) {
+    if (this.destroyed || !this.rootEl || !this.fabEl || !this.fabBadgeEl)
+      return;
+    this.theme = payload.config.theme;
+    const vars = themeStyleVars(this.theme);
+    this.rootEl.setAttribute("style", vars);
+    if (this.nativeOrbHostEl) {
+      this.nativeOrbHostEl.setAttribute("style", vars);
+    }
+    const nextTouchMode = payload.config.touchScrollMode ?? "auto";
+    if (nextTouchMode !== this.touchScrollMode) {
+      this.touchScrollMode = nextTouchMode;
+      applyTouchScrollMode(this.nativeOrbWidget, nextTouchMode);
+    }
+    const show = payload.config.floatingButton !== false;
+    this.enabled = show;
+    this.fabEl.hidden = !show;
+    this.nativeOrbWidget?.setVisible?.(show && !this.isOpen);
+    if (!show && this.isOpen) {
+      this.close({ dock: true });
+    }
+    const flagCount = payload.auditFlags.filter((f) => !f.dismissed).length;
+    if (flagCount > 0) {
+      this.fabBadgeEl.textContent = flagCount > 9 ? "9+" : String(flagCount);
+      this.fabBadgeEl.hidden = false;
+    } else {
+      this.fabBadgeEl.hidden = true;
+    }
+    if (this.winTitleMetaEl) {
+      const turn = payload.publicView?.turn ?? 0;
+      this.winTitleMetaEl.textContent = `T${turn}`;
+    }
+  }
+  toggle() {
+    if (this.isOpen) {
+      this.close({ dock: true });
+    } else {
+      this.open();
+    }
+  }
+  open() {
+    if (this.destroyed || this.isOpen || !this.winEl || !this.winBodyEl || !this.backdropEl || !this.fabEl) {
+      return;
+    }
+    this.fabEl.blur?.();
+    this.isOpen = true;
+    this.rootEl?.classList.add("open");
+    const vp = this.getViewportLayout();
+    this.backdropEl.hidden = true;
+    this.winEl.hidden = false;
+    this.applyWinPosition();
+    if (this.drawerRoot && this.placeholderEl) {
+      this.drawerRoot.appendChild(this.placeholderEl);
+    }
+    this.shell.dockInto(this.winBodyEl, "floating");
+    this.shell.resetScroll();
+    this.fabEl.classList.add("active");
+    this.fabEl.setAttribute("aria-expanded", "true");
+    this.nativeOrbWidget?.setVisible?.(false);
+    if (this.fabIconEl)
+      this.fabIconEl.innerHTML = ICONS.close;
+    this.onOpenCb?.();
+  }
+  close(opts) {
+    if (this.destroyed || !this.isOpen || !this.winEl || !this.backdropEl || !this.fabEl)
+      return;
+    this.isOpen = false;
+    this.rootEl?.classList.remove("open");
+    this.winEl.hidden = true;
+    this.backdropEl.hidden = true;
+    this.fabEl.classList.remove("active");
+    this.fabEl.setAttribute("aria-expanded", "false");
+    this.nativeOrbWidget?.setVisible?.(this.enabled);
+    if (this.fabIconEl)
+      this.fabIconEl.innerHTML = ICONS.orb;
+    if (opts?.dock !== false && this.drawerRoot) {
+      this.placeholderEl?.remove();
+      this.shell.dockInto(this.drawerRoot, "drawer");
+    }
+  }
+  isFloatingOpen() {
+    return this.isOpen;
+  }
+  destroy() {
+    this.destroyed = true;
+    if (this.isOpen) {
+      this.close({ dock: true });
+    }
+    this.placeholderEl?.remove();
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this.handleViewportChange);
+      window.removeEventListener("keydown", this.handleKeyDown);
+      window.visualViewport?.removeEventListener("resize", this.handleViewportChange);
+      window.visualViewport?.removeEventListener("scroll", this.handleViewportChange);
+    }
+    this.nativeOrbUnsubDrag?.();
+    this.nativeOrbUnsubDrag = null;
+    this.nativeOrbWidget?.destroy?.();
+    this.nativeOrbWidget = null;
+    this.nativeOrbHostEl = null;
+    this.nativeOrbShadow = null;
+    this.backdropEl?.removeEventListener("click", this.handleBackdropClick);
+    this.winHeadEl?.removeEventListener("click", this.handleHeadClick);
+    this.winHeadEl?.removeEventListener("pointerdown", this.handleWinPointerDown);
+    this.winHeadEl?.removeEventListener("pointermove", this.handleWinPointerMove);
+    this.winHeadEl?.removeEventListener("pointerup", this.handleWinPointerUp);
+    this.winHeadEl?.removeEventListener("pointercancel", this.handleWinPointerUp);
+    this.winEl?.removeEventListener("pointerdown", this.handleResizePointerDown);
+    this.winEl?.removeEventListener("pointermove", this.handleResizePointerMove);
+    this.winEl?.removeEventListener("pointerup", this.handleResizePointerUp);
+    this.winEl?.removeEventListener("pointercancel", this.handleResizePointerUp);
+    this.winEl?.removeEventListener("dblclick", this.handleResizeReset);
+    this.fabEl?.removeEventListener("click", this.handleFabClick);
+    this.fabEl?.removeEventListener("pointerdown", this.handleFabPointerDown);
+    this.fabEl?.removeEventListener("pointermove", this.handleFabPointerMove);
+    this.fabEl?.removeEventListener("pointerup", this.handleFabPointerUp);
+    this.fabEl?.removeEventListener("pointercancel", this.handleFabPointerUp);
+    this.hostEl?.remove();
+    this.rootEl?.remove();
+  }
+  handleViewportChange = () => {
+    if (this.destroyed)
+      return;
+    if (this.enabled)
+      this.applyFabPosition();
+    if (this.isOpen && this.backdropEl) {
+      this.backdropEl.hidden = true;
+      this.applyWinPosition();
+      this.shell.scheduleMeasure();
+    }
+  };
+  handleKeyDown = (event) => {
+    if (event.key === "Escape" && this.isOpen) {
+      this.close({ dock: true });
+    }
+  };
+  handleBackdropClick = () => {
+    this.close({ dock: true });
+  };
+  handleHeadClick = (event) => {
+    const target = event.target;
+    const btn = target?.closest("[data-float-action]");
+    if (!btn)
+      return;
+    const action = btn.dataset.floatAction;
+    if (action === "close") {
+      this.close({ dock: true });
+    } else if (action === "dock") {
+      this.close({ dock: true });
+      this.onDockCb?.();
+    }
+  };
+  handleFabClick = () => {
+    if (this.suppressNextClick) {
+      this.suppressNextClick = false;
+      return;
+    }
+    this.toggle();
+  };
+  handleFabPointerDown = (event) => {
+    if (this.nativeOrbWidget || !this.fabEl || event.button !== 0)
+      return;
+    const rect = this.fabEl.getBoundingClientRect();
+    this.fabDrag = {
+      pointerId: event.pointerId,
+      startX: toLayoutPx(this.host, event.clientX),
+      startY: toLayoutPx(this.host, event.clientY),
+      originLeft: toLayoutPx(this.host, rect.left),
+      originTop: toLayoutPx(this.host, rect.top),
+      moved: false
+    };
+    this.fabEl.setPointerCapture?.(event.pointerId);
+  };
+  handleFabPointerMove = (event) => {
+    if (this.nativeOrbWidget || !this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId)
+      return;
+    const dx = toLayoutPx(this.host, event.clientX) - this.fabDrag.startX;
+    const dy = toLayoutPx(this.host, event.clientY) - this.fabDrag.startY;
+    if (!this.fabDrag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD)
+      return;
+    this.fabDrag.moved = true;
+    this.fabEl.classList.add("dragging");
+    const vp = this.getViewportLayout();
+    const left = clamp(this.fabDrag.originLeft + dx, EDGE_MARGIN, vp.width - FAB_SIZE - EDGE_MARGIN);
+    const top = clamp(this.fabDrag.originTop + dy, EDGE_MARGIN, vp.height - FAB_SIZE - EDGE_MARGIN);
+    this.fabEl.style.left = `${Math.round(left)}px`;
+    this.fabEl.style.top = `${Math.round(top)}px`;
+  };
+  handleFabPointerUp = (event) => {
+    if (this.nativeOrbWidget || !this.fabEl || !this.fabDrag || event.pointerId !== this.fabDrag.pointerId)
+      return;
+    const drag = this.fabDrag;
+    this.fabDrag = null;
+    this.fabEl.releasePointerCapture?.(event.pointerId);
+    this.fabEl.classList.remove("dragging");
+    if (drag.moved) {
+      this.suppressNextClick = true;
+      const rect = this.fabEl.getBoundingClientRect();
+      const vp = this.getViewportLayout();
+      const centerX = toLayoutPx(this.host, rect.left) + FAB_SIZE / 2;
+      this.fabPos = {
+        side: centerX < vp.width / 2 ? "left" : "right",
+        topRatio: clamp(toLayoutPx(this.host, rect.top) / vp.height, 0.08, 0.9)
+      };
+      saveJson(POS_STORAGE_KEY, this.fabPos);
+      this.applyFabPosition();
+    }
+  };
+  handleWinPointerDown = (event) => {
+    if (!this.winEl || !this.winHeadEl || event.button !== 0)
+      return;
+    const target = event.target;
+    if (target?.closest("[data-float-action]") || target?.closest("[data-resize]"))
+      return;
+    const vp = this.getViewportLayout();
+    event.preventDefault();
+    const rect = this.winEl.getBoundingClientRect();
+    this.winDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX / vp.scale,
+      startY: event.clientY / vp.scale,
+      originLeft: rect.left / vp.scale,
+      originTop: rect.top / vp.scale
+    };
+    this.winHeadEl.setPointerCapture?.(event.pointerId);
+    this.winEl.classList.add("dragging");
+  };
+  handleWinPointerMove = (event) => {
+    if (!this.winEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
+      return;
+    const vp = this.getViewportLayout();
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
+    const dx = event.clientX / vp.scale - this.winDrag.startX;
+    const dy = event.clientY / vp.scale - this.winDrag.startY;
+    const rect = this.winEl.getBoundingClientRect();
+    const w = rect.width / vp.scale;
+    const h = rect.height / vp.scale;
+    const left = clamp(Math.round(this.winDrag.originLeft + dx), margin, Math.max(margin, vp.width - w - margin));
+    const top = clamp(Math.round(this.winDrag.originTop + dy), margin, Math.max(margin, vp.height - h - margin));
+    this.winEl.style.left = `${left}px`;
+    this.winEl.style.top = `${top}px`;
+    this.winRect = { ...this.winRect, left, top };
+  };
+  handleWinPointerUp = (event) => {
+    if (!this.winEl || !this.winHeadEl || !this.winDrag || event.pointerId !== this.winDrag.pointerId)
+      return;
+    this.winDrag = null;
+    this.winHeadEl.releasePointerCapture?.(event.pointerId);
+    this.winEl.classList.remove("dragging");
+    saveJson(WIN_STORAGE_KEY, this.winRect);
+  };
+  handleResizePointerDown = (event) => {
+    if (!this.winEl || event.button !== 0)
+      return;
+    const handle = event.target?.closest("[data-resize]");
+    if (!handle)
+      return;
+    const dir = handle.dataset.resize;
+    if (!dir)
+      return;
+    const vp = this.getViewportLayout();
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = this.winEl.getBoundingClientRect();
+    this.winResize = {
+      pointerId: event.pointerId,
+      dir,
+      startX: event.clientX / vp.scale,
+      startY: event.clientY / vp.scale,
+      originLeft: rect.left / vp.scale,
+      originTop: rect.top / vp.scale,
+      originWidth: rect.width / vp.scale,
+      originHeight: rect.height / vp.scale
+    };
+    handle.setPointerCapture?.(event.pointerId);
+    this.winEl.classList.add("dragging");
+  };
+  handleResizePointerMove = (event) => {
+    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId)
+      return;
+    const r = this.winResize;
+    const vp = this.getViewportLayout();
+    const margin = vp.isMobile ? 8 : EDGE_MARGIN;
+    const dx = event.clientX / vp.scale - r.startX;
+    const dy = event.clientY / vp.scale - r.startY;
+    let left = r.originLeft;
+    let top = r.originTop;
+    let width = r.originWidth;
+    let height = r.originHeight;
+    if (r.dir === "r" || r.dir === "br") {
+      width = clamp(r.originWidth + dx, MIN_WIN_W, vp.width - margin - left);
+    }
+    if (r.dir === "l" || r.dir === "bl") {
+      const rightEdge = r.originLeft + r.originWidth;
+      width = clamp(r.originWidth - dx, MIN_WIN_W, rightEdge - margin);
+      left = rightEdge - width;
+    }
+    if (r.dir === "b" || r.dir === "br" || r.dir === "bl") {
+      height = clamp(r.originHeight + dy, MIN_WIN_H, vp.height - margin - top);
+    }
+    if (r.dir === "t") {
+      const bottomEdge = r.originTop + r.originHeight;
+      height = clamp(r.originHeight - dy, MIN_WIN_H, bottomEdge - margin);
+      top = bottomEdge - height;
+    }
+    left = Math.round(left);
+    top = Math.round(top);
+    width = Math.round(width);
+    height = Math.round(height);
+    this.winEl.style.left = `${left}px`;
+    this.winEl.style.top = `${top}px`;
+    this.winEl.style.width = `${width}px`;
+    this.winEl.style.height = `${height}px`;
+    this.winEl.classList.toggle("wc-compact-h", height <= 420);
+    this.winRect = { ...this.winRect, left, top, width, height };
+    this.shell.scheduleMeasure();
+  };
+  handleResizePointerUp = (event) => {
+    if (!this.winEl || !this.winResize || event.pointerId !== this.winResize.pointerId)
+      return;
+    this.winResize = null;
+    event.target?.releasePointerCapture?.(event.pointerId);
+    this.winEl.classList.remove("dragging");
+    saveJson(WIN_STORAGE_KEY, this.winRect);
+    this.shell.scheduleMeasure();
+  };
+  handleResizeReset = (event) => {
+    const handle = event.target?.closest("[data-resize]");
+    if (!handle)
+      return;
+    this.winRect = {};
+    saveJson(WIN_STORAGE_KEY, this.winRect);
+    this.applyWinPosition();
+    this.shell.scheduleMeasure();
+  };
+}
+
+// src/v4/runtime/config.ts
+var COMPANION_THEMES = [
+  "nocturne",
+  "aurora",
+  "terracotta",
+  "paper",
+  "obsidian",
+  "cobalt",
+  "emerald",
+  "violet",
+  "amber",
+  "slate",
+  "rose",
+  "crimson",
+  "ivory"
+];
+var HOME_PRESETS = [
+  "adaptive",
+  "relationship",
+  "adventure",
+  "minimal"
+];
+var HOME_CARD_IDS = [
+  "scene",
+  "turn_changes",
+  "actions",
+  "cast",
+  "rpg",
+  "quests",
+  "events"
+];
+var SURPRISE_SOURCE_KEYS = [
+  "anatomy",
+  "powers",
+  "personality",
+  "initiative",
+  "setting",
+  "mishap"
+];
+function formatPromptPlacementLabel(placement) {
+  const pos = placement.position === "pre_history" ? "before chat history" : placement.position === "prompt_end" ? "after prompt" : placement.position === "in_history" ? `at depth ${placement.depth}` : "after chat history";
+  return `${placement.role} · ${pos}`;
+}
+var HOME_LAYOUT_PRESETS = {
+  adaptive: {
+    preset: "adaptive",
+    order: ["scene", "cast", "events", "quests", "rpg", "turn_changes", "actions"],
+    hidden: ["actions"]
+  },
+  relationship: {
+    preset: "relationship",
+    order: ["scene", "cast", "events", "quests", "turn_changes", "rpg", "actions"],
+    hidden: ["rpg", "actions"]
+  },
+  adventure: {
+    preset: "adventure",
+    order: ["scene", "rpg", "quests", "events", "cast", "turn_changes", "actions"],
+    hidden: ["actions"]
+  },
+  minimal: {
+    preset: "minimal",
+    order: ["scene", "cast", "events", "quests", "turn_changes", "rpg", "actions"],
+    hidden: ["events", "quests", "turn_changes", "actions"]
+  }
+};
+var VALID_OWNERSHIP = new Set([
+  "native",
+  "assisted",
+  "managed",
+  "disabled"
+]);
+
+// src/v4/director/dice.ts
+function formatDiceTag(kind) {
+  return `[roll:${kind.trim().toLowerCase()}]`;
 }
 
 // src/v4/director/guardrails.ts
@@ -3598,6 +3812,74 @@ function renderMore(state, ui) {
         </div>
       </div>
 
+      <details class="wc-fold" data-section="more_prompt_delivery"${open("more_prompt_delivery")}>
+        <summary><span>Prompt Delivery</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute" style="white-space:nowrap">${esc(cfg.promptDelivery.delivery === "macros" ? "macro" : `${cfg.promptDelivery.placement.role === "assistant" ? "asst" : cfg.promptDelivery.placement.role === "user" ? "user" : "sys"} · ${cfg.promptDelivery.placement.position === "pre_history" ? "pre" : cfg.promptDelivery.placement.position === "prompt_end" ? "end" : cfg.promptDelivery.placement.position === "in_history" ? `d${cfg.promptDelivery.placement.depth}` : "post"}`)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:10px;display:flex;flex-direction:column;gap:10px">
+          <div class="wc-seg-pills" role="group" aria-label="Prompt delivery mode">
+            <button class="wc-seg-pill${cfg.promptDelivery.delivery === "injection" ? " active" : ""}" data-action="set_prompt_delivery_mode" data-value="injection" type="button">Auto Inject</button>
+            <button class="wc-seg-pill${cfg.promptDelivery.delivery === "macros" ? " active" : ""}" data-action="set_prompt_delivery_mode" data-value="macros" type="button">Macro Mode</button>
+          </div>
+          ${cfg.promptDelivery.delivery === "macros" ? `<div class="wc-macro-box">
+                   <div class="wc-row-between">
+                     <span class="wc-mono" style="color:var(--wc-accent-text)">{{weft_director}}</span>
+                     <button class="wc-btn xs" data-action="copy_director_macro" type="button">${ICONS.copy} Copy</button>
+                   </div>
+                   <div class="wc-group-row-sub">Place once in your preset. Automatic injection is paused while macro mode is active.</div>
+                 </div>` : `<div class="wc-stack-sm">
+                   <div class="wc-row-between">
+                     <span class="wc-group-row-sub">Role</span>
+                     <div class="wc-seg-pills" style="width:auto" role="group" aria-label="Prompt injection role">
+                       ${["system", "user", "assistant"].map((r) => `<button class="wc-seg-pill${cfg.promptDelivery.placement.role === r ? " active" : ""}" style="padding:3px 9px" data-action="set_prompt_role" data-value="${r}" type="button">${r}</button>`).join("")}
+                     </div>
+                   </div>
+                   <div class="wc-row-between" style="gap:8px">
+                     <span class="wc-group-row-sub">Position</span>
+                     <select class="wc-select" style="width:auto;min-width:150px;min-height:34px;padding:4px 8px" data-action="set_prompt_position" aria-label="Prompt injection position">
+                       <option value="post_history"${cfg.promptDelivery.placement.position === "post_history" ? " selected" : ""}>After chat history</option>
+                       <option value="pre_history"${cfg.promptDelivery.placement.position === "pre_history" ? " selected" : ""}>Before chat history</option>
+                       <option value="in_history"${cfg.promptDelivery.placement.position === "in_history" ? " selected" : ""}>At history depth</option>
+                       <option value="prompt_end"${cfg.promptDelivery.placement.position === "prompt_end" ? " selected" : ""}>After full prompt</option>
+                     </select>
+                   </div>
+                   ${cfg.promptDelivery.placement.position === "in_history" ? `<div class="wc-row-between" style="gap:8px">
+                            <span class="wc-group-row-sub">Depth (turns from end)</span>
+                            <input class="wc-input" style="width:76px;min-height:34px;text-align:center" type="number" min="0" max="100" value="${esc(cfg.promptDelivery.placement.depth)}" data-action="set_prompt_depth" aria-label="History insertion depth" />
+                          </div>` : ""}
+                 </div>`}
+          <button class="wc-btn sm" data-action="preview_prompt" type="button"${busy("preview_prompt")}>${ICONS.eye} Review Exact Block</button>
+          ${ui.promptPreview ? `<div class="wc-preview-box">
+                   <div class="wc-row-between">
+                     <span class="wc-mono wc-mute">${esc(ui.promptPreview.delivery === "macros" ? ui.promptPreview.macro : formatPromptPlacementLabel(ui.promptPreview.placement))}</span>
+                     <span class="wc-tag">${esc(ui.promptPreview.chars)} ch · ~${esc(ui.promptPreview.approxTokens)} tok</span>
+                   </div>
+                   ${ui.promptPreview.sections.length ? `<div class="wc-row" style="gap:4px;flex-wrap:wrap">${ui.promptPreview.sections.map((s) => `<span class="wc-tag${s.conditional ? " warn" : ""}">${esc(s.name)}</span>`).join("")}</div>` : ""}
+                   <pre class="wc-pre">${esc(ui.promptPreview.text || "(Block is empty right now — no active scene state, queue, or recall items.)")}</pre>
+                   ${ui.promptPreview.notes.length ? `<div class="wc-group-row-sub">${ui.promptPreview.notes.map((n) => esc(n)).join(" · ")}</div>` : ""}
+                 </div>` : ""}
+        </div>
+      </details>
+
+      <details class="wc-fold" data-section="more_recall_log"${open("more_recall_log")}>
+        <summary><span>Recall Retrieval Log</span><span class="wc-row"><span class="wc-mono wc-mute">${state.recallLog.length}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:8px">
+          ${state.recallLog.length ? state.recallLog.slice(0, 10).map((entry) => `<details class="wc-recall-run">
+                      <summary>
+                        <span class="wc-mono" style="color:var(--wc-text)">T${esc(entry.turn)} · ${esc(entry.mode)}</span>
+                        <span class="wc-row" style="gap:4px"><span class="wc-tag ok">${esc(entry.includedCount)} in</span>${entry.skippedCount ? `<span class="wc-tag">${esc(entry.skippedCount)} skip</span>` : ""}<span class="wc-mono wc-mute">${esc(entry.totalChars)}ch</span></span>
+                      </summary>
+                      <div class="wc-ledger" style="margin-top:6px">
+                        ${entry.entries.length ? entry.entries.map((r) => `<div class="wc-ledger-row">
+                                  <div class="wc-ledger-main">
+                                    <span class="wc-ledger-title">${esc(r.label)}</span>
+                                    <span class="wc-mono wc-mute">${esc(r.kind)} · s${esc(r.score)} · ${esc(r.chars)}ch</span>
+                                  </div>
+                                  <span class="wc-tag ${r.status === "included" ? "ok" : ""}">${esc(r.reason.replace(/_/g, " "))}</span>
+                                </div>`).join("") : `<div class="wc-mute">No recall candidates scored on this turn.</div>`}
+                      </div>
+                    </details>`).join("") : `<div class="wc-mute">No recall retrievals recorded yet.</div>`}
+        </div>
+      </details>
+
       <details class="wc-fold" data-section="more_surprise"${open("more_surprise")}>
         <summary><span>Surprise Beat Sources</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
         <div class="wc-fold-body" style="padding-top:10px">
@@ -3693,6 +3975,15 @@ function renderMore(state, ui) {
               <span class="wc-group-row-sub">Draggable icon in chat to open a floating tab</span>
             </div>
             <input class="wc-switch" type="checkbox" data-action="toggle_floating_btn"${cfg.floatingButton !== false ? " checked" : ""} aria-label="Toggle floating chat button" />
+          </div>
+          <div class="wc-group-row col" style="gap:7px">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Float Touch Scrolling</span>
+              <span class="wc-group-row-sub">Native scroll defaults on for iPhone/iPod widgets</span>
+            </div>
+            <div class="wc-seg-pills" role="group" aria-label="Touch scroll mode">
+              ${["auto", "native", "guarded"].map((m) => `<button class="wc-seg-pill${(cfg.touchScrollMode ?? "auto") === m ? " active" : ""}" data-action="set_touch_scroll_mode" data-value="${m}" type="button">${m[0].toUpperCase() + m.slice(1)}</button>`).join("")}
+            </div>
           </div>
         </div>
       </div>
@@ -3863,6 +4154,7 @@ class WeftJournalShell {
     openSections: new Set(["more_intelligence"]),
     decisionTestMessage: null,
     decisionTestOk: null,
+    promptPreview: null,
     timeskipSpan: "",
     timeskipActivity: "",
     pendingDeleteId: null,
@@ -3953,6 +4245,15 @@ class WeftJournalShell {
     this.scrollByTab.delete(this.ui.tab);
     this.bodyEl.scrollTop = 0;
   }
+  getActiveElement() {
+    const root = this.shellEl.getRootNode?.();
+    if (root && "activeElement" in root) {
+      const shadowActive = root.activeElement;
+      if (shadowActive)
+        return shadowActive;
+    }
+    return typeof document !== "undefined" ? document.activeElement : null;
+  }
   scheduleMeasure = () => {
     if (typeof window === "undefined")
       return;
@@ -3971,7 +4272,7 @@ class WeftJournalShell {
       if (rect.top < 0 && rect.height === 0)
         return;
       const uiScale = this.readUiScale();
-      const activeTag = document.activeElement?.tagName ?? "";
+      const activeTag = this.getActiveElement()?.tagName ?? "";
       const isEditing = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
       const ih = window.innerHeight || 0;
       const vvh = window.visualViewport?.height ?? ih;
@@ -4047,6 +4348,17 @@ class WeftJournalShell {
     this.ui.decisionTestMessage = message;
     this.renderBody();
   }
+  setPromptPreview(preview) {
+    this.ui.busyActions.delete("preview_prompt");
+    const timer = this.busyTimers.get("preview_prompt");
+    if (timer) {
+      clearTimeout(timer);
+      this.busyTimers.delete("preview_prompt");
+    }
+    this.ui.promptPreview = preview;
+    this.ui.openSections.add("more_prompt_delivery");
+    this.renderBody();
+  }
   showToast(level, text) {
     if (this.ui.busyActions.size > 0) {
       this.clearAllBusy();
@@ -4106,7 +4418,7 @@ class WeftJournalShell {
   }
   renderBody() {
     const prevScroll = this.bodyEl.scrollTop;
-    const activeEl = document.activeElement;
+    const activeEl = this.getActiveElement();
     const activeBind = activeEl?.dataset?.bind ?? null;
     const selStart = activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement ? activeEl.selectionStart : null;
     if (!this.state) {
@@ -4251,6 +4563,54 @@ ${text}` : text, { at: "end" });
         if (!target.dataset.value)
           return;
         this.send({ type: "update_config", config: { ...this.state.config, memoryRecallMode: target.dataset.value } });
+        return;
+      case "set_prompt_delivery_mode": {
+        const mode = target.dataset.value === "macros" ? "macros" : "injection";
+        this.send({
+          type: "update_config",
+          config: {
+            ...this.state.config,
+            promptDelivery: { ...this.state.config.promptDelivery, delivery: mode }
+          }
+        });
+        return;
+      }
+      case "set_prompt_role": {
+        const role = target.dataset.value === "user" || target.dataset.value === "assistant" ? target.dataset.value : "system";
+        this.send({
+          type: "update_config",
+          config: {
+            ...this.state.config,
+            promptDelivery: {
+              ...this.state.config.promptDelivery,
+              placement: { ...this.state.config.promptDelivery.placement, role }
+            }
+          }
+        });
+        return;
+      }
+      case "set_touch_scroll_mode": {
+        const val = target.dataset.value;
+        const mode = val === "native" || val === "guarded" ? val : "auto";
+        this.send({
+          type: "update_config",
+          config: { ...this.state.config, touchScrollMode: mode }
+        });
+        return;
+      }
+      case "copy_director_macro": {
+        const macro = "{{weft_director}}";
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(macro).then(() => this.showToast("ok", `Copied ${macro}`), () => this.showToast("info", `Macro: ${macro}`));
+        } else {
+          this.showToast("info", `Macro: ${macro}`);
+        }
+        return;
+      }
+      case "preview_prompt":
+        if (!this.markBusy("preview_prompt"))
+          return;
+        this.send({ type: "preview_prompt", chatId: this.state.chatId });
         return;
       case "set_composer_mode_btn":
         if (!target.dataset.value)
@@ -4692,6 +5052,30 @@ ${text}` : text, { at: "end" });
         type: "update_config",
         config: { ...this.state.config, floatingButton: el.checked }
       });
+    } else if (action === "set_prompt_position" && el instanceof HTMLSelectElement) {
+      const pos = el.value === "pre_history" || el.value === "prompt_end" || el.value === "in_history" ? el.value : "post_history";
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          promptDelivery: {
+            ...this.state.config.promptDelivery,
+            placement: { ...this.state.config.promptDelivery.placement, position: pos }
+          }
+        }
+      });
+    } else if (action === "set_prompt_depth" && el instanceof HTMLInputElement) {
+      const num = Math.max(0, Math.min(100, Math.floor(Number(el.value) || 0)));
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          promptDelivery: {
+            ...this.state.config.promptDelivery,
+            placement: { ...this.state.config.promptDelivery.placement, depth: num }
+          }
+        }
+      });
     } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {
       const key = el.dataset.key;
       if (!key)
@@ -4815,6 +5199,7 @@ function setup(ctx) {
   if (mountRoot) {
     shell = new WeftJournalShell(ctx, mountRoot);
     floating = new WeftFloatingLauncher({
+      host: ctx,
       shell,
       drawerRoot: mountRoot,
       onOpen: () => {
@@ -4924,6 +5309,8 @@ function setup(ctx) {
       shell?.showToast(level, String(payload.text ?? ""));
     } else if (type === "decision_test") {
       shell?.setDecisionTest(Boolean(payload.ok), String(payload.message ?? ""));
+    } else if (type === "prompt_preview" && payload.preview) {
+      shell?.setPromptPreview(payload.preview);
     } else if (type === "backup_export" && typeof payload.json === "string") {
       shell?.exportBackupJson(payload.json);
     }

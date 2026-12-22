@@ -1437,6 +1437,33 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   font:600 0.8rem/1 inherit;
   cursor:pointer;
 }
+.wc-macro-box,
+.wc-preview-box{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  padding:9px 10px;
+  border-radius:10px;
+  border:1px solid var(--wc-border);
+  background:var(--wc-surface-alt);
+}
+.wc-stack-sm{display:flex;flex-direction:column;gap:8px;}
+.wc-recall-run{
+  border:1px solid var(--wc-border);
+  border-radius:10px;
+  padding:7px 9px;
+  background:var(--wc-surface-alt);
+}
+.wc-recall-run + .wc-recall-run{margin-top:6px;}
+.wc-recall-run > summary{
+  list-style:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  cursor:pointer;
+}
+.wc-recall-run > summary::-webkit-details-marker{display:none;}
 @keyframes wcFadeIn{
   from{opacity:0;}
   to{opacity:1;}
