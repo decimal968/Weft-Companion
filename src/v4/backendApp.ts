@@ -89,8 +89,11 @@ import {
   diffCharacterMeters,
   fetchWorldBookEntries,
   findLaggingItems,
+  findResolvedWorldItemsFromBook,
   listHostWorldBooks,
+  parseLumiBooksCodex,
   pickLatestChapterSummary,
+  queryCortexContext,
   repairTurnStateBlock,
   runPreTurnDirector,
   runThreadCatchup,
@@ -98,14 +101,23 @@ import {
   selectRelevantWorldBookContext,
   snapshotCharacterMeters,
   type MeterDeltaEntry,
+  type ParsedLumiBooksCodexEntry,
   type PreviouslyOnRecap,
   type RecallLogEntry,
+  type ResolvedWorldSuggestion,
   type WorldBookChapterSummary,
   type WorldBookEntrySnapshot,
   type WorldBookMatchedPreview,
   type WorldBookSummary,
   type WorldPulseItem,
 } from "./director";
+
+export interface CortexStatusState {
+  supported: boolean;
+  lastMatchedCount: number;
+  lastError: string | null;
+  lastQueriedAt: string | null;
+}
 
 export interface WorldBookCatalogState {
   supported: boolean;
@@ -117,6 +129,7 @@ export interface WorldBookCatalogState {
   lastMatchedCount: number;
   lastMatched: WorldBookMatchedPreview[];
   latestChapter: WorldBookChapterSummary | null;
+  parsedCodex: ParsedLumiBooksCodexEntry[];
   lastError: string | null;
   loadedAt: string | null;
 }
@@ -174,6 +187,8 @@ export interface BackendStatePayload {
   previouslyOn: PreviouslyOnRecap | null;
   decisionCatalog: DecisionCatalogState;
   worldBookCatalog: WorldBookCatalogState;
+  cortexStatus: CortexStatusState;
+  resolvedSuggestions: ResolvedWorldSuggestion[];
   preset: {
     presetId: string | null;
     presetName: string | null;
@@ -209,6 +224,7 @@ export interface BackendStatePayload {
     generation: boolean;
     decisionsV1: boolean;
     worldBooks: boolean;
+    cortex: boolean;
   };
 }
 
@@ -348,11 +364,41 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     lastMatchedCount: 0,
     lastMatched: [],
     latestChapter: null,
+    parsedCodex: [],
     lastError: null,
     loadedAt: null,
   };
+  const cortexStatus: CortexStatusState = {
+    supported: Boolean(host.memories?.cortex?.query || host.memories?.cortex?.getCached),
+    lastMatchedCount: 0,
+    lastError: null,
+    lastQueriedAt: null,
+  };
   let worldBookEntryCache: { key: string; at: number; entries: WorldBookEntrySnapshot[] } | null = null;
   const lastPostUserMsg = new Map<string, string>();
+
+  async function resolveCortexForTurn(
+    chatId: string,
+    queryText: string,
+    userId?: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const cfg = store.getConfig().cortexMemory;
+    if (!cfg?.enabled || !cortexStatus.supported || !isRealChatId(chatId)) return null;
+    const res = await queryCortexContext(host, {
+      chatId,
+      queryText,
+      userId,
+      topK: cfg.topK,
+      maxChars: cfg.maxChars,
+      signal,
+    });
+    cortexStatus.supported = res.supported;
+    cortexStatus.lastMatchedCount = res.items.length;
+    cortexStatus.lastError = res.error;
+    cortexStatus.lastQueriedAt = new Date().toISOString();
+    return res.summaryText || null;
+  }
 
   function getEffectiveWorldBookIds(): string[] {
     const cfg = store.getConfig().worldBookContext;
@@ -426,6 +472,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     worldBookEntryCache = { key, at: now, entries: loaded.entries };
     worldBookCatalog.entryCount = loaded.entries.length;
     worldBookCatalog.latestChapter = pickLatestChapterSummary(loaded.entries);
+    worldBookCatalog.parsedCodex = parseLumiBooksCodex(loaded.entries);
     worldBookCatalog.loadedAt = new Date().toISOString();
     worldBookCatalog.lastError = loaded.errors.length > 0 ? loaded.errors.join(" | ") : null;
     return loaded.entries;
@@ -714,7 +761,13 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         autoDetectedIds: [...worldBookCatalog.autoDetectedIds],
         detectedSources: { ...worldBookCatalog.detectedSources },
         lastMatched: [...worldBookCatalog.lastMatched],
+        parsedCodex: [...worldBookCatalog.parsedCodex],
       },
+      cortexStatus: { ...cortexStatus },
+      resolvedSuggestions:
+        store.getConfig().worldBookContext.enabled && worldBookEntryCache?.entries.length
+          ? findResolvedWorldItemsFromBook(session.story, worldBookEntryCache.entries)
+          : [],
       preset: {
         presetId: preset.presetId,
         presetName: preset.presetName,
@@ -755,6 +808,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         generation: Boolean(host.generation?.generate || host.generation?.generateQuiet),
         decisionsV1: caps.decisions,
         worldBooks: Boolean(host.world_books?.list && host.world_books?.entries?.list),
+        cortex: Boolean(host.memories?.cortex?.query || host.memories?.cortex?.getCached),
       },
     };
   }
@@ -858,12 +912,10 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     });
 
     const resolvedUserId = resolveUserId(chatId, context.userId);
-    const wbCtx = await resolveWorldBookContextForTurn(
-      session,
-      userText,
-      resolvedUserId,
-      context.activatedWorldInfo,
-    );
+    const [wbCtx, cortexCtx] = await Promise.all([
+      resolveWorldBookContextForTurn(session, userText, resolvedUserId, context.activatedWorldInfo),
+      resolveCortexForTurn(chatId, userText, resolvedUserId, context.signal),
+    ]);
     const outcome = await runPreTurnDirector({
       host,
       session,
@@ -874,6 +926,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       context,
       userId: resolvedUserId,
       worldBookContext: wbCtx,
+      cortexContext: cortexCtx,
     });
 
     lifecycle.attachDirectorOutcome(tx, {
@@ -1003,11 +1056,11 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
     const prevPostError = session.meta.lastError ?? null;
     const resolvedUserId = resolveUserId(chatId, payload.userId);
     const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
-    const wbPostCtx = await resolveWorldBookContextForTurn(
-      session,
-      `${postUserMsg}\n${content.slice(-800)}`,
-      resolvedUserId,
-    );
+    const postQuery = `${postUserMsg}\n${content.slice(-800)}`;
+    const [wbPostCtx, cortexPostCtx] = await Promise.all([
+      resolveWorldBookContextForTurn(session, postQuery, resolvedUserId),
+      resolveCortexForTurn(chatId, postQuery, resolvedUserId),
+    ]);
     const outcome = await runPostTurnDirectorSafe({
       host,
       session,
@@ -1022,6 +1075,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       proposedWorldTickCooldowns: tx?.proposedWorldTickCooldowns,
       consumedDirectorNoteIds: tx?.consumedDirectorNoteIds,
       worldBookContext: wbPostCtx?.summaryText ?? null,
+      cortexContext: cortexPostCtx,
       userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);

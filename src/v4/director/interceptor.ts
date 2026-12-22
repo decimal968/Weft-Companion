@@ -136,6 +136,7 @@ export async function runPreTurnDirector(input: {
   userId?: string;
   random?: () => number;
   worldBookContext?: { summaryText: string; dedupeText: string } | null;
+  cortexContext?: string | null;
 }): Promise<PreTurnOutcome> {
   const { host, session, config, modules, presetVars, messages, context } = input;
   const effectiveUserId =
@@ -502,6 +503,9 @@ export async function runPreTurnDirector(input: {
             config.worldBookContext.feedPreTurn &&
             input.worldBookContext?.summaryText
               ? { worldBookContext: input.worldBookContext.summaryText }
+              : {}),
+            ...(config.cortexMemory?.enabled && input.cortexContext
+              ? { cortexContext: input.cortexContext }
               : {}),
           },
           questions,

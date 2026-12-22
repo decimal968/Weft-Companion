@@ -486,3 +486,159 @@ export function selectRelevantWorldBookContext(
     totalEntries: entries.length,
   };
 }
+
+export interface ResolvedWorldSuggestion {
+  id: string;
+  kind: "timer" | "thread";
+  targetId: string;
+  label: string;
+  chapterLabel: string;
+  evidence: string;
+}
+
+const RESOLUTION_CUE_RE =
+  /\b(resolved|completed|finished|paid\s+off|settled|revealed|confessed|returned|arrived|escaped|defeated|delivered|cancell?ed|called\s+off|no\s+longer|finally\s+met|made\s+it|wrapped\s+up|ended|done|complete|over\s+with)\b/i;
+
+/**
+ * Conservatively detects active Weft timers/threads that look resolved
+ * inside a LumiBooks chapter/arc summary. Never auto-deletes anything —
+ * only emits reviewable suggestions with evidence.
+ */
+export function findResolvedWorldItemsFromBook(
+  story: {
+    world: {
+      timers: readonly { id: string; label: string; status: string }[];
+      threads: readonly { id: string; text: string; status: string }[];
+    };
+  },
+  entries: readonly WorldBookEntrySnapshot[],
+  options?: { maxSuggestions?: number },
+): ResolvedWorldSuggestion[] {
+  if (entries.length === 0) return [];
+  const chapters = entries.filter(e => CHAPTER_LABEL_RE.test(e.label));
+  const pool = chapters.length > 0 ? chapters : entries;
+  const maxSuggestions = Math.max(1, Math.min(8, options?.maxSuggestions ?? 5));
+
+  const suggestions: ResolvedWorldSuggestion[] = [];
+  const checkItem = (kind: "timer" | "thread", targetId: string, label: string) => {
+    const tokens = [...tokenize(label)].filter(t => t.length >= 4);
+    if (tokens.length === 0) return;
+
+    const neededHits = tokens.length === 1 ? 1 : 2;
+    for (const entry of pool) {
+      const sentences = entry.content.split(/(?<=[.!?])\s+|\n+/);
+      for (const sentence of sentences) {
+        const clean = sentence.trim();
+        if (clean.length < 12 || !RESOLUTION_CUE_RE.test(clean)) continue;
+        const sentLower = clean.toLowerCase();
+        let hits = 0;
+        for (const tok of tokens) {
+          if (sentLower.includes(tok)) hits++;
+        }
+        if (hits >= neededHits) {
+          suggestions.push({
+            id: `res_${kind}_${targetId}`,
+            kind,
+            targetId,
+            label,
+            chapterLabel: entry.label,
+            evidence: compactText(clean, 150),
+          });
+          return;
+        }
+      }
+    }
+  };
+
+  for (const timer of story.world.timers) {
+    if (suggestions.length >= maxSuggestions) break;
+    if (timer.status !== "active") continue;
+    checkItem("timer", timer.id, timer.label);
+  }
+  for (const thread of story.world.threads) {
+    if (suggestions.length >= maxSuggestions) break;
+    if (thread.status !== "active") continue;
+    checkItem("thread", thread.id, thread.text);
+  }
+  return suggestions;
+}
+
+export interface ParsedCodexFact {
+  label: string;
+  value: string;
+  spoiler: boolean;
+}
+
+export interface ParsedLumiBooksCodexEntry {
+  id: string;
+  title: string;
+  bookName: string;
+  category: string;
+  facts: ParsedCodexFact[];
+  summary: string | null;
+}
+
+const CODEX_ENTRY_RE = /\b(codex|character|npc|dossier|profile|entity|location|faction|item|lore)\b/i;
+const CODEX_PREFIX_RE = /^(?:codex|character|npc|dossier|profile|entity|location|faction|item|lore)\s*[:\-·—|]\s*/i;
+const CODEX_FIELD_RE = /^(role|status|state|traits?|personality|location|whereabouts|faction|group|affiliation|relationship|relation|bond|goal|want|secret|hidden|notes?|summary|appearance)\s*:\s*(.+)$/i;
+const SECRET_FIELD_RE = /^(secret|hidden)$/i;
+
+/**
+ * Strictly read-only parser for structured LumiBooks Codex entries.
+ * Never mutates `session.story` or duplicates entries into Weft's lore store.
+ */
+export function parseLumiBooksCodex(
+  entries: readonly WorldBookEntrySnapshot[],
+  options?: { maxEntries?: number },
+): ParsedLumiBooksCodexEntry[] {
+  const maxEntries = Math.max(1, Math.min(25, options?.maxEntries ?? 16));
+  const out: ParsedLumiBooksCodexEntry[] = [];
+
+  for (const entry of entries) {
+    if (out.length >= maxEntries) break;
+    if (CHAPTER_LABEL_RE.test(entry.label) && !/codex/i.test(entry.label)) continue;
+
+    const lines = entry.content
+      .split(/\r?\n/)
+      .map(l => l.replace(/^[-*•]\s*/, "").trim())
+      .filter(Boolean);
+
+    const facts: ParsedCodexFact[] = [];
+    const proseLines: string[] = [];
+    for (const line of lines) {
+      const m = line.match(CODEX_FIELD_RE);
+      if (m) {
+        const key = m[1].trim();
+        const val = compactText(m[2], 180);
+        if (val) {
+          facts.push({
+            label: key[0].toUpperCase() + key.slice(1).toLowerCase(),
+            value: val,
+            spoiler: SECRET_FIELD_RE.test(key),
+          });
+        }
+      } else {
+        proseLines.push(line);
+      }
+    }
+
+    const looksCodex = CODEX_ENTRY_RE.test(entry.label) || facts.length >= 2;
+    if (!looksCodex) continue;
+
+    const cleanTitle = entry.label.replace(CODEX_PREFIX_RE, "").trim() || entry.label;
+    const catMatch = entry.label.match(/^(codex|character|npc|dossier|profile|entity|location|faction|item|lore)\b/i);
+    const category = catMatch ? catMatch[1][0].toUpperCase() + catMatch[1].slice(1).toLowerCase() : "Codex";
+    const summary = proseLines.length > 0 ? compactText(proseLines.join(" "), 180) : null;
+
+    out.push({
+      id: entry.id,
+      title: cleanTitle,
+      bookName: entry.bookName,
+      category,
+      facts: facts.slice(0, 8),
+      summary,
+    });
+  }
+
+  return out;
+}

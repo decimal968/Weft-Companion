@@ -1,5 +1,6 @@
 export * from "./blockRepair";
 export * from "./chronicle";
+export * from "./cortexContext";
 export * from "./dice";
 export * from "./factMerge";
 export * from "./guardrails";

@@ -156,6 +156,16 @@ export interface SpindleChatDTO {
   [key: string]: unknown;
 }
 
+export interface SpindleCortexMemoryItem {
+  content?: string;
+  finalScore?: number;
+  score?: number;
+  type?: string;
+  kind?: string;
+  label?: string;
+  [key: string]: unknown;
+}
+
 export interface SpindleInterceptorContext {
   chatId?: string | null;
   connectionId?: string | null;
@@ -224,6 +234,22 @@ export interface SpindleBackendHost {
   };
   chats?: {
     get?(chatId: string, userId?: string): Promise<SpindleChatDTO | null>;
+  };
+  memories?: {
+    cortex?: {
+      query?(opts: {
+        chatId: string;
+        queryText: string;
+        topK?: number;
+        includeConsolidations?: boolean;
+        includeRelationships?: boolean;
+        userId?: string;
+      }): Promise<{ memories?: SpindleCortexMemoryItem[] } | SpindleCortexMemoryItem[]>;
+      getCached?(
+        chatId: string,
+        userId?: string,
+      ): Promise<{ memories?: SpindleCortexMemoryItem[] } | SpindleCortexMemoryItem[] | null>;
+    };
   };
   world_books?: {
     list?(opts?: { limit?: number; offset?: number; userId?: string }): Promise<

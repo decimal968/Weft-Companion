@@ -67,6 +67,7 @@ export interface PostTurnInput {
   proposedWorldTickCooldowns?: Record<string, number>;
   consumedDirectorNoteIds?: string[];
   worldBookContext?: string | null;
+  cortexContext?: string | null;
   userId?: string;
   onImmediateUpdate?: () => void;
 }
@@ -440,6 +441,9 @@ export async function runPostTurnPipeline(
               config.worldBookContext.feedPostTurn &&
               input.worldBookContext
                 ? { worldBookContext: input.worldBookContext }
+                : {}),
+              ...(config.cortexMemory?.enabled && input.cortexContext
+                ? { cortexContext: input.cortexContext }
                 : {}),
             },
             questions,

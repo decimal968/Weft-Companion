@@ -52,6 +52,7 @@ export interface UiLocalState {
   timeskipSpan: string;
   timeskipActivity: string;
   pendingDeleteId: string | null;
+  dismissedResolvedIds?: Set<string>;
   confirmResetSettings?: boolean;
   resetKeepConnection?: boolean;
   busyActions: Set<string>;
@@ -989,6 +990,32 @@ export function renderCast(state: BackendStatePayload, ui: UiLocalState): string
 
 export function renderWorld(state: BackendStatePayload, ui: UiLocalState): string {
   const w = state.rawWorld;
+  const dismissedRes = ui.dismissedResolvedIds ?? new Set<string>();
+  const resolvedSuggestions = (state.resolvedSuggestions ?? []).filter(s => !dismissedRes.has(s.id));
+  const resolvedBannerHtml = resolvedSuggestions.length
+    ? `<div class="wc-tile warn-tile">
+         <div class="wc-head">
+           <span class="wc-eyebrow" style="color:var(--wc-warn)">Looks Resolved in LumiBooks · ${resolvedSuggestions.length}</span>
+         </div>
+         <div class="wc-ledger">
+           ${resolvedSuggestions
+             .map(
+               s => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:5px">
+                 <div class="wc-row-between">
+                   <span class="wc-ledger-title">${esc(s.label)}</span>
+                   <span class="wc-tag">${esc(s.kind)}</span>
+                 </div>
+                 <span class="wc-mute">${esc(s.chapterLabel)}: &ldquo;${esc(s.evidence)}&rdquo;</span>
+                 <div class="wc-row" style="gap:6px">
+                   <button class="wc-btn xs primary" data-action="${s.kind === "timer" ? "set_timer_status" : "set_thread_status"}" data-id="${esc(s.targetId)}" data-status="resolved" type="button">Mark resolved</button>
+                   <button class="wc-btn ghost xs" data-action="dismiss_resolved_suggestion" data-id="${esc(s.id)}" type="button">Dismiss</button>
+                 </div>
+               </div>`,
+             )
+             .join("")}
+         </div>
+       </div>`
+    : "";
   return `
     <div class="wc-tile hero">
       <div class="wc-head">
@@ -1066,6 +1093,8 @@ export function renderWorld(state: BackendStatePayload, ui: UiLocalState): strin
            </div>`
         : ""
     }
+
+    ${resolvedBannerHtml}
 
     <div class="wc-tile">
       <div class="wc-head">
@@ -1275,7 +1304,14 @@ export function renderCodexList(state: BackendStatePayload, ui: UiLocalState): s
 
   if (ui.codexTab === "lore") {
     const lore = cx.lore.filter(l => !q || l.key.includes(q) || (l.definition ?? "").toLowerCase().includes(q));
-    return lore.length
+    const parsedCodex = (state.worldBookCatalog?.parsedCodex ?? []).filter(
+      e =>
+        !q ||
+        e.title.toLowerCase().includes(q) ||
+        (e.summary ?? "").toLowerCase().includes(q) ||
+        e.facts.some(f => f.value.toLowerCase().includes(q)),
+    );
+    const weftLoreHtml = lore.length
       ? `<div class="wc-tile">
           ${
             cx.lore.length >= 2 && state.capabilities.generation
@@ -1294,6 +1330,39 @@ export function renderCodexList(state: BackendStatePayload, ui: UiLocalState): s
             </div>`,
           )
           .join("")}</div></div>`
+      : "";
+    const lumiCodexHtml = parsedCodex.length
+      ? `<div class="wc-tile">
+          <div class="wc-head">
+            <span class="wc-eyebrow">From LumiBooks Codex</span>
+            <span class="wc-tag ok">${esc(parsedCodex.length)} read-only</span>
+          </div>
+          <div class="wc-ledger">${parsedCodex
+            .map(entry => {
+              const revealed = ui.revealedSpoilers.has(`wb_codex_${entry.id}`);
+              const visibleFacts = entry.facts.filter(f => !f.spoiler || revealed);
+              const hiddenCount = entry.facts.filter(f => f.spoiler).length;
+              return `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:4px">
+                <div class="wc-row-between">
+                  <span class="wc-ledger-title">${esc(entry.title)}</span>
+                  <span class="wc-tag">${esc(entry.category)}</span>
+                </div>
+                ${entry.summary ? `<span class="wc-subtle">${esc(entry.summary)}</span>` : ""}
+                ${visibleFacts
+                  .map(f => `<div class="wc-mono wc-mute"><strong style="color:var(--wc-text-dim)">${esc(f.label)}:</strong> ${esc(f.value)}</div>`)
+                  .join("")}
+                ${
+                  hiddenCount > 0 && !revealed
+                    ? `<button class="wc-link-btn" style="align-self:flex-start" data-action="toggle_spoiler" data-id="wb_codex_${esc(entry.id)}" type="button">Reveal ${hiddenCount} secret field${hiddenCount === 1 ? "" : "s"}</button>`
+                    : ""
+                }
+              </div>`;
+            })
+            .join("")}</div>
+        </div>`
+      : "";
+    return weftLoreHtml || lumiCodexHtml
+      ? `${weftLoreHtml}${lumiCodexHtml}`
       : `<div class="wc-tile wc-empty">No lore entries yet.</div>`;
   }
 
@@ -1610,6 +1679,7 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
       </details>
 
       ${renderWorldBookSettings(state, ui)}
+      ${renderCortexSettings(state, ui)}
 
       <details class="wc-fold" data-section="more_surprise"${open("more_surprise")}>
         <summary><span>Surprise Beat Sources</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
@@ -2208,6 +2278,7 @@ export function renderWorldBookList(state: BackendStatePayload, ui: UiLocalState
     lastMatchedCount: 0,
     lastMatched: [],
     latestChapter: null,
+    parsedCodex: [],
     lastError: null,
     loadedAt: null,
   };
@@ -2267,6 +2338,7 @@ function renderWorldBookSettings(state: BackendStatePayload, ui: UiLocalState): 
     lastMatchedCount: 0,
     lastMatched: [],
     latestChapter: null,
+    parsedCodex: [],
     lastError: null,
     loadedAt: null,
   };
@@ -2398,6 +2470,47 @@ function renderWorldBookSettings(state: BackendStatePayload, ui: UiLocalState): 
             <button class="wc-seg-pill${cfg.feedPostTurn ? " active" : ""}" data-action="toggle_world_book_opt" data-key="feedPostTurn" type="button" aria-pressed="${cfg.feedPostTurn ? "true" : "false"}" title="Send relevant entries to post-turn Decision audits">Post-turn</button>
             <button class="wc-seg-pill${cfg.dedupeRecall ? " active" : ""}" data-action="toggle_world_book_opt" data-key="dedupeRecall" type="button" aria-pressed="${cfg.dedupeRecall ? "true" : "false"}" title="Skip Weft recall items already in linked World Books">Dedupe</button>
           </div>
+        </div>
+      </details>
+  `;
+}
+
+function renderCortexSettings(state: BackendStatePayload, ui: UiLocalState): string {
+  const cfg = state.config.cortexMemory ?? { enabled: false, topK: 6, maxChars: 600 };
+  const status = state.cortexStatus ?? {
+    supported: Boolean(state.capabilities?.cortex),
+    lastMatchedCount: 0,
+    lastError: null,
+    lastQueriedAt: null,
+  };
+  const open = ui.openSections.has("more_cortex") ? " open" : "";
+  const badge = status.lastError
+    ? `<span class="wc-tag danger">err</span>`
+    : cfg.enabled
+      ? `<span class="wc-tag ok">on</span>`
+      : `<span class="wc-mono wc-mute">off</span>`;
+
+  return `
+      <details class="wc-fold" data-section="more_cortex"${open}>
+        <summary><span>Memory Cortex (Native)</span><span class="wc-row" style="gap:6px">${badge}<span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:8px">
+          <div class="wc-subtle">
+            Optional read-only link to Lumiverse&rsquo;s built-in <strong>Memory Cortex</strong> vector &amp; entity graph (separate from LumiBooks). Feeds top matches to the Decision AI only.
+          </div>
+          <div class="wc-group-row" style="padding:6px 0">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Use Memory Cortex</span>
+              <span class="wc-group-row-sub">${
+                !status.supported
+                  ? "Host does not expose spindle.memories.cortex."
+                  : cfg.enabled && status.lastQueriedAt
+                    ? `${esc(status.lastMatchedCount)} memor${status.lastMatchedCount === 1 ? "y" : "ies"} matched last turn`
+                    : "Off by default (zero extra latency when unused)."
+              }</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_cortex_enabled"${cfg.enabled ? " checked" : ""}${!status.supported ? " disabled" : ""} aria-label="Use native Memory Cortex" />
+          </div>
+          ${status.lastError ? `<div class="wc-error-banner" style="margin:2px 0"><div class="wc-error-banner-msg">${esc(status.lastError)}</div></div>` : ""}
         </div>
       </details>
   `;

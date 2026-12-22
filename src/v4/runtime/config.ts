@@ -136,6 +136,23 @@ export function normalizeWorldBookContext(raw: unknown): WorldBookContextConfig 
   };
 }
 
+export interface CortexMemoryConfig {
+  enabled: boolean;
+  topK: number;
+  maxChars: number;
+}
+
+export function normalizeCortexMemory(raw: unknown): CortexMemoryConfig {
+  const rec = isRecord(raw) ? raw : {};
+  const topK = typeof rec.topK === "number" && Number.isFinite(rec.topK) ? rec.topK : 6;
+  const maxChars = typeof rec.maxChars === "number" && Number.isFinite(rec.maxChars) ? rec.maxChars : 600;
+  return {
+    enabled: typeof rec.enabled === "boolean" ? rec.enabled : false,
+    topK: clamp(Math.round(topK), 1, 15),
+    maxChars: clamp(Math.round(maxChars), 180, 1600),
+  };
+}
+
 export function normalizePromptPlacement(raw: unknown): DirectorPromptPlacement {
   const rec = isRecord(raw) ? raw : {};
   const role: DirectorPromptRole =
@@ -250,6 +267,7 @@ export interface CompanionConfig {
   touchScrollMode: TouchScrollMode;
   promptDelivery: PromptDeliveryConfig;
   worldBookContext: WorldBookContextConfig;
+  cortexMemory: CortexMemoryConfig;
   memoryRecallMode: MemoryRecallMode;
   memoryRecallIncludeSecrets: boolean;
 
@@ -330,6 +348,11 @@ export function createDefaultConfig(): CompanionConfig {
       feedPreTurn: true,
       feedPostTurn: true,
       dedupeRecall: true,
+    },
+    cortexMemory: {
+      enabled: false,
+      topK: 6,
+      maxChars: 600,
     },
     memoryRecallMode: "full",
     memoryRecallIncludeSecrets: true,
@@ -517,6 +540,9 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
   }
   if (isRecord(raw.worldBookContext)) {
     base.worldBookContext = normalizeWorldBookContext(raw.worldBookContext);
+  }
+  if (isRecord(raw.cortexMemory)) {
+    base.cortexMemory = normalizeCortexMemory(raw.cortexMemory);
   }
   if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
     base.memoryRecallMode = raw.memoryRecallMode;

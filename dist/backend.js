@@ -4070,6 +4070,16 @@ function normalizeWorldBookContext(raw) {
     dedupeRecall: typeof rec.dedupeRecall === "boolean" ? rec.dedupeRecall : true
   };
 }
+function normalizeCortexMemory(raw) {
+  const rec = isRecord(raw) ? raw : {};
+  const topK = typeof rec.topK === "number" && Number.isFinite(rec.topK) ? rec.topK : 6;
+  const maxChars = typeof rec.maxChars === "number" && Number.isFinite(rec.maxChars) ? rec.maxChars : 600;
+  return {
+    enabled: typeof rec.enabled === "boolean" ? rec.enabled : false,
+    topK: clamp(Math.round(topK), 1, 15),
+    maxChars: clamp(Math.round(maxChars), 180, 1600)
+  };
+}
 function normalizePromptPlacement(raw) {
   const rec = isRecord(raw) ? raw : {};
   const role = rec.role === "user" || rec.role === "assistant" ? rec.role : "system";
@@ -4148,6 +4158,11 @@ function createDefaultConfig() {
       feedPreTurn: true,
       feedPostTurn: true,
       dedupeRecall: true
+    },
+    cortexMemory: {
+      enabled: false,
+      topK: 6,
+      maxChars: 600
     },
     memoryRecallMode: "full",
     memoryRecallIncludeSecrets: true,
@@ -4336,6 +4351,9 @@ function normalizeConfig(raw) {
   }
   if (isRecord(raw.worldBookContext)) {
     base.worldBookContext = normalizeWorldBookContext(raw.worldBookContext);
+  }
+  if (isRecord(raw.cortexMemory)) {
+    base.cortexMemory = normalizeCortexMemory(raw.cortexMemory);
   }
   if (raw.memoryRecallMode === "full" || raw.memoryRecallMode === "state_only") {
     base.memoryRecallMode = raw.memoryRecallMode;
@@ -6917,6 +6935,87 @@ function buildPreviouslyOnRecap(story, meterHistory, opts) {
 `)
   };
 }
+// src/v4/director/cortexContext.ts
+function unwrapMemories(raw) {
+  if (Array.isArray(raw))
+    return raw;
+  if (isRecord(raw) && Array.isArray(raw.memories)) {
+    return raw.memories;
+  }
+  return [];
+}
+function compactLine(text, maxLen = 190) {
+  const clean = text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen)
+    return clean;
+  return `${clean.slice(0, Math.max(0, maxLen - 1)).trimEnd()}\u2026`;
+}
+function formatCortexSummary(items, maxChars = 600) {
+  const cap = Math.max(180, Math.min(1600, maxChars));
+  const picked = [];
+  const lines = [];
+  let used = 0;
+  for (const raw of items) {
+    if (!raw || typeof raw.content !== "string")
+      continue;
+    const text = compactLine(raw.content, 190);
+    if (!text)
+      continue;
+    const score = typeof raw.finalScore === "number" && Number.isFinite(raw.finalScore) ? Number(raw.finalScore.toFixed(2)) : typeof raw.score === "number" && Number.isFinite(raw.score) ? Number(raw.score.toFixed(2)) : null;
+    const kind = typeof raw.type === "string" && raw.type.trim() ? raw.type.trim() : typeof raw.kind === "string" && raw.kind.trim() ? raw.kind.trim() : null;
+    const prefix = kind ? `[${kind}] ` : "";
+    const line = `${prefix}${text}`;
+    if (used + line.length > cap && lines.length > 0)
+      continue;
+    const finalLine = line.length > cap ? `${line.slice(0, cap - 1)}\u2026` : line;
+    picked.push({ text, score, kind });
+    lines.push(finalLine);
+    used += finalLine.length + 1;
+  }
+  return { items: picked, summaryText: lines.join(`
+`) };
+}
+async function queryCortexContext(host, options) {
+  const cortex = host.memories?.cortex;
+  if (!cortex || typeof cortex.query !== "function" && typeof cortex.getCached !== "function") {
+    return { supported: false, items: [], summaryText: "", error: null };
+  }
+  const cleanChatId = options.chatId.trim();
+  const cleanUid = options.userId?.trim() || undefined;
+  const timeoutMs = Math.max(400, Math.min(5000, options.timeoutMs ?? 2500));
+  if (!cleanChatId) {
+    return { supported: true, items: [], summaryText: "", error: null };
+  }
+  try {
+    let raw = null;
+    if (typeof cortex.query === "function" && options.queryText.trim()) {
+      raw = await withDeadline(() => cortex.query({
+        chatId: cleanChatId,
+        queryText: options.queryText.slice(0, 600),
+        topK: Math.max(1, Math.min(15, options.topK ?? 6)),
+        includeConsolidations: true,
+        includeRelationships: true,
+        ...cleanUid ? { userId: cleanUid } : {}
+      }), { timeoutMs, signal: options.signal });
+    } else if (typeof cortex.getCached === "function") {
+      raw = await withDeadline(() => cortex.getCached(cleanChatId, cleanUid), { timeoutMs, signal: options.signal });
+    }
+    const formatted = formatCortexSummary(unwrapMemories(raw), options.maxChars ?? 600);
+    return {
+      supported: true,
+      items: formatted.items,
+      summaryText: formatted.summaryText,
+      error: null
+    };
+  } catch (err) {
+    return {
+      supported: true,
+      items: [],
+      summaryText: "",
+      error: `Cortex lookup failed: ${sanitizeErrorMessage(err)}`
+    };
+  }
+}
 // src/v4/director/dice.ts
 function rollVerifiedChoice(actionId, kind, randomInt) {
   const modifier = choiceModifier(kind);
@@ -8592,7 +8691,8 @@ ${fixes.map((f) => `- ${f.note}`).join(`
           activeSeeds: activeSeedsState,
           activeThreads: activeThreadsState,
           directorQueueCount: consumedDirectorNoteIds.length,
-          ...config.worldBookContext.enabled && config.worldBookContext.feedPreTurn && input.worldBookContext?.summaryText ? { worldBookContext: input.worldBookContext.summaryText } : {}
+          ...config.worldBookContext.enabled && config.worldBookContext.feedPreTurn && input.worldBookContext?.summaryText ? { worldBookContext: input.worldBookContext.summaryText } : {},
+          ...config.cortexMemory?.enabled && input.cortexContext ? { cortexContext: input.cortexContext } : {}
         },
         questions
       }, {
@@ -9306,7 +9406,8 @@ async function runPostTurnPipeline(input) {
             ...previousProseForAudit ? { previousProseTail: previousProseForAudit.slice(-500) } : {},
             activeTimers: activeTimersForCheck.map((t) => t.label),
             activeSeeds: activeSeedsForCheck.map((s) => s.label),
-            ...config.worldBookContext.enabled && config.worldBookContext.feedPostTurn && input.worldBookContext ? { worldBookContext: input.worldBookContext } : {}
+            ...config.worldBookContext.enabled && config.worldBookContext.feedPostTurn && input.worldBookContext ? { worldBookContext: input.worldBookContext } : {},
+            ...config.cortexMemory?.enabled && input.cortexContext ? { cortexContext: input.cortexContext } : {}
           },
           questions
         }, { timeoutMs: budgets.postTurnMs });
@@ -10011,6 +10112,110 @@ function selectRelevantWorldBookContext(entries, options) {
     totalEntries: entries.length
   };
 }
+var RESOLUTION_CUE_RE = /\b(resolved|completed|finished|paid\s+off|settled|revealed|confessed|returned|arrived|escaped|defeated|delivered|cancell?ed|called\s+off|no\s+longer|finally\s+met|made\s+it|wrapped\s+up|ended|done|complete|over\s+with)\b/i;
+function findResolvedWorldItemsFromBook(story, entries, options) {
+  if (entries.length === 0)
+    return [];
+  const chapters = entries.filter((e) => CHAPTER_LABEL_RE.test(e.label));
+  const pool = chapters.length > 0 ? chapters : entries;
+  const maxSuggestions = Math.max(1, Math.min(8, options?.maxSuggestions ?? 5));
+  const suggestions = [];
+  const checkItem = (kind, targetId, label) => {
+    const tokens = [...tokenize(label)].filter((t) => t.length >= 4);
+    if (tokens.length === 0)
+      return;
+    const neededHits = tokens.length === 1 ? 1 : 2;
+    for (const entry of pool) {
+      const sentences = entry.content.split(/(?<=[.!?])\s+|\n+/);
+      for (const sentence of sentences) {
+        const clean = sentence.trim();
+        if (clean.length < 12 || !RESOLUTION_CUE_RE.test(clean))
+          continue;
+        const sentLower = clean.toLowerCase();
+        let hits = 0;
+        for (const tok of tokens) {
+          if (sentLower.includes(tok))
+            hits++;
+        }
+        if (hits >= neededHits) {
+          suggestions.push({
+            id: `res_${kind}_${targetId}`,
+            kind,
+            targetId,
+            label,
+            chapterLabel: entry.label,
+            evidence: compactText(clean, 150)
+          });
+          return;
+        }
+      }
+    }
+  };
+  for (const timer of story.world.timers) {
+    if (suggestions.length >= maxSuggestions)
+      break;
+    if (timer.status !== "active")
+      continue;
+    checkItem("timer", timer.id, timer.label);
+  }
+  for (const thread of story.world.threads) {
+    if (suggestions.length >= maxSuggestions)
+      break;
+    if (thread.status !== "active")
+      continue;
+    checkItem("thread", thread.id, thread.text);
+  }
+  return suggestions;
+}
+var CODEX_ENTRY_RE = /\b(codex|character|npc|dossier|profile|entity|location|faction|item|lore)\b/i;
+var CODEX_PREFIX_RE = /^(?:codex|character|npc|dossier|profile|entity|location|faction|item|lore)\s*[:\-\u00B7\u2014|]\s*/i;
+var CODEX_FIELD_RE = /^(role|status|state|traits?|personality|location|whereabouts|faction|group|affiliation|relationship|relation|bond|goal|want|secret|hidden|notes?|summary|appearance)\s*:\s*(.+)$/i;
+var SECRET_FIELD_RE = /^(secret|hidden)$/i;
+function parseLumiBooksCodex(entries, options) {
+  const maxEntries = Math.max(1, Math.min(25, options?.maxEntries ?? 16));
+  const out = [];
+  for (const entry of entries) {
+    if (out.length >= maxEntries)
+      break;
+    if (CHAPTER_LABEL_RE.test(entry.label) && !/codex/i.test(entry.label))
+      continue;
+    const lines = entry.content.split(/\r?\n/).map((l) => l.replace(/^[-*\u2022]\s*/, "").trim()).filter(Boolean);
+    const facts = [];
+    const proseLines = [];
+    for (const line of lines) {
+      const m = line.match(CODEX_FIELD_RE);
+      if (m) {
+        const key = m[1].trim();
+        const val = compactText(m[2], 180);
+        if (val) {
+          facts.push({
+            label: key[0].toUpperCase() + key.slice(1).toLowerCase(),
+            value: val,
+            spoiler: SECRET_FIELD_RE.test(key)
+          });
+        }
+      } else {
+        proseLines.push(line);
+      }
+    }
+    const looksCodex = CODEX_ENTRY_RE.test(entry.label) || facts.length >= 2;
+    if (!looksCodex)
+      continue;
+    const cleanTitle = entry.label.replace(CODEX_PREFIX_RE, "").trim() || entry.label;
+    const catMatch = entry.label.match(/^(codex|character|npc|dossier|profile|entity|location|faction|item|lore)\b/i);
+    const category = catMatch ? catMatch[1][0].toUpperCase() + catMatch[1].slice(1).toLowerCase() : "Codex";
+    const summary = proseLines.length > 0 ? compactText(proseLines.join(" "), 180) : null;
+    out.push({
+      id: entry.id,
+      title: cleanTitle,
+      bookName: entry.bookName,
+      category,
+      facts: facts.slice(0, 8),
+      summary
+    });
+  }
+  return out;
+}
 // src/v4/backendHelpers.ts
 async function runPostTurnDirectorSafe(input) {
   try {
@@ -10139,11 +10344,36 @@ function attachWeftV4Backend(host) {
     lastMatchedCount: 0,
     lastMatched: [],
     latestChapter: null,
+    parsedCodex: [],
     lastError: null,
     loadedAt: null
   };
+  const cortexStatus = {
+    supported: Boolean(host.memories?.cortex?.query || host.memories?.cortex?.getCached),
+    lastMatchedCount: 0,
+    lastError: null,
+    lastQueriedAt: null
+  };
   let worldBookEntryCache = null;
   const lastPostUserMsg = new Map;
+  async function resolveCortexForTurn(chatId, queryText, userId, signal) {
+    const cfg = store.getConfig().cortexMemory;
+    if (!cfg?.enabled || !cortexStatus.supported || !isRealChatId(chatId))
+      return null;
+    const res = await queryCortexContext(host, {
+      chatId,
+      queryText,
+      userId,
+      topK: cfg.topK,
+      maxChars: cfg.maxChars,
+      signal
+    });
+    cortexStatus.supported = res.supported;
+    cortexStatus.lastMatchedCount = res.items.length;
+    cortexStatus.lastError = res.error;
+    cortexStatus.lastQueriedAt = new Date().toISOString();
+    return res.summaryText || null;
+  }
   function getEffectiveWorldBookIds() {
     const cfg = store.getConfig().worldBookContext;
     if (cfg.mode === "manual")
@@ -10205,6 +10435,7 @@ function attachWeftV4Backend(host) {
     worldBookEntryCache = { key, at: now, entries: loaded.entries };
     worldBookCatalog.entryCount = loaded.entries.length;
     worldBookCatalog.latestChapter = pickLatestChapterSummary(loaded.entries);
+    worldBookCatalog.parsedCodex = parseLumiBooksCodex(loaded.entries);
     worldBookCatalog.loadedAt = new Date().toISOString();
     worldBookCatalog.lastError = loaded.errors.length > 0 ? loaded.errors.join(" | ") : null;
     return loaded.entries;
@@ -10423,8 +10654,11 @@ function attachWeftV4Backend(host) {
         books: [...worldBookCatalog.books],
         autoDetectedIds: [...worldBookCatalog.autoDetectedIds],
         detectedSources: { ...worldBookCatalog.detectedSources },
-        lastMatched: [...worldBookCatalog.lastMatched]
+        lastMatched: [...worldBookCatalog.lastMatched],
+        parsedCodex: [...worldBookCatalog.parsedCodex]
       },
+      cortexStatus: { ...cortexStatus },
+      resolvedSuggestions: store.getConfig().worldBookContext.enabled && worldBookEntryCache?.entries.length ? findResolvedWorldItemsFromBook(session.story, worldBookEntryCache.entries) : [],
       preset: {
         presetId: preset.presetId,
         presetName: preset.presetName,
@@ -10464,7 +10698,8 @@ function attachWeftV4Backend(host) {
         chat: Boolean(host.chat?.getMessages),
         generation: Boolean(host.generation?.generate || host.generation?.generateQuiet),
         decisionsV1: caps.decisions,
-        worldBooks: Boolean(host.world_books?.list && host.world_books?.entries?.list)
+        worldBooks: Boolean(host.world_books?.list && host.world_books?.entries?.list),
+        cortex: Boolean(host.memories?.cortex?.query || host.memories?.cortex?.getCached)
       }
     };
   }
@@ -10556,7 +10791,10 @@ function attachWeftV4Backend(host) {
       } : null
     });
     const resolvedUserId = resolveUserId(chatId, context.userId);
-    const wbCtx = await resolveWorldBookContextForTurn(session, userText, resolvedUserId, context.activatedWorldInfo);
+    const [wbCtx, cortexCtx] = await Promise.all([
+      resolveWorldBookContextForTurn(session, userText, resolvedUserId, context.activatedWorldInfo),
+      resolveCortexForTurn(chatId, userText, resolvedUserId, context.signal)
+    ]);
     const outcome = await runPreTurnDirector({
       host,
       session,
@@ -10566,7 +10804,8 @@ function attachWeftV4Backend(host) {
       messages,
       context,
       userId: resolvedUserId,
-      worldBookContext: wbCtx
+      worldBookContext: wbCtx,
+      cortexContext: cortexCtx
     });
     lifecycle.attachDirectorOutcome(tx, {
       sceneMode: outcome.sceneMode,
@@ -10648,8 +10887,12 @@ function attachWeftV4Backend(host) {
     const prevPostError = session.meta.lastError ?? null;
     const resolvedUserId = resolveUserId(chatId, payload.userId);
     const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
-    const wbPostCtx = await resolveWorldBookContextForTurn(session, `${postUserMsg}
-${content.slice(-800)}`, resolvedUserId);
+    const postQuery = `${postUserMsg}
+${content.slice(-800)}`;
+    const [wbPostCtx, cortexPostCtx] = await Promise.all([
+      resolveWorldBookContextForTurn(session, postQuery, resolvedUserId),
+      resolveCortexForTurn(chatId, postQuery, resolvedUserId)
+    ]);
     const outcome = await runPostTurnDirectorSafe({
       host,
       session,
@@ -10664,6 +10907,7 @@ ${content.slice(-800)}`, resolvedUserId);
       proposedWorldTickCooldowns: tx?.proposedWorldTickCooldowns,
       consumedDirectorNoteIds: tx?.consumedDirectorNoteIds,
       worldBookContext: wbPostCtx?.summaryText ?? null,
+      cortexContext: cortexPostCtx,
       userId: resolvedUserId,
       onImmediateUpdate: () => {
         diagnostics.record("parser", "ready", `TURN_${session.story.turn}`);

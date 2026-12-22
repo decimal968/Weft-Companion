@@ -112,6 +112,18 @@ jobs:
       - name: Weft v4 auto-correct, slow-burn gate and cue tests
         run: bun tests/v4-quality.mjs
 
+      - name: Weft v4 platform, Shadow DOM, delivery and health tests
+        run: bun tests/v4-platform.mjs
+
+      - name: Weft v4 Vellum, repair, template and preset tests
+        run: bun tests/v4-vellum.mjs
+
+      - name: Weft v4 World Book Memory tests
+        run: bun tests/v4-worldbook-context.mjs
+
+      - name: Weft v4 Cortex, Codex and stale-timer integration tests
+        run: bun tests/v4-integrations.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

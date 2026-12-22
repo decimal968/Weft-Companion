@@ -77,6 +77,7 @@ export class WeftJournalShell {
     timeskipSpan: "",
     timeskipActivity: "",
     pendingDeleteId: null,
+    dismissedResolvedIds: new Set(),
     confirmResetSettings: false,
     resetKeepConnection: true,
     busyActions: new Set(),
@@ -570,6 +571,15 @@ export class WeftJournalShell {
         return;
       }
 
+      case "dismiss_resolved_suggestion": {
+        const id = target.dataset.id;
+        if (!id) return;
+        if (!this.ui.dismissedResolvedIds) this.ui.dismissedResolvedIds = new Set();
+        this.ui.dismissedResolvedIds.add(id);
+        this.renderBody();
+        return;
+      }
+
       case "refresh_world_books":
         if (!this.markBusy("refresh_world_books")) return;
         this.send({ type: "refresh_world_books" });
@@ -686,7 +696,7 @@ export class WeftJournalShell {
         if (!id) return;
         if (this.ui.revealedSpoilers.has(id)) this.ui.revealedSpoilers.delete(id);
         else this.ui.revealedSpoilers.add(id);
-        this.updateListOnly("cast");
+        this.updateListOnly(id.startsWith("wb_codex_") ? "codex" : "cast");
         return;
       }
 
@@ -1166,6 +1176,15 @@ export class WeftJournalShell {
       });
     } else if (action === "toggle_reset_keep_conn" && el instanceof HTMLInputElement) {
       this.ui.resetKeepConnection = el.checked;
+    } else if (action === "toggle_cortex_enabled" && el instanceof HTMLInputElement) {
+      const cur = this.state.config.cortexMemory ?? { enabled: false, topK: 6, maxChars: 600 };
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          cortexMemory: { ...cur, enabled: el.checked },
+        },
+      });
     } else if (action === "toggle_world_book_enabled" && el instanceof HTMLInputElement) {
       const cur = this.state.config.worldBookContext;
       this.send({

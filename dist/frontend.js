@@ -3860,6 +3860,26 @@ function renderCast(state, ui) {
 }
 function renderWorld(state, ui) {
   const w = state.rawWorld;
+  const dismissedRes = ui.dismissedResolvedIds ?? new Set;
+  const resolvedSuggestions = (state.resolvedSuggestions ?? []).filter((s) => !dismissedRes.has(s.id));
+  const resolvedBannerHtml = resolvedSuggestions.length ? `<div class="wc-tile warn-tile">
+         <div class="wc-head">
+           <span class="wc-eyebrow" style="color:var(--wc-warn)">Looks Resolved in LumiBooks · ${resolvedSuggestions.length}</span>
+         </div>
+         <div class="wc-ledger">
+           ${resolvedSuggestions.map((s) => `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:5px">
+                 <div class="wc-row-between">
+                   <span class="wc-ledger-title">${esc(s.label)}</span>
+                   <span class="wc-tag">${esc(s.kind)}</span>
+                 </div>
+                 <span class="wc-mute">${esc(s.chapterLabel)}: &ldquo;${esc(s.evidence)}&rdquo;</span>
+                 <div class="wc-row" style="gap:6px">
+                   <button class="wc-btn xs primary" data-action="${s.kind === "timer" ? "set_timer_status" : "set_thread_status"}" data-id="${esc(s.targetId)}" data-status="resolved" type="button">Mark resolved</button>
+                   <button class="wc-btn ghost xs" data-action="dismiss_resolved_suggestion" data-id="${esc(s.id)}" type="button">Dismiss</button>
+                 </div>
+               </div>`).join("")}
+         </div>
+       </div>` : "";
   return `
     <div class="wc-tile hero">
       <div class="wc-head">
@@ -3918,6 +3938,8 @@ function renderWorld(state, ui) {
                     </div>` : `<div class="wc-mute">No offscreen ripples due right now.</div>`}
              ${state.lastWorldTick ? `<div class="wc-mono wc-mute">Last tick T${esc(state.lastWorldTick.turn)}${state.lastWorldTick.npcLivesActive ? " · npc_lives" : ""}${state.lastWorldTick.timeskipTriggered ? " · skip" : ""}: ${esc(state.lastWorldTick.items.map((i) => i.label).join(", "))}</div>` : ""}
            </div>` : ""}
+
+    ${resolvedBannerHtml}
 
     <div class="wc-tile">
       <div class="wc-head">
@@ -4072,7 +4094,8 @@ function renderCodexList(state, ui) {
   }
   if (ui.codexTab === "lore") {
     const lore = cx.lore.filter((l) => !q || l.key.includes(q) || (l.definition ?? "").toLowerCase().includes(q));
-    return lore.length ? `<div class="wc-tile">
+    const parsedCodex = (state.worldBookCatalog?.parsedCodex ?? []).filter((e) => !q || e.title.toLowerCase().includes(q) || (e.summary ?? "").toLowerCase().includes(q) || e.facts.some((f) => f.value.toLowerCase().includes(q)));
+    const weftLoreHtml = lore.length ? `<div class="wc-tile">
           ${cx.lore.length >= 2 && state.capabilities.generation ? `<div class="wc-head"><span class="wc-eyebrow">Lore Glossary</span><button class="wc-btn ghost xs" data-action="tidy_memory" data-scope="lore" type="button">Tidy Duplicates</button></div>` : ""}
           <div class="wc-ledger">${lore.map((l, i) => `<div class="wc-ledger-row${i >= 6 ? " wc-lazy" : ""}">
               <div class="wc-ledger-main">
@@ -4081,7 +4104,28 @@ function renderCodexList(state, ui) {
                 ${l.alternatives.length ? `<span class="wc-mute">Also: ${esc(l.alternatives.join(" | "))}</span>` : ""}
               </div>
               <span class="wc-mono wc-mute">${esc(l.mentions)}×</span>
-            </div>`).join("")}</div></div>` : `<div class="wc-tile wc-empty">No lore entries yet.</div>`;
+            </div>`).join("")}</div></div>` : "";
+    const lumiCodexHtml = parsedCodex.length ? `<div class="wc-tile">
+          <div class="wc-head">
+            <span class="wc-eyebrow">From LumiBooks Codex</span>
+            <span class="wc-tag ok">${esc(parsedCodex.length)} read-only</span>
+          </div>
+          <div class="wc-ledger">${parsedCodex.map((entry) => {
+      const revealed = ui.revealedSpoilers.has(`wb_codex_${entry.id}`);
+      const visibleFacts = entry.facts.filter((f) => !f.spoiler || revealed);
+      const hiddenCount = entry.facts.filter((f) => f.spoiler).length;
+      return `<div class="wc-ledger-row" style="flex-direction:column;align-items:stretch;gap:4px">
+                <div class="wc-row-between">
+                  <span class="wc-ledger-title">${esc(entry.title)}</span>
+                  <span class="wc-tag">${esc(entry.category)}</span>
+                </div>
+                ${entry.summary ? `<span class="wc-subtle">${esc(entry.summary)}</span>` : ""}
+                ${visibleFacts.map((f) => `<div class="wc-mono wc-mute"><strong style="color:var(--wc-text-dim)">${esc(f.label)}:</strong> ${esc(f.value)}</div>`).join("")}
+                ${hiddenCount > 0 && !revealed ? `<button class="wc-link-btn" style="align-self:flex-start" data-action="toggle_spoiler" data-id="wb_codex_${esc(entry.id)}" type="button">Reveal ${hiddenCount} secret field${hiddenCount === 1 ? "" : "s"}</button>` : ""}
+              </div>`;
+    }).join("")}</div>
+        </div>` : "";
+    return weftLoreHtml || lumiCodexHtml ? `${weftLoreHtml}${lumiCodexHtml}` : `<div class="wc-tile wc-empty">No lore entries yet.</div>`;
   }
   if (ui.codexTab === "docs") {
     const docs = cx.documents.filter((d) => !q || (d.title ?? "").toLowerCase().includes(q) || d.content.toLowerCase().includes(q));
@@ -4315,6 +4359,7 @@ function renderMore(state, ui) {
       </details>
 
       ${renderWorldBookSettings(state, ui)}
+      ${renderCortexSettings(state, ui)}
 
       <details class="wc-fold" data-section="more_surprise"${open("more_surprise")}>
         <summary><span>Surprise Beat Sources</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
@@ -4851,6 +4896,7 @@ function renderWorldBookList(state, ui) {
     lastMatchedCount: 0,
     lastMatched: [],
     latestChapter: null,
+    parsedCodex: [],
     lastError: null,
     loadedAt: null
   };
@@ -4894,6 +4940,7 @@ function renderWorldBookSettings(state, ui) {
     lastMatchedCount: 0,
     lastMatched: [],
     latestChapter: null,
+    parsedCodex: [],
     lastError: null,
     loadedAt: null
   };
@@ -4980,6 +5027,35 @@ function renderWorldBookSettings(state, ui) {
       </details>
   `;
 }
+function renderCortexSettings(state, ui) {
+  const cfg = state.config.cortexMemory ?? { enabled: false, topK: 6, maxChars: 600 };
+  const status = state.cortexStatus ?? {
+    supported: Boolean(state.capabilities?.cortex),
+    lastMatchedCount: 0,
+    lastError: null,
+    lastQueriedAt: null
+  };
+  const open = ui.openSections.has("more_cortex") ? " open" : "";
+  const badge = status.lastError ? `<span class="wc-tag danger">err</span>` : cfg.enabled ? `<span class="wc-tag ok">on</span>` : `<span class="wc-mono wc-mute">off</span>`;
+  return `
+      <details class="wc-fold" data-section="more_cortex"${open}>
+        <summary><span>Memory Cortex (Native)</span><span class="wc-row" style="gap:6px">${badge}<span class="wc-chev">${ICONS.chevDown}</span></span></summary>
+        <div class="wc-fold-body" style="padding-top:8px">
+          <div class="wc-subtle">
+            Optional read-only link to Lumiverse&rsquo;s built-in <strong>Memory Cortex</strong> vector &amp; entity graph (separate from LumiBooks). Feeds top matches to the Decision AI only.
+          </div>
+          <div class="wc-group-row" style="padding:6px 0">
+            <div class="wc-group-row-main">
+              <span class="wc-group-row-title">Use Memory Cortex</span>
+              <span class="wc-group-row-sub">${!status.supported ? "Host does not expose spindle.memories.cortex." : cfg.enabled && status.lastQueriedAt ? `${esc(status.lastMatchedCount)} memor${status.lastMatchedCount === 1 ? "y" : "ies"} matched last turn` : "Off by default (zero extra latency when unused)."}</span>
+            </div>
+            <input class="wc-switch" type="checkbox" data-action="toggle_cortex_enabled"${cfg.enabled ? " checked" : ""}${!status.supported ? " disabled" : ""} aria-label="Use native Memory Cortex" />
+          </div>
+          ${status.lastError ? `<div class="wc-error-banner" style="margin:2px 0"><div class="wc-error-banner-msg">${esc(status.lastError)}</div></div>` : ""}
+        </div>
+      </details>
+  `;
+}
 function renderPresetVarControl(v) {
   if (v.type === "switch") {
     const on = Number(v.value) === 1;
@@ -5040,6 +5116,7 @@ class WeftJournalShell {
     timeskipSpan: "",
     timeskipActivity: "",
     pendingDeleteId: null,
+    dismissedResolvedIds: new Set,
     confirmResetSettings: false,
     resetKeepConnection: true,
     busyActions: new Set
@@ -5500,6 +5577,16 @@ ${text}` : text, { at: "end" });
         });
         return;
       }
+      case "dismiss_resolved_suggestion": {
+        const id = target.dataset.id;
+        if (!id)
+          return;
+        if (!this.ui.dismissedResolvedIds)
+          this.ui.dismissedResolvedIds = new Set;
+        this.ui.dismissedResolvedIds.add(id);
+        this.renderBody();
+        return;
+      }
       case "refresh_world_books":
         if (!this.markBusy("refresh_world_books"))
           return;
@@ -5611,7 +5698,7 @@ ${text}` : text, { at: "end" });
           this.ui.revealedSpoilers.delete(id);
         else
           this.ui.revealedSpoilers.add(id);
-        this.updateListOnly("cast");
+        this.updateListOnly(id.startsWith("wb_codex_") ? "codex" : "cast");
         return;
       }
       case "tap_choice": {
@@ -6077,6 +6164,15 @@ ${text}` : text, { at: "end" });
       });
     } else if (action === "toggle_reset_keep_conn" && el instanceof HTMLInputElement) {
       this.ui.resetKeepConnection = el.checked;
+    } else if (action === "toggle_cortex_enabled" && el instanceof HTMLInputElement) {
+      const cur = this.state.config.cortexMemory ?? { enabled: false, topK: 6, maxChars: 600 };
+      this.send({
+        type: "update_config",
+        config: {
+          ...this.state.config,
+          cortexMemory: { ...cur, enabled: el.checked }
+        }
+      });
     } else if (action === "toggle_world_book_enabled" && el instanceof HTMLInputElement) {
       const cur = this.state.config.worldBookContext;
       this.send({

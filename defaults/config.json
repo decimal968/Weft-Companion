@@ -12,6 +12,11 @@
     "feedPostTurn": true,
     "dedupeRecall": true
   },
+  "cortexMemory": {
+    "enabled": false,
+    "topK": 6,
+    "maxChars": 600
+  },
   "promptDelivery": {
     "delivery": "injection",
     "placement": {
