@@ -43,4 +43,17 @@ let tries = 0;
 const flaky = { generate: { quiet: async () => ({ content: tries++ ? '{"add":[]}' : "" }) } };
 assert.equal(await writeIntentions({ host: flaky, session, messageId: "m1", turn: 3, readMessages: async () => messages }), "applied");
 assert.equal(tries, 2);
+const blocked = { generate: { quiet: async () => ({ content: "", finish_reason: "SAFETY" }) } };
+await writeIntentions({ host: blocked, session, messageId: "m1", turn: 3, readMessages: async () => messages });
+assert.match(session.meta.intentionError, /stop: SAFETY/);
+const streaming = { generate: {
+  quiet: async () => ({ content: "" }),
+  quietStream: async function* () {
+    yield { type: "token", token: '{"add":[{"who":"Mira","plan":"Call home",' };
+    yield { type: "token", token: '"trigger":"night"}]}' };
+    yield { type: "done", content: "" };
+  },
+} };
+assert.equal(await writeIntentions({ host: streaming, session, messageId: "m1", turn: 3, readMessages: async () => messages }), "applied");
+assert.ok(session.meta.intentions.some(i => i.plan === "Call home"));
 console.log("v4-intentions: ok");

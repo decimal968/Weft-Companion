@@ -293,6 +293,14 @@ export interface SpindleBackendHost {
     list?(userId?: string): Promise<unknown>;
   };
   generate?: {
+    quietStream?(request: {
+      messages: SpindleLlmMessage[];
+      parameters?: Record<string, unknown>;
+      userId?: string;
+      chatId?: string;
+      connection_id?: string;
+      signal?: AbortSignal;
+    }): AsyncIterable<unknown>;
     quiet?(
       request: {
         messages: SpindleLlmMessage[];

@@ -30,14 +30,15 @@ export async function writeIntentions(opts: {
     .map(m => `${m.role === "user" ? "PLAYER" : "REPLY"}: ${stripTrackers(m.text).slice(-2500)}`)
     .join("\n\n");
 
-  // Second try has far more room: thinking models can spend the whole limit before answering
+  // Second try streams, with more room for models that think before answering
   let next: ReturnType<typeof applyIntentionReply> = null;
   let problem = "";
-  for (const maxTokens of [3000, 8000]) {
+  for (const [maxTokens, stream] of [[3000, false], [8000, true]] as const) {
     const result = await runQuietGeneration(opts.host, {
       system: INTENTION_SYSTEM,
       user: intentionPrompt(withoutReply(session.meta.intentions ?? [], messageId), people, session.meta.knowledge, history),
       maxTokens,
+      stream,
       temperature: 0.5,
       timeoutMs: 60_000,
       userId: opts.userId,
@@ -45,7 +46,8 @@ export async function writeIntentions(opts: {
       connectionId: opts.connectionId,
     });
     if (!result.ok) {
-      problem = result.error ?? "Generation failed";
+      // Keep the first try's reason too
+      problem = [problem, result.error ?? "Generation failed"].filter(Boolean).join(" Retry: ");
       break;
     }
 
@@ -56,10 +58,10 @@ export async function writeIntentions(opts: {
     next = applyIntentionReply(withoutReply(session.meta.intentions ?? [], messageId), result.text, people, { messageId, hash, turn });
     if (next) break;
     const seen = result.text.replace(/\s+/g, " ").trim();
-    problem = seen ? `Unreadable reply: ${seen.slice(0, 100)}` : "The model returned an empty reply.";
+    problem = seen ? `Unreadable reply: ${seen.slice(0, 100)}` : `The model returned an empty reply${result.info ? ` (${result.info})` : ""}.`;
   }
   if (!next) {
-    session.meta.intentionError = problem.slice(0, 160);
+    session.meta.intentionError = problem.slice(0, 240);
     return "failed";
   }
   session.meta.intentions = next;

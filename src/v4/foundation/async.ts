@@ -123,11 +123,20 @@ export class CoalescedWork<T> {
 export interface QuietGenerationResult {
   ok: boolean;
   text: string;
+  info?: string;
   error: string | null;
 }
 
 export interface QuietGenHostLike {
   generate?: {
+    quietStream?(request: {
+      messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+      parameters?: Record<string, unknown>;
+      userId?: string;
+      chatId?: string;
+      connection_id?: string;
+      signal?: AbortSignal;
+    }): AsyncIterable<unknown>;
     quiet?(
       request: {
         messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
@@ -179,6 +188,29 @@ function extractGenText(raw: unknown): string {
  * Shared timeout-bounded quiet generation helper.
  * Gracefully degrades when the host does not expose `generation`.
  */
+/** The final chunk carries the whole reply; join the tokens if a provider leaves it blank. */
+async function collectStream(chunks: AsyncIterable<unknown>): Promise<unknown> {
+  let text = "";
+  let done: Record<string, unknown> = {};
+  for await (const chunk of chunks) {
+    const c = chunk as Record<string, unknown>;
+    if (c.type === "token" && typeof c.token === "string") text += c.token;
+    else if (c.type === "done") done = c;
+  }
+  return { ...done, content: (typeof done.content === "string" && done.content) || text };
+}
+
+/** Why a reply stopped and what it spent, for error messages. Never includes story text. */
+function describeReply(raw: unknown): string {
+  if (!raw || typeof raw !== "object") return "";
+  const r = raw as { finish_reason?: unknown; reasoning?: unknown; usage?: { completion_tokens?: unknown } };
+  return [
+    typeof r.finish_reason === "string" ? `stop: ${r.finish_reason}` : "",
+    typeof r.usage?.completion_tokens === "number" ? `output tokens: ${r.usage.completion_tokens}` : "",
+    typeof r.reasoning === "string" && r.reasoning ? "thinking returned" : "",
+  ].filter(Boolean).join(", ");
+}
+
 export async function runQuietGeneration(
   host: QuietGenHostLike,
   opts: {
@@ -192,6 +224,9 @@ export async function runQuietGeneration(
     /** Connection profile to use instead of the active one. */
     connectionId?: string;
     signal?: AbortSignal;
+    /** Ask the host to switch extended thinking off for this call. */
+    /** Collect a streamed reply; some endpoints only answer properly when streaming. */
+    stream?: boolean;
     extraParameters?: Record<string, unknown>;
   },
 ): Promise<QuietGenerationResult> {
@@ -217,6 +252,17 @@ export async function runQuietGeneration(
   try {
     const raw = await withDeadline(
       signal => {
+        const streamed = opts.stream ? host.generate?.quietStream : undefined;
+        if (streamed) {
+          return collectStream(streamed({
+            messages,
+            parameters,
+            signal,
+            ...(opts.userId ? { userId: opts.userId } : {}),
+            ...(opts.chatId ? { chatId: opts.chatId } : {}),
+            ...(opts.connectionId ? { connection_id: opts.connectionId } : {}),
+          }));
+        }
         if (typeof officialQuiet === "function") {
           return officialQuiet(
             {
@@ -259,7 +305,7 @@ export async function runQuietGeneration(
         timeoutMessage: "Generation timed out",
       },
     );
-    return { ok: true, text: extractGenText(raw), error: null };
+    return { ok: true, text: extractGenText(raw), error: null, info: describeReply(raw) };
   } catch (err) {
     return {
       ok: false,

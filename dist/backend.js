@@ -146,6 +146,28 @@ function extractGenText(raw) {
   }
   return "";
 }
+async function collectStream(chunks) {
+  let text = "";
+  let done = {};
+  for await (const chunk of chunks) {
+    const c = chunk;
+    if (c.type === "token" && typeof c.token === "string")
+      text += c.token;
+    else if (c.type === "done")
+      done = c;
+  }
+  return { ...done, content: typeof done.content === "string" && done.content || text };
+}
+function describeReply(raw) {
+  if (!raw || typeof raw !== "object")
+    return "";
+  const r = raw;
+  return [
+    typeof r.finish_reason === "string" ? `stop: ${r.finish_reason}` : "",
+    typeof r.usage?.completion_tokens === "number" ? `output tokens: ${r.usage.completion_tokens}` : "",
+    typeof r.reasoning === "string" && r.reasoning ? "thinking returned" : ""
+  ].filter(Boolean).join(", ");
+}
 async function runQuietGeneration(host, opts) {
   const officialQuiet = host.generate?.quiet;
   const gen = host.generation;
@@ -163,6 +185,17 @@ async function runQuietGeneration(host, opts) {
   };
   try {
     const raw = await withDeadline((signal) => {
+      const streamed = opts.stream ? host.generate?.quietStream : undefined;
+      if (streamed) {
+        return collectStream(streamed({
+          messages,
+          parameters,
+          signal,
+          ...opts.userId ? { userId: opts.userId } : {},
+          ...opts.chatId ? { chatId: opts.chatId } : {},
+          ...opts.connectionId ? { connection_id: opts.connectionId } : {}
+        }));
+      }
       if (typeof officialQuiet === "function") {
         return officialQuiet({
           messages,
@@ -194,7 +227,7 @@ async function runQuietGeneration(host, opts) {
       signal: opts.signal,
       timeoutMessage: "Generation timed out"
     });
-    return { ok: true, text: extractGenText(raw), error: null };
+    return { ok: true, text: extractGenText(raw), error: null, info: describeReply(raw) };
   } catch (err) {
     return {
       ok: false,
@@ -388,11 +421,12 @@ async function writeIntentions(opts) {
 `);
   let next = null;
   let problem = "";
-  for (const maxTokens of [3000, 8000]) {
+  for (const [maxTokens, stream] of [[3000, false], [8000, true]]) {
     const result = await runQuietGeneration(opts.host, {
       system: INTENTION_SYSTEM,
       user: intentionPrompt(withoutReply(session.meta.intentions ?? [], messageId), people, session.meta.knowledge, history),
       maxTokens,
+      stream,
       temperature: 0.5,
       timeoutMs: 60000,
       userId: opts.userId,
@@ -400,7 +434,7 @@ async function writeIntentions(opts) {
       connectionId: opts.connectionId
     });
     if (!result.ok) {
-      problem = result.error ?? "Generation failed";
+      problem = [problem, result.error ?? "Generation failed"].filter(Boolean).join(" Retry: ");
       break;
     }
     const after = (await opts.readMessages()).find((m) => m.id === messageId);
@@ -410,10 +444,10 @@ async function writeIntentions(opts) {
     if (next)
       break;
     const seen = result.text.replace(/\s+/g, " ").trim();
-    problem = seen ? `Unreadable reply: ${seen.slice(0, 100)}` : "The model returned an empty reply.";
+    problem = seen ? `Unreadable reply: ${seen.slice(0, 100)}` : `The model returned an empty reply${result.info ? ` (${result.info})` : ""}.`;
   }
   if (!next) {
-    session.meta.intentionError = problem.slice(0, 160);
+    session.meta.intentionError = problem.slice(0, 240);
     return "failed";
   }
   session.meta.intentions = next;
