@@ -6,6 +6,12 @@ It runs inside **Lumiverse (Spindle)** and works with **Weft Slow Burn v1.4.3 (C
 
 ---
 
+## NPC intentions (off by default)
+
+Turn on under **Ledger → NPC intentions**. After each reply, one extra quiet-generation call records what present characters (up to 4) plan to do and what would trigger it. You can add, edit, close or delete entries. **Writer connection** picks which connection profile makes that call.
+
+---
+
 ## Gemini Decision connections
 
 Lumiverse cannot create Google Decision connections yet, so Companion has its own. Go to **Settings → AI**, open **Add Gemini connection**, enter a name and a Gemini API key, then **Save** and **Test Connection**. It needs the `cors_proxy` permission (approved by the Lumiverse owner or an admin). Keys are kept in Lumiverse's encrypted secure enclave. These connections work only inside Weft Companion.

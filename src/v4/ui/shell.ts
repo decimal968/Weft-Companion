@@ -1104,6 +1104,26 @@ export class WeftJournalShell {
         return;
       }
 
+      case "int_refresh_conns":
+        this.send({ type: "refresh_writer_connections" });
+        return;
+
+      case "int_add":
+      case "int_save":
+      case "int_toggle":
+      case "int_remove": {
+        const id = target.dataset.id;
+        const suffix = id ? `-${id}` : "";
+        const field = (name: string) => this.bodyEl.querySelector<HTMLInputElement>(`[id="wc-int-${name}${suffix}"]`);
+        const who = field("who")?.value.trim();
+        const plan = field("plan")?.value.trim();
+        const trigger = field("trigger")?.value.trim();
+        if (action === "int_add" && (!who || !plan)) return;
+        this.send({ type: "edit_intention", op: action.slice(4), id, who, plan, trigger });
+        if (action === "int_add") for (const n of ["who", "plan", "trigger"]) { const el = field(n); if (el) el.value = ""; }
+        return;
+      }
+
       case "know_add": {
         const input = this.bodyEl.querySelector<HTMLInputElement>("#wc-secret-text");
         const text = input?.value.trim() ?? "";
@@ -1502,6 +1522,8 @@ export class WeftJournalShell {
           },
         },
       });
+    } else if (action === "set_intention_connection" && el instanceof HTMLSelectElement) {
+      this.send({ type: "update_config", config: { ...this.state.config, intentionConnectionId: el.value } });
     } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {
       const key = el.dataset.key;
       if (!key) return;

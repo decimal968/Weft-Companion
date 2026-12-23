@@ -102,6 +102,8 @@ export interface ChatRuntimeMeta {
   autoSecrets?: string[];
   autoPromises?: string[];
   promises?: import("../engine/promises").PromiseThread[];
+  intentions?: import("../engine/intentions").Intention[];
+  intentionError?: string | null;
   /** State before the last automatic rebuild, until kept, undone or a new reply arrives. */
   rollback?: { before: StoryMemory; lines: string[] } | null;
   forkDiff?: { title: string; lines: string[] } | null;

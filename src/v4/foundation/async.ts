@@ -126,7 +126,7 @@ export interface QuietGenerationResult {
   error: string | null;
 }
 
-interface QuietGenHostLike {
+export interface QuietGenHostLike {
   generate?: {
     quiet?(
       request: {
@@ -189,6 +189,8 @@ export async function runQuietGeneration(
     timeoutMs?: number;
     userId?: string;
     chatId?: string;
+    /** Connection profile to use instead of the active one. */
+    connectionId?: string;
     signal?: AbortSignal;
     extraParameters?: Record<string, unknown>;
   },
@@ -222,6 +224,7 @@ export async function runQuietGeneration(
               parameters,
               ...(opts.userId ? { userId: opts.userId } : {}),
               ...(opts.chatId ? { chatId: opts.chatId } : {}),
+              ...(opts.connectionId ? { connection_id: opts.connectionId } : {}),
             },
             { signal },
           );
@@ -234,6 +237,7 @@ export async function runQuietGeneration(
               parameters,
               ...(opts.userId ? { userId: opts.userId } : {}),
               ...(opts.chatId ? { chatId: opts.chatId } : {}),
+              ...(opts.connectionId ? { connection_id: opts.connectionId } : {}),
             },
             { signal },
           );
@@ -244,6 +248,7 @@ export async function runQuietGeneration(
             parameters,
             ...(opts.userId ? { userId: opts.userId } : {}),
             ...(opts.chatId ? { chatId: opts.chatId } : {}),
+              ...(opts.connectionId ? { connection_id: opts.connectionId } : {}),
           },
           { signal },
         );

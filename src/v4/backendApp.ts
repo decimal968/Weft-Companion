@@ -1,3 +1,5 @@
+import { writeIntentions, type StoryLine } from "./director/intentionWriter";
+import { editIntention, reconcileIntentions, textHash } from "./engine/intentions";
 /**
  * Weft Companion v4
  * Native Lumiverse Spindle backend orchestrator.
@@ -175,6 +177,9 @@ export interface DecisionCatalogState {
 export interface BackendStatePayload {
   knowledge?: import("./engine/knowledge").SecretEntry[];
   knowSuggestions?: import("./engine/knowledge").KnowSuggestion[];
+  intentions?: import("./engine/intentions").Intention[];
+  intentionError?: string | null;
+  writerConnections?: { id: string; name: string; model: string }[];
   promises?: import("./engine/promises").PromiseThread[];
   rollback?: string[] | null;
   forkDiff?: { title: string; lines: string[] } | null;
@@ -731,6 +736,23 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     }
   }
 
+  // Cached per user: the state payload is built synchronously
+  const writerConnections = new Map<string, { id: string; name: string; model: string }[]>();
+  async function refreshWriterConnections(userId?: string): Promise<boolean> {
+    if (!host.connections?.list) return false;
+    try {
+      const raw = (await host.connections.list(userId)) as unknown;
+      const rows = (Array.isArray(raw) ? raw : (raw as { data?: unknown[] } | null)?.data ?? []) as Record<string, unknown>[];
+      writerConnections.set(userId ?? "", rows
+        .filter(r => typeof r?.id === "string")
+        .map(r => ({ id: String(r.id), name: String(r.name ?? r.id), model: String(r.model ?? "") })));
+      return true;
+    } catch {
+      diagnostics.record("generation", "degraded", "CONNECTIONS_UNAVAILABLE");
+      return false;
+    }
+  }
+
   function buildPayload(
     type: "init_state" | "state_updated",
     session: ChatSessionRecord,
@@ -762,6 +784,9 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
       directorQueue: session.meta.directorQueue ?? [],
       knowledge: session.meta.knowledge ?? [],
       knowSuggestions: session.meta.knowSuggestions ?? [],
+      intentions: session.meta.intentions ?? [],
+      intentionError: session.meta.intentionError ?? null,
+      writerConnections: writerConnections.get(resolveUserId(session.chatId, userId) ?? "") ?? [],
       promises: session.meta.promises ?? [],
       rollback: session.meta.rollback?.lines ?? null,
       forkDiff: session.meta.forkDiff ?? null,
@@ -1039,6 +1064,32 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     return { ...outcome.result, messages: stripDirectorSlot(outcome.result.messages) };
   }, 50);
 
+  async function readStoryLines(chatId: string): Promise<StoryLine[]> {
+    const list = (await host.chat?.getMessages?.(chatId)) ?? [];
+    return list.map(m => ({ id: m.id, role: String(m.role), text: getActiveMessageContent(m) }));
+  }
+
+  // Runs after the turn is saved, one chat at a time, so the reply is never held up
+  const intentionQueue = new Map<string, Promise<void>>();
+  function queueIntentions(session: ChatSessionRecord, messageId: string, userId?: string) {
+    const turn = session.story.turn;
+    const run = async () => {
+      const outcome = await writeIntentions({ host, session, messageId, turn, userId, connectionId: store.getConfig().intentionConnectionId || undefined, readMessages: () => readStoryLines(session.chatId) });
+      if (outcome === "failed") {
+        diagnostics.record("generation", "degraded", "INTENTIONS_FAILED");
+        if (activeChatId === session.chatId) pushUpdate(session, userId);
+      }
+      // A reset or restore during the call replaces the session; do not save over it
+      if (outcome !== "applied" || (await store.getSession(session.chatId)) !== session) return;
+      await safeSaveSession(session, userId);
+      if (activeChatId === session.chatId) pushUpdate(session, userId);
+    };
+    const chain = (intentionQueue.get(session.chatId) ?? Promise.resolve())
+      .then(run)
+      .catch(() => diagnostics.record("generation", "degraded", "INTENTIONS_FAILED"));
+    intentionQueue.set(session.chatId, chain);
+  }
+
   // Generation lifecycle events
   subscribe("GENERATION_STARTED", payload => {
     lifecycle.attachStarted({
@@ -1170,6 +1221,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     }
     if (outcome.applied) {
       pushUpdate(session, resolvedUserId);
+      if (messageId && store.getConfig().features.intentions) queueIntentions(session, messageId, resolvedUserId);
     }
   });
 
@@ -1211,6 +1263,10 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     rebaseMetaAfterRecovery(session, "full");
     clearCheckpoints(session);
     session.meta.knowSuggestions = [];
+    session.meta.intentions = reconcileIntentions(
+      session.meta.intentions ?? [],
+      new Map(list.map(m => [m.id, textHash(getActiveMessageContent(m))])),
+    );
     const lines = diffStories(previous, session.story);
     session.meta.rollback = lines.length ? { before: previous, lines } : null;
     // Drop warnings and meter history left over from deleted or replaced replies
@@ -1309,6 +1365,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
 
     switch (type) {
       case "get_state": {
+        await refreshWriterConnections(effectiveUserId);
         const session = await getSessionOrPreview(chatId);
         if (isRealChatId(chatId)) {
           const deduped = autoMergeDuplicateCast(session.story);
@@ -2403,6 +2460,23 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
           if (idea && target && payload.op === "accept") target.states[idea.name] = idea.state;
           session.meta.knowSuggestions = (session.meta.knowSuggestions ?? []).filter(k => k.id !== payload.id);
         }
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "refresh_writer_connections": {
+        const ok = await refreshWriterConnections(effectiveUserId);
+        if (!ok) host.sendToFrontend({ type: "toast", level: "error", text: "Could not list connections. Check the generation permission." }, userId);
+        pushUpdate(await getSessionOrPreview(chatId), effectiveUserId);
+        return;
+      }
+
+      case "edit_intention": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        session.meta.intentions = editIntention(session.meta.intentions ?? [], String(payload.op), payload, session.story.turn);
         await safeSaveSession(session, userId);
         pushUpdate(session, userId);
         return;

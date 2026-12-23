@@ -12,6 +12,7 @@
 
 import { promiseDirective } from "../engine/promises";
 import { knowledgeDirective } from "../engine/knowledge";
+import { intentionDirective } from "../engine/intentions";
 import { sanitizeErrorMessage } from "../foundation/common";
 import {
   evaluateWithBudget,
@@ -325,6 +326,10 @@ export async function runPreTurnDirector(input: {
   // Secrets that someone in the room must not know
   const knowledge = knowledgeDirective(session.meta.knowledge, session.story.cast.characters);
   if (knowledge) directiveLines.push(knowledge);
+  if (config.features.intentions) {
+    const intentions = intentionDirective(session.meta.intentions, session.story.cast.characters, session.story.turn, genType === "regenerate" || genType === "swipe");
+    if (intentions) directiveLines.push(intentions);
+  }
   // Companion's values can differ from earlier tracker blocks, so restate them.
   if (config.ownership.relations === "managed") {
     const values = session.story.cast.characters

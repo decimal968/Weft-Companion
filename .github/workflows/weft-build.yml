@@ -142,6 +142,9 @@ jobs:
       - name: Weft v4 relationship scoring tests
         run: bun tests/v4-relations.mjs
 
+      - name: Weft v4 NPC intentions tests
+        run: bun tests/v4-intentions.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

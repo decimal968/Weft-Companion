@@ -240,6 +240,7 @@ export interface CompanionFeatures {
   lengthGuardrail: boolean;
   autoCorrect: boolean;
   memoryRecall: boolean;
+  intentions: boolean;
   worldTick: boolean;
 }
 
@@ -256,6 +257,8 @@ export interface CompanionConfig {
   theme: CompanionTheme;
   decisionProfile: DecisionProfile;
   decisionConnectionId: string;
+  /** LLM profile for the NPC intention writer. Empty = the active connection. */
+  intentionConnectionId: string;
   decisionModel: string;
   preTurnTimeoutMs: number;
   postTurnTimeoutMs: number;
@@ -326,6 +329,7 @@ export function createDefaultConfig(): CompanionConfig {
     theme: "nocturne",
     decisionProfile: "balanced",
     decisionConnectionId: "",
+  intentionConnectionId: "",
     decisionModel: "",
     preTurnTimeoutMs: 5500,
     postTurnTimeoutMs: 8000,
@@ -374,6 +378,7 @@ export function createDefaultConfig(): CompanionConfig {
       lengthGuardrail: true,
       autoCorrect: true,
       memoryRecall: true,
+      intentions: false,
       worldTick: true,
     },
     ownership: {
@@ -510,6 +515,7 @@ export function normalizeConfig(raw: unknown): CompanionConfig {
   if (typeof raw.decisionProfile === "string" && (DECISION_PROFILES as readonly string[]).includes(raw.decisionProfile)) {
     base.decisionProfile = raw.decisionProfile as DecisionProfile;
   }
+  if (typeof raw.intentionConnectionId === "string") base.intentionConnectionId = raw.intentionConnectionId.trim();
   if (typeof raw.decisionConnectionId === "string") base.decisionConnectionId = raw.decisionConnectionId.trim();
   if (typeof raw.decisionModel === "string") base.decisionModel = raw.decisionModel.trim();
   if (typeof raw.preTurnTimeoutMs === "number" && Number.isFinite(raw.preTurnTimeoutMs)) {

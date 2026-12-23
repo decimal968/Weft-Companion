@@ -288,6 +288,10 @@ export interface SpindleBackendHost {
       | { data?: SpindleActivatedWorldBookEntry[]; entries?: SpindleActivatedWorldBookEntry[] }
     >;
   };
+  /** LLM connection profiles (generation permission). */
+  connections?: {
+    list?(userId?: string): Promise<unknown>;
+  };
   generate?: {
     quiet?(
       request: {

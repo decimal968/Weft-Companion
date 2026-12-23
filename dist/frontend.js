@@ -3025,12 +3025,54 @@ function renderKnowledge(state, ui) {
     </div>
   </details>`;
 }
+function renderIntentions(state, ui) {
+  const on = state.config?.features?.intentions;
+  const list = state.intentions ?? [];
+  const shown = state.config?.autoRevealSpoilers || ui.revealedSpoilers.has("intentions");
+  const rows = [...list].sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)) || b.turn - a.turn).map((i) => `<div class="wc-ledger-row col">
+        <div class="wc-ledger-title">${esc(i.who)}${i.done ? " (done)" : ""}</div>
+        <input class="wc-input" id="wc-int-plan-${esc(i.id)}" value="${esc(i.plan)}" maxlength="200" aria-label="Plan" />
+        <input class="wc-input" id="wc-int-trigger-${esc(i.id)}" value="${esc(i.trigger)}" maxlength="120" placeholder="When…" aria-label="Trigger" />
+        <div class="wc-row">
+          <button class="wc-btn xs primary" data-action="int_save" data-id="${esc(i.id)}" type="button">Save</button>
+          <button class="wc-btn ghost xs" data-action="int_toggle" data-id="${esc(i.id)}" type="button">${i.done ? "Reopen" : "Done"}</button>
+          <button class="wc-btn ghost xs" data-action="int_remove" data-id="${esc(i.id)}" type="button">Delete</button>
+        </div>
+      </div>`).join("");
+  const conns = state.writerConnections ?? [];
+  const chosen = state.config?.intentionConnectionId ?? "";
+  const picker = `<div class="wc-mute">Writer connection</div>
+      <div class="wc-nowrap">
+        <select class="wc-input" data-action="set_intention_connection" aria-label="Writer connection">
+          <option value="">Active chat connection</option>
+          ${conns.map((c) => `<option value="${esc(c.id)}"${c.id === chosen ? " selected" : ""}>${esc(c.name)}${c.model ? ` (${esc(c.model)})` : ""}</option>`).join("")}
+          ${chosen && !conns.some((c) => c.id === chosen) ? `<option value="${esc(chosen)}" selected>Saved connection (not in list)</option>` : ""}
+        </select>
+        <button class="wc-btn ghost xs" data-action="int_refresh_conns" type="button">Refresh</button>
+      </div>
+      ${state.intentionError ? `<div class="wc-mute">Last write failed: ${esc(state.intentionError)}</div>` : ""}`;
+  const body = !list.length ? `<div class="wc-mute">No intentions yet.</div>` : shown ? `<div class="wc-ledger">${rows}</div>` : `<button class="wc-btn ghost xs" data-action="know_reveal" data-id="intentions" type="button">Reveal ${list.length} (spoilers)</button>`;
+  return `<details class="wc-fold" data-section="intentions"${ui.openSections.has("intentions") ? " open" : ""}>
+    <summary><span>NPC intentions (${list.filter((i) => !i.done).length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">
+      <div class="wc-row"><span class="wc-mute">Write them after each reply (one extra model call)</span>
+        <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="intentions"${on ? " checked" : ""} aria-label="Toggle NPC intentions" /></div>
+      ${picker}
+      ${worldFold(ui, "int_new", "+ Add an intention", `<input class="wc-input" id="wc-int-who" placeholder="Character" maxlength="60" aria-label="Character" />
+        <input class="wc-input" id="wc-int-plan" placeholder="Plan" maxlength="200" aria-label="New plan" />
+        <input class="wc-input" id="wc-int-trigger" placeholder="When…" maxlength="120" aria-label="New trigger" />
+        <button class="wc-btn sm" data-action="int_add" type="button">Add</button>`)}
+      ${body}
+    </div>
+  </details>`;
+}
 function renderThreads(state, ui) {
   if (!state.rawCast.characters.length) {
     return `<div class="wc-tile wc-empty"><div class="wc-story">Nothing in the ledger yet</div><div class="wc-mute">They appear once the story has a cast.</div></div>`;
   }
   return `
     ${renderKnowledge(state, ui)}
+    ${renderIntentions(state, ui)}
     ${renderPromises(state, ui.openSections.has("promises") || !state.promises?.length, ui.openSections.has("promise_new"))}
     ${renderFraying(state, state.publicView.turn, ui.openSections.has("fraying"))}
     ${renderPages(state, ui)}
@@ -5292,6 +5334,30 @@ ${text}` : text, { at: "end" });
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         return;
       }
+      case "int_refresh_conns":
+        this.send({ type: "refresh_writer_connections" });
+        return;
+      case "int_add":
+      case "int_save":
+      case "int_toggle":
+      case "int_remove": {
+        const id = target.dataset.id;
+        const suffix = id ? `-${id}` : "";
+        const field = (name) => this.bodyEl.querySelector(`[id="wc-int-${name}${suffix}"]`);
+        const who = field("who")?.value.trim();
+        const plan = field("plan")?.value.trim();
+        const trigger = field("trigger")?.value.trim();
+        if (action === "int_add" && (!who || !plan))
+          return;
+        this.send({ type: "edit_intention", op: action.slice(4), id, who, plan, trigger });
+        if (action === "int_add")
+          for (const n of ["who", "plan", "trigger"]) {
+            const el = field(n);
+            if (el)
+              el.value = "";
+          }
+        return;
+      }
       case "know_add": {
         const input = this.bodyEl.querySelector("#wc-secret-text");
         const text = input?.value.trim() ?? "";
@@ -5677,6 +5743,8 @@ ${text}` : text, { at: "end" });
           }
         }
       });
+    } else if (action === "set_intention_connection" && el instanceof HTMLSelectElement) {
+      this.send({ type: "update_config", config: { ...this.state.config, intentionConnectionId: el.value } });
     } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {
       const key = el.dataset.key;
       if (!key)
