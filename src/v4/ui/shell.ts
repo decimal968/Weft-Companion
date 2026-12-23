@@ -290,7 +290,12 @@ export class WeftJournalShell {
     this.ui.busyActions.clear();
   }
 
-  update(payload: BackendStatePayload): void {
+  private pickedTheme: { theme: CompanionTheme; until: number } | null = null;
+
+  update(incoming: BackendStatePayload): void {
+    // Late replies to earlier taps must not flip the theme back
+    const picked = this.pickedTheme && Date.now() < this.pickedTheme.until ? this.pickedTheme.theme : null;
+    const payload = picked ? { ...incoming, config: { ...incoming.config, theme: picked } } : incoming;
     this.state = payload;
     this.clearAllBusy();
     const themeStyle = themeStyleVars(payload.config.theme);
@@ -1141,7 +1146,11 @@ export class WeftJournalShell {
 
       case "set_theme": {
         const theme = target.dataset.theme as CompanionTheme;
-        this.send({ type: "update_config", config: { ...this.state.config, theme } });
+        const config = { ...this.state.config, theme };
+        // Paint now; the backend round trip only has to persist it
+        this.pickedTheme = { theme, until: Date.now() + 10_000 };
+        this.update({ ...this.state, config });
+        this.send({ type: "update_config", config });
         return;
       }
 

@@ -4476,7 +4476,10 @@ ${buildV4Styles()}`;
     this.busyTimers.clear();
     this.ui.busyActions.clear();
   }
-  update(payload) {
+  pickedTheme = null;
+  update(incoming) {
+    const picked = this.pickedTheme && Date.now() < this.pickedTheme.until ? this.pickedTheme.theme : null;
+    const payload = picked ? { ...incoming, config: { ...incoming.config, theme: picked } } : incoming;
     this.state = payload;
     this.clearAllBusy();
     const themeStyle = themeStyleVars(payload.config.theme);
@@ -5297,7 +5300,10 @@ ${text}` : text, { at: "end" });
       }
       case "set_theme": {
         const theme = target.dataset.theme;
-        this.send({ type: "update_config", config: { ...this.state.config, theme } });
+        const config = { ...this.state.config, theme };
+        this.pickedTheme = { theme, until: Date.now() + 1e4 };
+        this.update({ ...this.state, config });
+        this.send({ type: "update_config", config });
         return;
       }
       case "set_home_preset": {
