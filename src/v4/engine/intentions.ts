@@ -79,15 +79,31 @@ export function intentionPrompt(list: Intention[], people: IntentionPerson[], se
   });
 }
 
+/** The last complete {add, close} object, skipping any reasoning or chatter around it. */
+function findAnswer(reply: string): { add?: unknown; close?: unknown } | null {
+  const end = reply.lastIndexOf("}") + 1;
+  let found: { add?: unknown; close?: unknown } | null = null;
+  for (let at = reply.indexOf("{"); at >= 0 && at < end; at = reply.indexOf("{", at + 1)) {
+    for (let stop = end; stop > at; stop = reply.lastIndexOf("}", stop - 2) + 1) {
+      try {
+        const data = JSON.parse(reply.slice(at, stop).replace(/,(\s*[}\]])/g, "$1"));
+        if (Array.isArray(data.add) || Array.isArray(data.close)) {
+          found = data;
+          at = stop - 1;
+        }
+        break;
+      } catch {
+        // Try a shorter span
+      }
+    }
+  }
+  return found;
+}
+
 /** Apply the writer's answer. Returns null when it is not usable JSON. */
 export function applyIntentionReply(list: Intention[], reply: string, people: IntentionPerson[], source: SourceRef): Intention[] | null {
-  let data: { add?: unknown; close?: unknown };
-  try {
-    data = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(data.add) && !Array.isArray(data.close)) return null;
+  const data = findAnswer(reply);
+  if (!data) return null;
   const names = new Map(people.map(c => [c.name.toLowerCase(), c.name]));
   const closing = new Set(Array.isArray(data.close) ? data.close : []);
   const next = list.map(i =>

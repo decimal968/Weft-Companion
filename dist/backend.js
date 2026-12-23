@@ -306,14 +306,26 @@ function intentionPrompt(list, people, secrets, history) {
     recentStory: history
   });
 }
-function applyIntentionReply(list, reply, people, source) {
-  let data;
-  try {
-    data = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
-  } catch {
-    return null;
+function findAnswer(reply) {
+  const end = reply.lastIndexOf("}") + 1;
+  let found = null;
+  for (let at = reply.indexOf("{");at >= 0 && at < end; at = reply.indexOf("{", at + 1)) {
+    for (let stop = end;stop > at; stop = reply.lastIndexOf("}", stop - 2) + 1) {
+      try {
+        const data = JSON.parse(reply.slice(at, stop).replace(/,(\s*[}\]])/g, "$1"));
+        if (Array.isArray(data.add) || Array.isArray(data.close)) {
+          found = data;
+          at = stop - 1;
+        }
+        break;
+      } catch {}
+    }
   }
-  if (!Array.isArray(data.add) && !Array.isArray(data.close))
+  return found;
+}
+function applyIntentionReply(list, reply, people, source) {
+  const data = findAnswer(reply);
+  if (!data)
     return null;
   const names = new Map(people.map((c) => [c.name.toLowerCase(), c.name]));
   const closing = new Set(Array.isArray(data.close) ? data.close : []);
@@ -374,26 +386,34 @@ async function writeIntentions(opts) {
   const history = before.slice(Math.max(0, at - 5), at + 1).map((m) => `${m.role === "user" ? "PLAYER" : "REPLY"}: ${stripTrackers(m.text).slice(-2500)}`).join(`
 
 `);
-  const result = await runQuietGeneration(opts.host, {
-    system: INTENTION_SYSTEM,
-    user: intentionPrompt(withoutReply(session.meta.intentions ?? [], messageId), people, session.meta.knowledge, history),
-    maxTokens: 1500,
-    temperature: 0.5,
-    timeoutMs: 45000,
-    userId: opts.userId,
-    chatId: session.chatId,
-    connectionId: opts.connectionId
-  });
-  if (!result.ok) {
-    session.meta.intentionError = (result.error ?? "Generation failed").slice(0, 160);
-    return "failed";
+  let next = null;
+  let problem = "";
+  for (const maxTokens of [3000, 8000]) {
+    const result = await runQuietGeneration(opts.host, {
+      system: INTENTION_SYSTEM,
+      user: intentionPrompt(withoutReply(session.meta.intentions ?? [], messageId), people, session.meta.knowledge, history),
+      maxTokens,
+      temperature: 0.5,
+      timeoutMs: 60000,
+      userId: opts.userId,
+      chatId: session.chatId,
+      connectionId: opts.connectionId
+    });
+    if (!result.ok) {
+      problem = result.error ?? "Generation failed";
+      break;
+    }
+    const after = (await opts.readMessages()).find((m) => m.id === messageId);
+    if (!after || textHash(after.text) !== hash)
+      return "skipped";
+    next = applyIntentionReply(withoutReply(session.meta.intentions ?? [], messageId), result.text, people, { messageId, hash, turn });
+    if (next)
+      break;
+    const seen = result.text.replace(/\s+/g, " ").trim();
+    problem = seen ? `Unreadable reply: ${seen.slice(0, 100)}` : "The model returned an empty reply.";
   }
-  const after = (await opts.readMessages()).find((m) => m.id === messageId);
-  if (!after || textHash(after.text) !== hash)
-    return "skipped";
-  const next = applyIntentionReply(withoutReply(session.meta.intentions ?? [], messageId), result.text, people, { messageId, hash, turn });
   if (!next) {
-    session.meta.intentionError = "The model did not return usable JSON.";
+    session.meta.intentionError = problem.slice(0, 160);
     return "failed";
   }
   session.meta.intentions = next;

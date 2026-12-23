@@ -30,28 +30,36 @@ export async function writeIntentions(opts: {
     .map(m => `${m.role === "user" ? "PLAYER" : "REPLY"}: ${stripTrackers(m.text).slice(-2500)}`)
     .join("\n\n");
 
-  const result = await runQuietGeneration(opts.host, {
-    system: INTENTION_SYSTEM,
-    user: intentionPrompt(withoutReply(session.meta.intentions ?? [], messageId), people, session.meta.knowledge, history),
-    maxTokens: 1500,
-    temperature: 0.5,
-    timeoutMs: 45_000,
-    userId: opts.userId,
-    chatId: session.chatId,
-    connectionId: opts.connectionId,
-  });
-  if (!result.ok) {
-    session.meta.intentionError = (result.error ?? "Generation failed").slice(0, 160);
-    return "failed";
-  }
+  // Second try has far more room: thinking models can spend the whole limit before answering
+  let next: ReturnType<typeof applyIntentionReply> = null;
+  let problem = "";
+  for (const maxTokens of [3000, 8000]) {
+    const result = await runQuietGeneration(opts.host, {
+      system: INTENTION_SYSTEM,
+      user: intentionPrompt(withoutReply(session.meta.intentions ?? [], messageId), people, session.meta.knowledge, history),
+      maxTokens,
+      temperature: 0.5,
+      timeoutMs: 60_000,
+      userId: opts.userId,
+      chatId: session.chatId,
+      connectionId: opts.connectionId,
+    });
+    if (!result.ok) {
+      problem = result.error ?? "Generation failed";
+      break;
+    }
 
-  // The reply may have been swiped, edited or deleted while the writer worked
-  const after = (await opts.readMessages()).find(m => m.id === messageId);
-  if (!after || textHash(after.text) !== hash) return "skipped";
-  // Read the list again so edits made during the call are kept
-  const next = applyIntentionReply(withoutReply(session.meta.intentions ?? [], messageId), result.text, people, { messageId, hash, turn });
+    // The reply may have been swiped, edited or deleted while the writer worked
+    const after = (await opts.readMessages()).find(m => m.id === messageId);
+    if (!after || textHash(after.text) !== hash) return "skipped";
+    // Read the list again so edits made during the call are kept
+    next = applyIntentionReply(withoutReply(session.meta.intentions ?? [], messageId), result.text, people, { messageId, hash, turn });
+    if (next) break;
+    const seen = result.text.replace(/\s+/g, " ").trim();
+    problem = seen ? `Unreadable reply: ${seen.slice(0, 100)}` : "The model returned an empty reply.";
+  }
   if (!next) {
-    session.meta.intentionError = "The model did not return usable JSON.";
+    session.meta.intentionError = problem.slice(0, 160);
     return "failed";
   }
   session.meta.intentions = next;

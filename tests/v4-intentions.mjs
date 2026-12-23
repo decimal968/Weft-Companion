@@ -36,4 +36,11 @@ await writeIntentions({ host: spy, session, messageId: "m1", turn: 3, connection
 assert.equal(sent.connection_id, "conn-2");
 await writeIntentions({ host: spy, session, messageId: "m1", turn: 3, readMessages: async () => messages });
 assert.ok(!("connection_id" in sent), "empty choice uses the active connection");
+const src = { messageId: "m1", hash: "a", turn: 3 };
+const messy = 'I will use {braces}. {"add":[{"who":"Mira","plan":"Hide it","trigger":"dusk",},],"close":[]} Done {ok}';
+assert.equal(I.applyIntentionReply([], messy, [mira], src).length, 1);
+let tries = 0;
+const flaky = { generate: { quiet: async () => ({ content: tries++ ? '{"add":[]}' : "" }) } };
+assert.equal(await writeIntentions({ host: flaky, session, messageId: "m1", turn: 3, readMessages: async () => messages }), "applied");
+assert.equal(tries, 2);
 console.log("v4-intentions: ok");
