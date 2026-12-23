@@ -233,8 +233,8 @@ await test("Post-turn pipeline records Decision meter shifts into meterHistory",
         return {
           model: "mock-decider",
           answers: {
-            bond_shift: { score: 3, confidence: 0.85 },
-            spark_shift: { score: 2, confidence: 0.8 },
+            bond_shift: { score: 5, confidence: 0.85 },
+            spark_shift: { score: 4, confidence: 0.8 },
             is_milestone: { noul: 0.9 },
           },
         };

@@ -3759,7 +3759,7 @@ function renderMore(state, ui) {
         <summary><span>Mechanic Ownership</span><span class="wc-row"><span class="wc-mono wc-mute">3 live</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
         <div class="wc-fold-body" style="padding:0">
           ${[
-      ["relations", "Relations (Bond/Spark/Heat)", "Assisted/Managed lets Decision AI nudge unspoken meters."],
+      ["relations", "Relations (Bond/Spark/Heat)", "Managed: Decision AI leads. Assisted: it only fills unspoken meters."],
       ["dice", "Choice Dice", "Managed rolls on choice taps instead of Weft dice_mode."],
       ["surprise", "Surprise Beats", "Managed injects grounded [Surprise Beat] nudges."]
     ].map(([key, label, hint]) => `<div class="wc-group-row">
@@ -4025,7 +4025,7 @@ function renderGuide(ui) {
           <div class="wc-guide-item">
             <div class="wc-guide-copy">
               <strong>Relations (Bond/Spark/Heat)</strong>
-              <span class="wc-mute">Assisted/Managed lets Decision AI nudge unspoken meters after a turn while respecting locks and fall_speed.</span>
+              <span class="wc-mute">Managed: Decision AI sets each change after a turn. Assisted: it only fills meters the tracker left out. Both respect locks and fall_speed.</span>
             </div>
           </div>
           <div class="wc-guide-item">

@@ -325,6 +325,22 @@ export async function runPreTurnDirector(input: {
   // Secrets that someone in the room must not know
   const knowledge = knowledgeDirective(session.meta.knowledge, session.story.cast.characters);
   if (knowledge) directiveLines.push(knowledge);
+  // Companion's values can differ from earlier tracker blocks, so restate them.
+  if (config.ownership.relations === "managed") {
+    const values = session.story.cast.characters
+      .filter(c => c.presence === "present")
+      .slice(0, 4)
+      .map(c => {
+        const parts = (["bond", "spark", "heat"] as const)
+          .filter(m => c.meters[m])
+          .map(m => `${m} ${c.meters[m]!.value}`);
+        return parts.length ? `${c.name}: ${parts.join(", ")}` : "";
+      })
+      .filter(Boolean);
+    if (values.length) {
+      directiveLines.push(`[Relationship Values] These are current and override older tracker blocks. ${values.join("; ")}.`);
+    }
+  }
 
   const promises = promiseDirective(session.meta.promises, session.story.cast.characters, session.story.turn);
   if (promises) directiveLines.push(promises);

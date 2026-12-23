@@ -8,6 +8,8 @@ export interface AiMeterChange {
   meter: "bond" | "spark" | "heat";
   delta: number;
   state: any;
+  /** Use `state` as is, overriding the tracker value recovered for this reply. */
+  absolute?: boolean;
 }
 export interface AiMeterRecord { fp: string; changes: AiMeterChange[] }
 export type AiMeterLog = Record<string, AiMeterRecord[]>;
@@ -45,7 +47,7 @@ export function replayAiMeters(
     );
     if (!char) continue;
     const current = char.meters[change.meter];
-    if (!current || current.value === null) {
+    if (change.absolute || !current || current.value === null) {
       char.meters[change.meter] = { ...change.state };
       continue;
     }

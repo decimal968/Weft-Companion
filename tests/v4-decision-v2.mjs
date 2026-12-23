@@ -281,11 +281,11 @@ await test("Post-turn Decision v2 passes unrevealedSecrets, scores 2 NPCs withou
         return {
           model: "mock-decider-v2",
           answers: {
-            bond_shift: { score: 3 }, // omitted confidence!
-            spark_shift: { score: 2 },
+            bond_shift: { score: 5 }, // omitted confidence!
+            spark_shift: { score: 4 },
             is_milestone: { noul: 0.2 },
-            npc2_bond_shift: { score: 3 }, // second NPC!
-            npc2_spark_shift: { score: 1 },
+            npc2_bond_shift: { score: 5 }, // second NPC!
+            npc2_spark_shift: { score: 3 },
             timer_paid_off: { choice: "s1" }, // Locker 19 key
             audit_godmode: { noul: 0.05 },
             audit_omniscience: { noul: 0.05 },
