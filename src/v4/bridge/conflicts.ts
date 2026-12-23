@@ -199,32 +199,44 @@ export function detectPresetConflicts(
     });
   }
 
-  // 7. Weft v1.4.2 Companion dynamic routing tip / status
+  // 7. Companion routing status. Only presets with movable-module markers can use it safely.
   if (val("companion_route") !== undefined) {
     const routingOn = Number(val("companion_route")) === 1;
-    if (routingOn) {
+    if (routingOn && !snapshot.hasRouteMarkers) {
+      conflicts.push({
+        id: "companion_route_unsupported",
+        severity: "conflict",
+        title: "Companion Routing drops rules on this preset",
+        detail:
+          "This preset omits Intimate Scenes and Social Media when companion_route is on, and Companion can only send a short note in their place. Turn it off, or import Weft Slow Burn v1.4.3.",
+        variableName: "companion_route",
+        currentValue: 1,
+        recommendedValue: 0,
+        fix: makeFix("companion_route", 0),
+      });
+    } else if (routingOn) {
       conflicts.push({
         id: "companion_route_active",
         severity: "info",
         title: "Companion Dynamic Routing active",
         detail:
-          "Intimate Scenes (~2k tok) and Social Media (~1.6k tok) are injected on demand by Weft Companion instead of every turn.",
+          "Intimate Scenes and Social Media are sent in full after chat history, only when the scene calls for them.",
         variableName: "companion_route",
         currentValue: 1,
         recommendedValue: 1,
         fix: null,
       });
-    } else if (config.features.dynamicModuleRouter) {
+    } else if (snapshot.hasRouteMarkers && config.features.dynamicModuleRouter) {
       conflicts.push({
         id: "companion_route_available",
         severity: "info",
-        title: "Save ~3.6k tokens/turn with Companion Routing",
+        title: "Optional: Companion Routing",
         detail:
-          "Enable companion_route to let Weft Companion inject Intimate Scenes and Social Media only when relevant.",
+          "Saves about 2k tokens (depends on your settings) on turns that need neither module. On turns that do, they are sent after history, so they are not prompt-cached.",
         variableName: "companion_route",
         currentValue: 0,
         recommendedValue: 1,
-        fix: makeFix("companion_route", 1),
+        fix: null,
       });
     }
   }

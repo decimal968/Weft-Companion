@@ -4468,7 +4468,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.7.0";
+var COMPANION_VERSION = "4.8.0";
 var COMPANION_THEMES = [
   "nocturne",
   "aurora",
@@ -6661,6 +6661,7 @@ function snapshotFromPresetDTO(preset, source) {
     isWeft: appearsToBeWeft(schema),
     versionHint: extractWeftVersionHint(preset.name),
     hasNpcLives: Boolean(findVariable(schema, "npc_lives")),
+    hasRouteMarkers: JSON.stringify(preset.prompt_order ?? []).includes("<!--wc:move:"),
     schema,
     readings,
     byName,
@@ -6678,6 +6679,7 @@ function emptyPresetSnapshot(error = null) {
     isWeft: false,
     versionHint: null,
     hasNpcLives: false,
+    hasRouteMarkers: false,
     schema: null,
     readings: [],
     byName: {},
@@ -7066,27 +7068,38 @@ function detectPresetConflicts(snapshot, config) {
   }
   if (val("companion_route") !== undefined) {
     const routingOn = Number(val("companion_route")) === 1;
-    if (routingOn) {
+    if (routingOn && !snapshot.hasRouteMarkers) {
+      conflicts.push({
+        id: "companion_route_unsupported",
+        severity: "conflict",
+        title: "Companion Routing drops rules on this preset",
+        detail: "This preset omits Intimate Scenes and Social Media when companion_route is on, and Companion can only send a short note in their place. Turn it off, or import Weft Slow Burn v1.4.3.",
+        variableName: "companion_route",
+        currentValue: 1,
+        recommendedValue: 0,
+        fix: makeFix("companion_route", 0)
+      });
+    } else if (routingOn) {
       conflicts.push({
         id: "companion_route_active",
         severity: "info",
         title: "Companion Dynamic Routing active",
-        detail: "Intimate Scenes (~2k tok) and Social Media (~1.6k tok) are injected on demand by Weft Companion instead of every turn.",
+        detail: "Intimate Scenes and Social Media are sent in full after chat history, only when the scene calls for them.",
         variableName: "companion_route",
         currentValue: 1,
         recommendedValue: 1,
         fix: null
       });
-    } else if (config.features.dynamicModuleRouter) {
+    } else if (snapshot.hasRouteMarkers && config.features.dynamicModuleRouter) {
       conflicts.push({
         id: "companion_route_available",
         severity: "info",
-        title: "Save ~3.6k tokens/turn with Companion Routing",
-        detail: "Enable companion_route to let Weft Companion inject Intimate Scenes and Social Media only when relevant.",
+        title: "Optional: Companion Routing",
+        detail: "Saves about 2k tokens (depends on your settings) on turns that need neither module. On turns that do, they are sent after history, so they are not prompt-cached.",
         variableName: "companion_route",
         currentValue: 0,
         recommendedValue: 1,
-        fix: makeFix("companion_route", 1)
+        fix: null
       });
     }
   }
@@ -7797,6 +7810,12 @@ function rollVerifiedChoice(actionId, kind, randomInt) {
     directive
   };
 }
+function diceCardInstruction(result, theme) {
+  const verdict = result.natural === "critical" ? "nat 20" : result.natural === "fumble" ? "nat 1" : result.outcome === "success" ? "success" : result.outcome === "success_at_cost" ? "success, at a cost" : "fail";
+  const mod = `${result.modifier >= 0 ? "+" : ""}${result.modifier}`;
+  return `Show it as one line right before the prose, filling in the name and the attempt: ` + `<Dice th="${theme}"><who>name</who><act>what they attempt, 3-8 words</act><roll>${result.roll}</roll>` + `<mod>${mod}</mod><dc>${result.dc}</dc><total>${result.total}</total><verdict>${verdict}</verdict></Dice>
+` + `If the tapped action cannot fail at real cost, ignore this roll and write no <Dice> line.`;
+}
 // src/v4/director/factMerge.ts
 var FACT_MERGE_SYSTEM_PROMPT = [
   "You reconcile a roleplay story's tracked entries (lore definitions or foreshadow seeds).",
@@ -7970,6 +7989,95 @@ function promiseDirective(list, cast, turn) {
   return lines.length ? `[Open Promises] Let these weigh on the scene only where it feels natural.
 ${lines.join(`
 `)}` : null;
+}
+
+// src/v4/director/handoff.ts
+var DIRECTOR_SLOT = "\u27E6weft:director\u27E7";
+var SLOT_SOURCE = "\u27E6weft:director\u27E7|\\{\\{\\s*weft_director\\s*\\}\\}";
+var OOC_RE = /^\s*(?:\(\(|[(\[<*_\s]*ooc\b|out[- ]of[- ]character)/i;
+function isOocText(text) {
+  return OOC_RE.test(text);
+}
+function findChoiceTag(text) {
+  let kind = null;
+  for (const match of text.matchAll(/\[roll\s*:\s*([a-z]+)\s*\]/gi))
+    kind = match[1].toLowerCase();
+  return kind;
+}
+function mapText(message, fn) {
+  if (typeof message.content === "string") {
+    const next = fn(message.content);
+    return next === message.content ? message : { ...message, content: next };
+  }
+  if (!Array.isArray(message.content))
+    return message;
+  let changed = false;
+  const parts = message.content.map((part) => {
+    const rec = part;
+    if (!rec || rec.type !== "text" || typeof rec.text !== "string")
+      return part;
+    const next = fn(rec.text);
+    if (next !== rec.text)
+      changed = true;
+    return { ...rec, text: next };
+  });
+  return changed ? { ...message, content: parts } : message;
+}
+function fillDirectorSlot(messages, text) {
+  let index = -1;
+  const out = messages.map((message, i) => {
+    if (isStoredHistory(message))
+      return message;
+    return mapText(message, (body) => body.replace(new RegExp(SLOT_SOURCE, "g"), () => {
+      if (index >= 0)
+        return "";
+      index = i;
+      return text;
+    }));
+  });
+  return index >= 0 ? { messages: out, index } : null;
+}
+function stripDirectorSlot(messages) {
+  return messages.map((message) => isStoredHistory(message) ? message : mapText(message, (body) => body.replace(new RegExp(SLOT_SOURCE, "g"), "")));
+}
+var MARKER_SOURCE = "<!--wc:move:(intimate|social)-->([\\s\\S]*?)<!--/wc:move:\\1-->";
+function extractMovableModules(messages) {
+  const modules = {};
+  const out = messages.map((message) => {
+    if (isStoredHistory(message))
+      return message;
+    return mapText(message, (body) => body.replace(new RegExp(MARKER_SOURCE, "g"), (_all, name, inner) => {
+      const text = inner.trim();
+      if (text)
+        modules[name] = modules[name] ? `${modules[name]}
+
+${text}` : text;
+      return "";
+    }));
+  });
+  return { messages: out, modules };
+}
+function insertAfterHistory(messages, text) {
+  const last = findLastHistoryIndex(messages);
+  const at = last >= 0 ? last + 1 : messages.length;
+  const block = { role: "system", content: text };
+  return [...messages.slice(0, at), block, ...messages.slice(at)];
+}
+var SOCIAL_CUE = /\b(discord|twitter|tweets?|instagram|insta|tumblr|reblogs?|twitch|live ?stream|stories|posts?|posted|dms?)\b|\[\/?(?:dc|ig|tw|tb)[a-z]*\]/i;
+function neededModules(input) {
+  const unsure = !input.sceneMode || input.sceneConfidence !== null && input.sceneConfidence < input.minConfidence;
+  return {
+    intimate: unsure || input.sceneMode === "intimate" || (input.intimacyProbability ?? 0) >= 0.5 || input.intimacyTurnCount > 0,
+    social: unsure || input.sceneMode === "social_media" || SOCIAL_CUE.test(input.recentText)
+  };
+}
+function latestAssistantText(messages) {
+  for (let i = messages.length - 1;i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === "assistant" && isStoredHistory(message))
+      return extractMessageText(message.content);
+  }
+  return "";
 }
 
 // src/v4/director/focus.ts
@@ -8919,10 +9027,6 @@ var SEX_PACE_MIN_TURNS = {
   linger: 6,
   drawn: 10
 };
-function looksLikeOoc(text) {
-  const trimmed = text.trim();
-  return /^(\(\(|ooc\s*:|\[ooc\b|out[- ]of[- ]character)/i.test(trimmed);
-}
 function buildCompactStateLine(session) {
   const world = session.story.world;
   const parts = [];
@@ -8989,7 +9093,7 @@ async function runPreTurnDirector(input) {
   }
   const latestUser = findLatestUserInput(messages);
   const userText = latestUser ? extractMessageText(latestUser.content) : "";
-  if (userText && looksLikeOoc(userText)) {
+  if (userText && isOocText(userText)) {
     return {
       result: { messages },
       skippedReason: "OOC_BYPASS",
@@ -9016,22 +9120,37 @@ async function runPreTurnDirector(input) {
   let diceRoll = null;
   let surpriseSource = null;
   const tap = session.meta.verifiedChoiceTap;
+  const stored = input.storedUser ?? null;
+  const weftOwnsChoiceDice = String(presetVars.dice_mode ?? "off").toLowerCase() === "choices" && config.ownership.dice !== "managed";
+  const companionMayRoll = config.ownership.dice !== "disabled" && !weftOwnsChoiceDice;
+  const chatTagKind = stored ? findChoiceTag(stored.content) : null;
+  const previousRoll = session.meta.lastChoiceRoll ?? null;
   if (tap) {
     const isFresh = Date.now() - tap.tappedAt < 180000;
     const normUser = userText.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, "").trim().toLowerCase();
     const normTap = tap.text.trim().toLowerCase();
     const hasRollTag = new RegExp(`\\[roll\\s*:\\s*${tap.kind}\\s*\\]`, "i").test(userText);
     const matchesTap = hasRollTag || normTap.length > 0 && normUser === normTap;
-    const weftOwnsChoiceDice = String(presetVars.dice_mode ?? "off").toLowerCase() === "choices" && config.ownership.dice !== "managed";
-    if (genType === "normal" && isFresh && matchesTap && config.ownership.dice !== "disabled" && !weftOwnsChoiceDice) {
+    if (genType === "normal" && isFresh && matchesTap && companionMayRoll) {
       diceRoll = rollVerifiedChoice(tap.actionId, tap.kind);
-      if (diceRoll) {
-        directiveLines.push(diceRoll.directive);
-      }
       session.meta.verifiedChoiceTap = null;
     } else if (!isFresh || genType === "normal") {
       session.meta.verifiedChoiceTap = null;
     }
+  }
+  if (!diceRoll && companionMayRoll && stored && chatTagKind && genType !== "continue") {
+    if (previousRoll?.messageId === stored.id && previousRoll.result.kind === chatTagKind) {
+      diceRoll = previousRoll.result;
+    } else if (genType === "normal" && stored.isNewest && (config.ownership.dice === "managed" || config.ownership.dice === "assisted")) {
+      diceRoll = rollVerifiedChoice(`chat:${stored.id}`, chatTagKind);
+    }
+  }
+  if (diceRoll) {
+    if (stored)
+      session.meta.lastChoiceRoll = { messageId: stored.id, result: diceRoll };
+    const theme = String(presetVars.card_theme ?? "");
+    directiveLines.push(theme ? `${diceRoll.directive}
+${diceCardInstruction(diceRoll, theme)}` : diceRoll.directive);
   }
   const historyForRecall = collectStoryHistory(messages, 2, 3200);
   const rawWorldInfoText = extractWorldInfoText(messages, context.activatedWorldInfo);
@@ -9096,6 +9215,13 @@ ${fixes.map((f) => `- ${f.note}`).join(`
 `)}`);
     }
   }
+  const movable = extractMovableModules(messages);
+  const movedTriggers = new Set([
+    ...movable.modules.intimate ? ["intimate"] : [],
+    ...movable.modules.social ? ["social_media"] : []
+  ]);
+  let sceneConfidence = null;
+  let intimacyProbability = null;
   const budgets = effectiveDecisionBudgets(config);
   const canEvaluate = budgets.enablePre && Boolean(host.decisions?.evaluate) && Boolean(userText.trim());
   const turn = session.story.turn + 1;
@@ -9306,8 +9432,10 @@ ${fixes.map((f) => `- ${f.note}`).join(`
         "document"
       ]);
       sceneMode = modeAns?.choice ?? null;
+      sceneConfidence = modeAns?.confidence ?? null;
       const propAns = readNoulAnswer(answers.needs_prop);
       const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
+      intimacyProbability = intimacyAns?.probability ?? null;
       const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
       const pacingAns = readChoiceAnswer(answers.pacing_nudge, ["steady", "linger", "advance", "breather"]);
       const interruptAns = readNoulAnswer(answers.interrupt_now);
@@ -9337,7 +9465,7 @@ ${fixes.map((f) => `- ${f.note}`).join(`
         pickedId: pickedFocusId
       });
       if (config.features.dynamicModuleRouter) {
-        const sorted = [...modules].filter((m) => m.enabled && m.mode === "dynamic" && m.content.trim()).sort((a, b) => b.priority - a.priority);
+        const sorted = [...modules].filter((m) => m.enabled && m.mode === "dynamic" && m.content.trim() && !movedTriggers.has(m.trigger)).sort((a, b) => b.priority - a.priority);
         for (const mod of sorted) {
           const lastUsed = session.meta.moduleCooldowns[mod.id] ?? -999;
           if (turn - lastUsed < mod.cooldownTurns)
@@ -9522,57 +9650,58 @@ ${fixes.map((f) => `- ${f.note}`).join(`
       directiveLines.push(`[Surprise Beat \xB7 ${surpriseSource}] ${SURPRISE_PROMPTS[surpriseSource]}`);
     }
   }
-  if (directiveLines.length === 0) {
-    return {
-      result: { messages },
-      skippedReason: null,
-      isOoc,
-      sceneMode,
-      injectedModules,
-      proposedCooldowns,
-      proposedWorldTickCooldowns,
-      consumedDirectorNoteIds,
-      recalledCount: recalledItems.length,
-      worldTickCount,
-      diceRoll,
-      surpriseSource
-    };
-  }
   const compactState = buildCompactStateLine(session);
-  const blockText = [
-    "[Weft Companion Director]",
-    ...compactState ? [compactState] : [],
-    ...directiveLines
-  ].join(`
-`);
-  session.meta.lastDirectorBlock = {
-    turn,
-    at: new Date().toISOString(),
-    text: blockText
-  };
-  if (config.promptDelivery.delivery === "macros") {
-    return {
-      result: { messages },
-      skippedReason: "MACRO_DELIVERY",
-      isOoc,
-      sceneMode,
-      injectedModules,
-      proposedCooldowns,
-      proposedWorldTickCooldowns,
-      consumedDirectorNoteIds,
-      recalledCount: recalledItems.length,
-      worldTickCount,
-      diceRoll,
-      surpriseSource
-    };
+  const blockText = directiveLines.length ? ["[Weft Companion Director]", ...compactState ? [compactState] : [], ...directiveLines].join(`
+`) : "";
+  if (blockText) {
+    session.meta.lastDirectorBlock = { turn, at: new Date().toISOString(), text: blockText };
   }
-  const insertion = insertDirectorBlock(messages, blockText, config.promptDelivery.placement);
+  let outgoing = movable.messages;
+  let directorMessage = null;
+  if (blockText) {
+    const { delivery, placement } = config.promptDelivery;
+    const untouched = placement.role === "system" && placement.position === "post_history" && placement.depth === 0;
+    const filled = delivery === "macros" || untouched ? fillDirectorSlot(outgoing, blockText) : null;
+    if (filled) {
+      outgoing = filled.messages;
+      directorMessage = outgoing[filled.index];
+    } else if (delivery !== "macros") {
+      const insertion = insertDirectorBlock(outgoing, blockText, placement);
+      outgoing = insertion.messages;
+      if (insertion.inserted && insertion.messageIndex !== null) {
+        directorMessage = outgoing[insertion.messageIndex];
+      }
+    }
+  }
+  outgoing = stripDirectorSlot(outgoing);
+  if (directorMessage && !outgoing.includes(directorMessage))
+    directorMessage = null;
+  let movedMessage = null;
+  const need = neededModules({
+    sceneMode,
+    sceneConfidence,
+    minConfidence: config.thresholds.moduleRoute,
+    intimacyProbability,
+    intimacyTurnCount: session.meta.intimacyTurnCount,
+    recentText: `${userText}
+${latestAssistantText(messages)}`
+  });
+  const movedNames = ["intimate", "social"].filter((name) => need[name] && movable.modules[name]);
+  if (movedNames.length) {
+    const before = new Set(outgoing);
+    outgoing = insertAfterHistory(outgoing, movedNames.map((name) => movable.modules[name]).join(`
+
+`));
+    movedMessage = outgoing.find((m) => !before.has(m)) ?? null;
+    injectedModules.push(...movedNames.map((name) => `preset_${name}`));
+  }
+  const breakdown = [
+    ...movedMessage ? [{ messageIndex: outgoing.indexOf(movedMessage), name: "Weft Routed Modules" }] : [],
+    ...directorMessage ? [{ messageIndex: outgoing.indexOf(directorMessage), name: "Weft Companion Director" }] : []
+  ];
   return {
-    result: {
-      messages: insertion.messages,
-      breakdown: insertion.inserted ? insertion.breakdown.map((b) => ({ messageIndex: b.messageIndex, name: "Weft Companion Director" })) : undefined
-    },
-    skippedReason: null,
+    result: { messages: outgoing, breakdown: breakdown.length ? breakdown : undefined },
+    skippedReason: blockText && !directorMessage && config.promptDelivery.delivery === "macros" ? "MACRO_DELIVERY" : null,
     isOoc,
     sceneMode,
     injectedModules,
@@ -11401,9 +11530,10 @@ function attachWeftV4Backend(host) {
     });
   }
   if (typeof host.registerMacro === "function") {
-    host.registerMacro("weft_state", async (ctx) => {
+    const macro = (name, description, handler) => host.registerMacro({ name, category: "extension:weft_companion", description, volatile: true, handler });
+    macro("weft_state", "Current story clock, place, arc and who is present.", async (ctx) => {
       await store.ready;
-      const id = ctx?.chatId ?? activeChatId;
+      const id = ctx?.env?.chat?.id ?? activeChatId;
       if (!isRealChatId(id))
         return "";
       const session = await store.getSession(id);
@@ -11420,27 +11550,38 @@ function attachWeftV4Backend(host) {
         bits.push(`Present: ${present.join(", ")}`);
       return bits.join(" | ");
     });
-    host.registerMacro("weft_director", async (ctx) => {
+    macro("weft_director", "Slot for the Weft Companion director block.", async () => {
       await store.ready;
-      const cfg = store.getConfig();
-      if (!cfg.enabled || cfg.promptDelivery.delivery !== "macros")
-        return "";
-      const id = ctx?.chatId ?? activeChatId;
-      if (!isRealChatId(id))
-        return "";
-      const session = await store.getSession(id);
-      if (session.meta.lastDirectorBlock?.turn === session.story.turn + 1 && session.meta.lastDirectorBlock.text) {
-        return session.meta.lastDirectorBlock.text;
-      }
-      const preset = getCachedPreset(id);
-      return buildDirectorPreview(session, cfg, preset.byName).text;
+      return store.getConfig().enabled ? DIRECTOR_SLOT : "";
     });
+  }
+  async function readStoredUser(chatId, messageId) {
+    if (!host.chat?.getMessages)
+      return null;
+    try {
+      const list = await host.chat.getMessages(chatId, { tail: 6, includeExtra: false });
+      let at = messageId ? list.findIndex((m) => m.id === messageId) : -1;
+      if (at < 0) {
+        for (let i = list.length - 1;i >= 0; i--) {
+          if (list[i].role === "user") {
+            at = i;
+            break;
+          }
+        }
+      }
+      if (at < 0 || list[at].role !== "user")
+        return null;
+      const isNewest = list.slice(at + 1).every((m) => !String(m.content ?? "").trim());
+      return { id: list[at].id, content: String(list[at].content ?? ""), isNewest };
+    } catch {
+      return null;
+    }
   }
   host.registerInterceptor(async (messages, context) => {
     await store.ready;
     const chatId = context.chatId ?? activeChatId;
     if (!isRealChatId(chatId))
-      return { messages };
+      return { messages: stripDirectorSlot(messages) };
     activeChatId = chatId;
     const session = await store.getSession(chatId);
     const cachedPreset = presetCache.get(chatId);
@@ -11484,7 +11625,8 @@ function attachWeftV4Backend(host) {
       context,
       userId: resolvedUserId,
       worldBookContext: wbCtx,
-      cortexContext: cortexCtx
+      cortexContext: cortexCtx,
+      storedUser: store.getConfig().enabled && store.getConfig().ownership.dice !== "disabled" && (store.getConfig().ownership.dice !== "native" || hadTap || session.meta.lastChoiceRoll) ? await readStoredUser(chatId, lastUser?.sourceMessageId) : null
     });
     lifecycle.attachDirectorOutcome(tx, {
       sceneMode: outcome.sceneMode,
@@ -11501,7 +11643,7 @@ function attachWeftV4Backend(host) {
       }
       pushUpdate(session, resolvedUserId);
     }
-    return outcome.result;
+    return { ...outcome.result, messages: stripDirectorSlot(outcome.result.messages) };
   }, 50);
   subscribe("GENERATION_STARTED", (payload) => {
     lifecycle.attachStarted({

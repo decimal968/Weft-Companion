@@ -271,9 +271,9 @@ await test("dialogueColors emits escaped case-insensitive CSS targeting nested p
   assert.ok(css.includes(deterministicSpeakerColor("c2")));
 });
 
-await test("Weft v1.4.2 Companion preset includes all co-design hooks & stays balanced", async () => {
-  const json = await Bun.file("presets/Weft-Slow-Burn-v1.4.2-companion.json").json();
-  assert.equal(json.presetVersion, "1.4.2");
+await test("Weft v1.4.3 Companion preset includes all co-design hooks & stays balanced", async () => {
+  const json = await Bun.file("presets/Weft-Slow-Burn-v1.4.3-companion.json").json();
+  assert.equal(json.presetVersion, "1.4.3");
   const names = new Set(json.blocks.map(b => b.name));
   assert.ok(names.has("Weft Companion Director"));
   assert.ok(names.has("Weft · Model Errata"));

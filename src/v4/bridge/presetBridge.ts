@@ -34,6 +34,8 @@ export interface ActivePresetSnapshot {
   isWeft: boolean;
   versionHint: string | null;
   hasNpcLives: boolean;
+  /** True when the preset marks its heavy modules as movable (v1.4.3+). */
+  hasRouteMarkers: boolean;
   schema: PresetSchema | null;
   readings: VariableReading[];
   /** Flat convenience lookup by variable name for internal checks. */
@@ -86,6 +88,7 @@ export function snapshotFromPresetDTO(
     isWeft: appearsToBeWeft(schema),
     versionHint: extractWeftVersionHint(preset.name),
     hasNpcLives: Boolean(findVariable(schema, "npc_lives")),
+    hasRouteMarkers: JSON.stringify(preset.prompt_order ?? []).includes("<!--wc:move:"),
     schema,
     readings,
     byName,
@@ -104,6 +107,7 @@ export function emptyPresetSnapshot(error: string | null = null): ActivePresetSn
     isWeft: false,
     versionHint: null,
     hasNpcLives: false,
+    hasRouteMarkers: false,
     schema: null,
     readings: [],
     byName: {},

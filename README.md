@@ -1,10 +1,17 @@
-# Weft Companion v4.7.0
+# Weft Companion v4.8.0
 
 **Think of it like this:** the **Weft Slow Burn** preset is the writer and rulebook. **Weft Companion** is the behind-the-scenes assistant that helps the AI stay consistent, remember old details, keep characters alive offscreen, and catch mistakes—without clogging up your chat.
 
-It runs inside **Lumiverse (Spindle)** and works with **Weft Slow Burn v1.4.2 (Companion)**, **v1.4.1**, and **v1.3.x**.
+It runs inside **Lumiverse (Spindle)** and works with **Weft Slow Burn v1.4.3 (Companion)**, **v1.4.1**, and **v1.3.x**.
 
 ---
+
+## What's new in 4.8.0 (preset v1.4.3)
+
+- **Choice cards in chat now count.** Companion reads the `[roll:kind]` tag from your stored message, so tapping a card in chat rolls (Dice ownership **Managed** or **Assisted**). Regenerate and swipe keep the same roll, and the roll comes with the `<Dice>` card format.
+- **`{{weft_director}}` works.** The macro was not being registered, so the raw text reached the model. It now holds a slot that Companion fills with this turn's notes. With the default placement, Auto Inject uses that slot too.
+- **Companion Routing keeps the full rules.** v1.4.3 marks Intimate Scenes and Social Media; Companion moves their full text after history when needed. It includes them whenever it is unsure, and without Companion they stay in place.
+- **OOC detection matches the preset**, including `(OOC: ...)`.
 
 ## What's new in 4.7.0
 
@@ -39,7 +46,7 @@ Long roleplays usually break in the same ways: the AI forgets a promise from 20 
 - **Keeps the story moving offscreen:** Watches overdue timers, slow-building plot seeds, and characters who haven't appeared in a while—and gives you one-tap options to bring them back in (a text, an arrival, or a hint) so the world doesn't revolve only around the current room.
 - **Catches AI slip-ups:** Spots repeated phrasing/clichés, backward clock jumps, broken dice math, missing trackers, and characters knowing things they shouldn't. Gives you one-tap fixes (**Fix on Next Regen**), optional **Auto-Correct** on the next turn, and a **Repair** button when a reply forgets its `<World_State>` / `<Relations>` block.
 - **Better pacing & slow burn:** Uses a separate small "Decision" AI model (just 1 check before the reply and 1 check after, with smart transient 1-retry) to keep intimacy earned, nudge unspoken relationship meters, trigger grounded surprises, and switch modules on only when the scene calls for them.
-- **Saves tokens with the Weft v1.4.2 preset:** When using the included [`presets/Weft-Slow-Burn-v1.4.2-companion.json`](presets/Weft-Slow-Burn-v1.4.2-companion.json), heavy modules like *Intimate Scenes* (~2,000 tokens) and *Social Media* (~1,600 tokens) only load when needed instead of every single turn, and older tracker blocks get trimmed sooner.
+- **Saves tokens with the Weft v1.4.3 preset:** When using the included [`presets/Weft-Slow-Burn-v1.4.3-companion.json`](presets/Weft-Slow-Burn-v1.4.3-companion.json), heavy modules like *Intimate Scenes* (~2,000 tokens) and *Social Media* (~1,600 tokens) only load when needed instead of every single turn, and older tracker blocks get trimmed sooner.
 - **Tells you immediately if something breaks:** If your Decision model errors out, you get a real error message (API keys hidden), a red **AI err** pill, a red **!** badge on the floating button, and a banner with a **Retest** button—no silent failures.
 
 ---
@@ -61,13 +68,13 @@ The extension opens as a floating, draggable, resizable window over your chat (t
 
 ---
 
-## Using the companion preset (v1.4.2)
+## Using the companion preset (v1.4.3)
 
 You don't *have* to switch presets—Weft Companion works with **Weft Slow Burn v1.4.1** and **v1.3.x** as-is.
 
-If you want the tightest integration, import [`presets/Weft-Slow-Burn-v1.4.2-companion.json`](presets/Weft-Slow-Burn-v1.4.2-companion.json) into Lumiverse. Nothing was removed from v1.4.1; it only adds:
+If you want the tightest integration, import [`presets/Weft-Slow-Burn-v1.4.3-companion.json`](presets/Weft-Slow-Burn-v1.4.3-companion.json) into Lumiverse. Nothing was removed from v1.4.1; it only adds:
 - **Companion Director slot** (`{{weft_director}}`) if you prefer Macro Mode over automatic injection.
-- **Companion Routing (`companion_route`)** so *Intimate Scenes* and *Social Media* are only injected when needed (saves ~3.6k tokens/turn when enabled).
+- **Companion Routing (`companion_route`)** so *Intimate Scenes* and *Social Media* are only injected when needed (saves about 2k tokens on turns that need neither, depending on your settings).
 - **Model Errata (`model_errata`)** optional quick tweaks for Claude, Gemini, DeepSeek, Kimi, or GLM (default: `off`).
 - **Speaker Dialogue Colors (`speaker_tags`)** optional color-coded dialogue per character in chat (display-only; stripped before sending to the AI).
 - **Lower tracker strip depth** (`5 → 2` for World State, `3 → 2` for Relations) to save tokens while keeping the latest example.
@@ -77,7 +84,7 @@ If you want the tightest integration, import [`presets/Weft-Slow-Burn-v1.4.2-com
 ## Quick setup
 
 1. **Install Weft Companion** in Lumiverse using the release package (`spindle.json`, `dist/`, and `defaults/`), or download the built artifact from the **Actions** tab on GitHub.
-2. **Select your Weft preset** (v1.4.2 Companion, v1.4.1, or v1.3.x).
+2. **Select your Weft preset** (v1.4.3 Companion, v1.4.1, or v1.3.x).
 3. Open **Settings → AI**, pick your **Connection** and **Model** for the Decision director, and tap **Test Decision Connection**.
 4. *(Optional)* In **Settings → Preset**, run **Merge & Fix Conflicts** to check that your preset settings line up cleanly with the extension.
 

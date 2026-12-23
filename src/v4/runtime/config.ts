@@ -7,7 +7,7 @@
 import { clamp, isRecord, nonEmptyString, probability } from "../foundation/common";
 import type { MechanicOwnership } from "../engine/meters";
 
-export const COMPANION_VERSION = "4.7.0";
+export const COMPANION_VERSION = "4.8.0";
 
 export const COMPANION_THEMES = [
   "nocturne",

@@ -48,7 +48,17 @@ import {
   type ChatSessionRecord,
 } from "../storage/store";
 
-import { rollVerifiedChoice, type ChoiceRollResult } from "./dice";
+import { diceCardInstruction, rollVerifiedChoice, type ChoiceRollResult } from "./dice";
+import {
+  extractMovableModules,
+  fillDirectorSlot,
+  findChoiceTag,
+  insertAfterHistory,
+  isOocText,
+  latestAssistantText,
+  neededModules,
+  stripDirectorSlot,
+} from "./handoff";
 import {
   buildIntimacyGateCue,
   buildPacingCue,
@@ -89,11 +99,6 @@ const SEX_PACE_MIN_TURNS: Record<string, number> = {
   linger: 6,
   drawn: 10,
 };
-
-function looksLikeOoc(text: string): boolean {
-  const trimmed = text.trim();
-  return /^(\(\(|ooc\s*:|\[ooc\b|out[- ]of[- ]character)/i.test(trimmed);
-}
 
 function buildCompactStateLine(session: ChatSessionRecord): string {
   const world = session.story.world;
@@ -139,6 +144,8 @@ export async function runPreTurnDirector(input: {
   random?: () => number;
   worldBookContext?: { summaryText: string; dedupeText: string } | null;
   cortexContext?: string | null;
+  /** The latest user message as stored, before prompt regexes removed its [roll:] tag. */
+  storedUser?: { id: string; content: string; isNewest: boolean } | null;
 }): Promise<PreTurnOutcome> {
   const { host, session, config, modules, presetVars, messages, context } = input;
   const effectiveUserId =
@@ -184,7 +191,7 @@ export async function runPreTurnDirector(input: {
   const userText = latestUser ? extractMessageText(latestUser.content) : "";
 
   // Deterministic fast OOC bypass
-  if (userText && looksLikeOoc(userText)) {
+  if (userText && isOocText(userText)) {
     return {
       result: { messages },
       skippedReason: "OOC_BYPASS",
@@ -217,33 +224,50 @@ export async function runPreTurnDirector(input: {
   //    - must match the tapped choice's [roll:<kind>] tag or exact normalized text
   //    - never double-roll when Weft's own dice_mode="choices" owns rolls under non-managed ownership
   const tap = session.meta.verifiedChoiceTap;
+  const stored = input.storedUser ?? null;
+  const weftOwnsChoiceDice =
+    String(presetVars.dice_mode ?? "off").toLowerCase() === "choices" &&
+    config.ownership.dice !== "managed";
+  const companionMayRoll = config.ownership.dice !== "disabled" && !weftOwnsChoiceDice;
+  const chatTagKind = stored ? findChoiceTag(stored.content) : null;
+  const previousRoll = session.meta.lastChoiceRoll ?? null;
+
   if (tap) {
     const isFresh = Date.now() - tap.tappedAt < 180_000;
     const normUser = userText.replace(/\s*\[roll\s*:\s*[a-z_]+\s*\]/gi, "").trim().toLowerCase();
     const normTap = tap.text.trim().toLowerCase();
     const hasRollTag = new RegExp(`\\[roll\\s*:\\s*${tap.kind}\\s*\\]`, "i").test(userText);
     const matchesTap = hasRollTag || (normTap.length > 0 && normUser === normTap);
-    const weftOwnsChoiceDice =
-      String(presetVars.dice_mode ?? "off").toLowerCase() === "choices" &&
-      config.ownership.dice !== "managed";
 
-    if (
-      genType === "normal" &&
-      isFresh &&
-      matchesTap &&
-      config.ownership.dice !== "disabled" &&
-      !weftOwnsChoiceDice
-    ) {
+    if (genType === "normal" && isFresh && matchesTap && companionMayRoll) {
       diceRoll = rollVerifiedChoice(tap.actionId, tap.kind);
-      if (diceRoll) {
-        directiveLines.push(diceRoll.directive);
-      }
       // Consume one-shot tap so a retry/regenerate never double-rolls
       session.meta.verifiedChoiceTap = null;
     } else if (!isFresh || genType === "normal") {
       // Clear stale or mismatched tap so it never fires on a later typed message
       session.meta.verifiedChoiceTap = null;
     }
+  }
+
+  // Choice cards in chat send through Lumiverse itself, so the tag is the only trace of the tap
+  if (!diceRoll && companionMayRoll && stored && chatTagKind && genType !== "continue") {
+    if (previousRoll?.messageId === stored.id && previousRoll.result.kind === chatTagKind) {
+      diceRoll = previousRoll.result;
+    } else if (
+      genType === "normal" &&
+      stored.isNewest &&
+      (config.ownership.dice === "managed" || config.ownership.dice === "assisted")
+    ) {
+      diceRoll = rollVerifiedChoice(`chat:${stored.id}`, chatTagKind);
+    }
+  }
+
+  if (diceRoll) {
+    if (stored) session.meta.lastChoiceRoll = { messageId: stored.id, result: diceRoll };
+    const theme = String(presetVars.card_theme ?? "");
+    directiveLines.push(
+      theme ? `${diceRoll.directive}\n${diceCardInstruction(diceRoll, theme)}` : diceRoll.directive,
+    );
   }
 
   // 1b. Gather Contextual Memory Recall candidates (zero-permission dedup vs recent history & World Info)
@@ -319,6 +343,15 @@ export async function runPreTurnDirector(input: {
       directiveLines.push(`[Auto-Correction · This Turn Only]\n${fixes.map(f => `- ${f.note}`).join("\n")}`);
     }
   }
+
+  // Modules the preset marked as movable (companion_route on)
+  const movable = extractMovableModules(messages);
+  const movedTriggers = new Set<string>([
+    ...(movable.modules.intimate ? ["intimate"] : []),
+    ...(movable.modules.social ? ["social_media"] : []),
+  ]);
+  let sceneConfidence: number | null = null;
+  let intimacyProbability: number | null = null;
 
   // 2. Single batched Decision evaluation (optional, budgeted, AbortSignal safe)
   const budgets = effectiveDecisionBudgets(config);
@@ -572,9 +605,11 @@ export async function runPreTurnDirector(input: {
         "document",
       ]);
       sceneMode = modeAns?.choice ?? null;
+      sceneConfidence = modeAns?.confidence ?? null;
 
       const propAns = readNoulAnswer(answers.needs_prop);
       const intimacyAns = readNoulAnswer(answers.pushing_intimacy);
+      intimacyProbability = intimacyAns?.probability ?? null;
       const timerAns = readNoulAnswer(answers.fire_timer_or_seed);
       const pacingAns = readChoiceAnswer(answers.pacing_nudge, ["steady", "linger", "advance", "breather"]);
       const interruptAns = readNoulAnswer(answers.interrupt_now);
@@ -609,7 +644,8 @@ export async function runPreTurnDirector(input: {
       // Cooldowns are returned as proposals and only committed on successful GENERATION_ENDED.
       if (config.features.dynamicModuleRouter) {
         const sorted = [...modules]
-          .filter(m => m.enabled && m.mode === "dynamic" && m.content.trim())
+          // A moved module carries its full rules, so the short stub for it is redundant
+          .filter(m => m.enabled && m.mode === "dynamic" && m.content.trim() && !movedTriggers.has(m.trigger))
           .sort((a, b) => b.priority - a.priority);
 
         for (const mod of sorted) {
@@ -851,66 +887,63 @@ export async function runPreTurnDirector(input: {
     }
   }
 
-  if (directiveLines.length === 0) {
-    return {
-      result: { messages },
-      skippedReason: null,
-      isOoc,
-      sceneMode,
-      injectedModules,
-      proposedCooldowns,
-      proposedWorldTickCooldowns,
-      consumedDirectorNoteIds,
-      recalledCount: recalledItems.length,
-      worldTickCount,
-      diceRoll,
-      surpriseSource,
-    };
-  }
-
   const compactState = buildCompactStateLine(session);
-  const blockText = [
-    "[Weft Companion Director]",
-    ...(compactState ? [compactState] : []),
-    ...directiveLines,
-  ].join("\n");
-
-  session.meta.lastDirectorBlock = {
-    turn,
-    at: new Date().toISOString(),
-    text: blockText,
-  };
-
-  if (config.promptDelivery.delivery === "macros") {
-    return {
-      result: { messages },
-      skippedReason: "MACRO_DELIVERY",
-      isOoc,
-      sceneMode,
-      injectedModules,
-      proposedCooldowns,
-      proposedWorldTickCooldowns,
-      consumedDirectorNoteIds,
-      recalledCount: recalledItems.length,
-      worldTickCount,
-      diceRoll,
-      surpriseSource,
-    };
+  const blockText = directiveLines.length
+    ? ["[Weft Companion Director]", ...(compactState ? [compactState] : []), ...directiveLines].join("\n")
+    : "";
+  if (blockText) {
+    session.meta.lastDirectorBlock = { turn, at: new Date().toISOString(), text: blockText };
   }
 
-  const insertion = insertDirectorBlock(
-    messages,
-    blockText,
-    config.promptDelivery.placement,
-  );
+  let outgoing = movable.messages as SpindleLlmMessage[];
+  let directorMessage: SpindleLlmMessage | null = null;
+
+  if (blockText) {
+    // Use the preset's slot in Macro Mode, and also when the placement was never customised
+    const { delivery, placement } = config.promptDelivery;
+    const untouched =
+      placement.role === "system" && placement.position === "post_history" && placement.depth === 0;
+    const filled = delivery === "macros" || untouched ? fillDirectorSlot(outgoing, blockText) : null;
+    if (filled) {
+      outgoing = filled.messages;
+      directorMessage = outgoing[filled.index];
+    } else if (delivery !== "macros") {
+      const insertion = insertDirectorBlock(outgoing, blockText, placement);
+      outgoing = insertion.messages as SpindleLlmMessage[];
+      if (insertion.inserted && insertion.messageIndex !== null) {
+        directorMessage = outgoing[insertion.messageIndex];
+      }
+    }
+  }
+  outgoing = stripDirectorSlot(outgoing);
+  if (directorMessage && !outgoing.includes(directorMessage)) directorMessage = null;
+
+  let movedMessage: SpindleLlmMessage | null = null;
+  const need = neededModules({
+    sceneMode,
+    sceneConfidence,
+    minConfidence: config.thresholds.moduleRoute,
+    intimacyProbability,
+    intimacyTurnCount: session.meta.intimacyTurnCount,
+    recentText: `${userText}\n${latestAssistantText(messages)}`,
+  });
+  const movedNames = (["intimate", "social"] as const).filter(name => need[name] && movable.modules[name]);
+  if (movedNames.length) {
+    const before = new Set(outgoing);
+    outgoing = insertAfterHistory(outgoing, movedNames.map(name => movable.modules[name]).join("\n\n"));
+    movedMessage = outgoing.find(m => !before.has(m)) ?? null;
+    injectedModules.push(...movedNames.map(name => `preset_${name}`));
+  }
+
+  const breakdown = [
+    ...(movedMessage ? [{ messageIndex: outgoing.indexOf(movedMessage), name: "Weft Routed Modules" }] : []),
+    ...(directorMessage ? [{ messageIndex: outgoing.indexOf(directorMessage), name: "Weft Companion Director" }] : []),
+  ];
+
   return {
-    result: {
-      messages: insertion.messages as SpindleLlmMessage[],
-      breakdown: insertion.inserted
-        ? insertion.breakdown.map(b => ({ messageIndex: b.messageIndex, name: "Weft Companion Director" }))
-        : undefined,
-    },
-    skippedReason: null,
+    result: { messages: outgoing, breakdown: breakdown.length ? breakdown : undefined },
+    // Macro Mode with no slot in the preset means nothing was placed
+    skippedReason: blockText && !directorMessage && config.promptDelivery.delivery === "macros" ? "MACRO_DELIVERY" : null,
     isOoc,
     sceneMode,
     injectedModules,

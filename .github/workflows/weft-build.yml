@@ -133,6 +133,9 @@ jobs:
       - name: Weft v4 knowledge map and meter replay tests
         run: bun tests/v4-knowledge.mjs
 
+      - name: Weft v4 preset handoff tests
+        run: bun tests/v4-handoff.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

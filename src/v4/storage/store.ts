@@ -87,6 +87,8 @@ export interface ChatRuntimeMeta {
     tappedAt: number;
   } | null;
   directorQueue: DirectorNote[];
+  /** The roll made for one user message, so a regenerate or swipe keeps the same result. */
+  lastChoiceRoll?: { messageId: string; result: import("../director/dice").ChoiceRollResult } | null;
   lastRecall: LastRecallSummary | null;
   recallLog?: RecallLogEntry[];
   lastDirectorBlock?: { turn: number; at: string; text: string } | null;

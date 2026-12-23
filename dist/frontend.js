@@ -3518,7 +3518,7 @@ function renderMore(state, ui) {
                          <span class="wc-mono" style="color:var(--wc-accent-text)">{{weft_director}}</span>
                          <button class="wc-btn xs" data-action="copy_director_macro" type="button">${ICONS.copy} Copy</button>
                        </div>
-                       <div class="wc-group-row-sub">Place once in your preset. Automatic injection is paused while macro mode is active.</div>
+                       <div class="wc-group-row-sub">Place once in your preset (v1.4.3 already has it). The director block is written into that spot; without it, nothing is sent.</div>
                      </div>` : `<div class="wc-stack-sm">
                        <div class="wc-row-between">
                          <span class="wc-group-row-sub">Role</span>
@@ -3835,7 +3835,7 @@ function renderGuide(ui) {
             <span class="wc-guide-num">1</span>
             <div class="wc-guide-copy">
               <strong>Select your Weft preset</strong>
-              <span class="wc-mute">Works with v1.4.2 (Companion), v1.4.1, and v1.3.x.</span>
+              <span class="wc-mute">Works with v1.4.3 (Companion), v1.4.1, and v1.3.x.</span>
             </div>
           </div>
           <div class="wc-guide-item">
@@ -3955,13 +3955,13 @@ function renderGuide(ui) {
       <div class="wc-fold-body" style="padding-top:8px">
         <div class="wc-subtle">
           Works with <strong>Weft Slow Burn v1.4.1</strong> and <strong>v1.3.x</strong> out of the box.
-          With the included <strong>v1.4.2 (Companion)</strong> preset, nothing was removed &mdash; it adds:
+          With the included <strong>v1.4.3 (Companion)</strong> preset, nothing was removed &mdash; it adds:
         </div>
         <div class="wc-guide-list">
           <div class="wc-guide-item">
             <div class="wc-guide-copy">
               <strong>Companion Routing (token saver)</strong>
-              <span class="wc-mute">Turn on <code>companion_route</code> to inject Intimate Scenes (~2k tok) and Social Media (~1.6k tok) only when needed instead of every turn.</span>
+              <span class="wc-mute">With the v1.4.3 preset, <code>companion_route</code> sends the full Intimate Scenes and Social Media rules only when the scene needs them. If Companion is off, the preset still sends both.</span>
             </div>
           </div>
           <div class="wc-guide-item">

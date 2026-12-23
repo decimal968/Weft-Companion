@@ -64,6 +64,23 @@ export function rollVerifiedChoice(
   };
 }
 
+/** The preset gates its own dice rules off when Companion rolls, so the card format travels with the result. */
+export function diceCardInstruction(result: ChoiceRollResult, theme: string): string {
+  const verdict =
+    result.natural === "critical" ? "nat 20"
+    : result.natural === "fumble" ? "nat 1"
+    : result.outcome === "success" ? "success"
+    : result.outcome === "success_at_cost" ? "success, at a cost"
+    : "fail";
+  const mod = `${result.modifier >= 0 ? "+" : ""}${result.modifier}`;
+  return (
+    `Show it as one line right before the prose, filling in the name and the attempt: ` +
+    `<Dice th="${theme}"><who>name</who><act>what they attempt, 3-8 words</act><roll>${result.roll}</roll>` +
+    `<mod>${mod}</mod><dc>${result.dc}</dc><total>${result.total}</total><verdict>${verdict}</verdict></Dice>\n` +
+    `If the tapped action cannot fail at real cost, ignore this roll and write no <Dice> line.`
+  );
+}
+
 export function formatDiceTag(kind: string): string {
   return `[roll:${kind.trim().toLowerCase()}]`;
 }

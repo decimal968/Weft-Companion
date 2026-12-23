@@ -51,6 +51,7 @@ import {
   createDefaultConfig,
   createDefaultModules,
   type SpindleBackendHost,
+  type SpindleMacroContext,
   type SpindleChatMessage,
 } from "./runtime";
 
@@ -120,6 +121,7 @@ import {
   type WorldBookSummary,
   type WorldPulseItem,
 } from "./director";
+import { DIRECTOR_SLOT, stripDirectorSlot } from "./director/handoff";
 
 export interface CortexStatusState {
   supported: boolean;
@@ -874,9 +876,12 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
 
   // Optional compact macro
   if (typeof host.registerMacro === "function") {
-    host.registerMacro("weft_state", async ctx => {
+    const macro = (name: string, description: string, handler: (ctx?: SpindleMacroContext) => Promise<string>) =>
+      host.registerMacro!({ name, category: "extension:weft_companion", description, volatile: true, handler });
+
+    macro("weft_state", "Current story clock, place, arc and who is present.", async ctx => {
       await store.ready;
-      const id = ctx?.chatId ?? activeChatId;
+      const id = ctx?.env?.chat?.id ?? activeChatId;
       if (!isRealChatId(id)) return "";
       const session = await store.getSession(id);
       const w = session.story.world;
@@ -888,26 +893,41 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       if (present.length) bits.push(`Present: ${present.join(", ")}`);
       return bits.join(" | ");
     });
-    host.registerMacro("weft_director", async ctx => {
+    // Resolved while the prompt is assembled, before this turn's decisions exist: hold the place only
+    macro("weft_director", "Slot for the Weft Companion director block.", async () => {
       await store.ready;
-      const cfg = store.getConfig();
-      if (!cfg.enabled || cfg.promptDelivery.delivery !== "macros") return "";
-      const id = ctx?.chatId ?? activeChatId;
-      if (!isRealChatId(id)) return "";
-      const session = await store.getSession(id);
-      if (session.meta.lastDirectorBlock?.turn === session.story.turn + 1 && session.meta.lastDirectorBlock.text) {
-        return session.meta.lastDirectorBlock.text;
-      }
-      const preset = getCachedPreset(id);
-      return buildDirectorPreview(session, cfg, preset.byName).text;
+      return store.getConfig().enabled ? DIRECTOR_SLOT : "";
     });
+  }
+
+  /** The latest user message exactly as stored, and whether nothing has answered it yet. */
+  async function readStoredUser(chatId: string, messageId?: string) {
+    if (!host.chat?.getMessages) return null;
+    try {
+      const list = await host.chat.getMessages(chatId, { tail: 6, includeExtra: false });
+      let at = messageId ? list.findIndex(m => m.id === messageId) : -1;
+      if (at < 0) {
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i].role === "user") {
+            at = i;
+            break;
+          }
+        }
+      }
+      if (at < 0 || list[at].role !== "user") return null;
+      // An empty assistant row may already exist for the reply being generated
+      const isNewest = list.slice(at + 1).every(m => !String(m.content ?? "").trim());
+      return { id: list[at].id, content: String(list[at].content ?? ""), isNewest };
+    } catch {
+      return null;
+    }
   }
 
   // Cache-safe pre-turn interceptor
   host.registerInterceptor(async (messages, context) => {
     await store.ready;
     const chatId = context.chatId ?? activeChatId;
-    if (!isRealChatId(chatId)) return { messages };
+    if (!isRealChatId(chatId)) return { messages: stripDirectorSlot(messages) };
     activeChatId = chatId;
 
     const session = await store.getSession(chatId);
@@ -964,6 +984,13 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       userId: resolvedUserId,
       worldBookContext: wbCtx,
       cortexContext: cortexCtx,
+      // Only read the chat when a choice roll could apply to this turn
+      storedUser:
+        store.getConfig().enabled &&
+        store.getConfig().ownership.dice !== "disabled" &&
+        (store.getConfig().ownership.dice !== "native" || hadTap || session.meta.lastChoiceRoll)
+          ? await readStoredUser(chatId, lastUser?.sourceMessageId)
+          : null,
     });
 
     lifecycle.attachDirectorOutcome(tx, {
@@ -1004,7 +1031,8 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
       pushUpdate(session, resolvedUserId);
     }
 
-    return outcome.result;
+    // Paths that skip the director (OOC, disabled, quiet) must not send the raw slot
+    return { ...outcome.result, messages: stripDirectorSlot(outcome.result.messages) };
   }, 50);
 
   // Generation lifecycle events

@@ -39,6 +39,10 @@ export interface SpindleLlmMessage {
   [key: string]: unknown;
 }
 
+export interface SpindleMacroContext {
+  env?: { chat?: { id?: string } };
+}
+
 export interface SpindleChatMessage {
   id: string;
   role: "system" | "user" | "assistant";
@@ -229,7 +233,10 @@ export interface SpindleBackendHost {
     ): Promise<SpindlePresetDTO>;
   };
   chat?: {
-    getMessages(chatId: string): Promise<SpindleChatMessage[]>;
+    getMessages(
+      chatId: string,
+      options?: { tail?: number; includeExtra?: boolean },
+    ): Promise<SpindleChatMessage[]>;
     updateMessage?(chatId: string, messageId: string, patch: Partial<SpindleChatMessage>, userId?: string): Promise<unknown>;
   };
   chats?: {
@@ -323,10 +330,13 @@ export interface SpindleBackendHost {
     ) => Promise<SpindleLlmMessage[] | SpindleInterceptorResult> | SpindleLlmMessage[] | SpindleInterceptorResult,
     options?: number | { priority?: number; required?: boolean; match?: Record<string, unknown> },
   ): void;
-  registerMacro?(
-    name: string,
-    handler: (ctx?: { chatId?: string }) => Promise<string> | string,
-  ): void;
+  registerMacro?(definition: {
+    name: string;
+    category: string;
+    description: string;
+    volatile?: boolean;
+    handler: (ctx?: SpindleMacroContext) => Promise<string> | string;
+  }): void;
   registerMessageContentProcessor?(
     handler: (content: string, ctx?: { role?: string }) => Promise<string> | string,
   ): void;

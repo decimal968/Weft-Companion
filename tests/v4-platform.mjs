@@ -241,7 +241,7 @@ await test("backend preview_prompt & weft_director macro work end-to-end", async
       async setJson(path, val) { mem.set(path, val); },
     },
     registerInterceptor() {},
-    registerMacro(name, fn) { macros.set(name, fn); },
+    registerMacro(def) { macros.set(def.name, def.handler); },
     sendToFrontend(payload) { sent.push(payload); },
     onFrontendMessage(fn) { onMsg = fn; },
   };
