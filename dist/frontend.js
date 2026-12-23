@@ -2375,6 +2375,34 @@ function resolveActiveDecisionInfo(state) {
   const modelsForActive = effectiveConn && catalog.modelsConnectionId === effectiveConn.id ? catalog.models : cfgId && catalog.modelsConnectionId === cfgId ? catalog.models : [];
   return { defaultConn, selectedConn, effectiveConn, savedConnMissing, modelsForActive };
 }
+function renderGeminiConnections(state, ui) {
+  const own = (state.decisionCatalog?.connections ?? []).filter((c) => c.id.startsWith("gemini:"));
+  const form = (c) => {
+    const key = c ? c.id.slice("gemini:".length) : "new";
+    const section = `gemini_${key}`;
+    const field = (name, label, value, placeholder, type = "text") => `<input class="wc-input" id="wc-gemini-${key}-${name}" data-draft type="${type}" autocomplete="off" value="${esc(value)}" placeholder="${esc(placeholder)}" aria-label="${esc(label)}" />`;
+    return `
+      <details data-section="${esc(section)}"${ui.openSections.has(section) ? " open" : ""}>
+        <summary class="wc-link-btn" style="list-style:none">${c ? `Edit ${esc(c.name)}` : "Add Gemini connection"}</summary>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+          ${field("name", "Connection name", c?.name ?? "", "Name, e.g. Gemini")}
+          ${field("apiKey", "Gemini API key", "", c?.hasApiKey ? "API key saved (blank keeps it)" : "Gemini API key", "password")}
+          ${field("model", "Default model", c?.model ?? "", "Model (gemini-decision-1)")}
+          ${field("apiUrl", "API URL", c?.apiUrl ?? "", "API URL (blank = Google)")}
+          <div class="wc-nowrap">
+            <button class="wc-btn sm" data-action="save_gemini_connection" data-key="${esc(key)}" type="button">Save</button>
+            ${c ? `<button class="wc-btn ghost sm" data-action="delete_gemini_connection" data-key="${esc(key)}" type="button">Delete</button>` : ""}
+          </div>
+        </div>
+      </details>`;
+  };
+  return `
+    <div class="wc-group-row col" style="gap:8px">
+      <span class="wc-group-row-title">Gemini connections</span>
+      ${own.map((c) => form(c)).join("")}
+      ${form()}
+    </div>`;
+}
 function renderDecisionSetup(state, ui) {
   const cfg = state.config;
   const busy = (id) => ui.busyActions.has(id) ? ` disabled aria-busy="true"` : "";
@@ -2460,6 +2488,8 @@ function renderDecisionSetup(state, ui) {
         </div>
       </details>
     </div>
+
+    ${renderGeminiConnections(state, ui)}
 
     <div class="wc-group-row col" style="gap:8px">
       <div class="wc-row" style="justify-content:space-between">
@@ -4608,7 +4638,7 @@ ${buildV4Styles()}`;
     const drafts = DRAFT_INPUT_IDS.map((id) => {
       const el = this.bodyEl.querySelector(`#${id}`);
       return [id, el?.value ?? ""];
-    }).filter(([, value]) => value !== "");
+    }).concat(Array.from(this.bodyEl.querySelectorAll?.("input[data-draft]") ?? [], (el) => [el.id, el.value])).filter(([, value]) => value !== "");
     if (!this.state) {
       this.bodyEl.innerHTML = `<div class="wc-tile wc-empty"><div class="wc-story">Threading the loom…</div><div class="wc-mute">Connecting to the Lumiverse backend.</div></div>`;
       return;
@@ -5379,6 +5409,45 @@ ${text}` : text, { at: "end" });
         this.ui.decisionTestOk = null;
         this.renderBody();
         this.send({ type: "test_decision" });
+        return;
+      case "save_gemini_connection": {
+        const key = target.dataset.key ?? "new";
+        const input = (name) => this.bodyEl.querySelector(`#wc-gemini-${key}-${name}`);
+        const value = (name) => input(name)?.value.trim() ?? "";
+        const url = value("apiUrl");
+        if (!value("name") || key === "new" && !value("apiKey")) {
+          this.showToast("error", "A name and API key are required.");
+          return;
+        }
+        if (url && !/^https?:\/\//i.test(url)) {
+          this.showToast("error", "API URL must start with http:// or https://");
+          return;
+        }
+        this.send({
+          type: "save_gemini_connection",
+          connection: {
+            id: key === "new" ? undefined : `gemini:${key}`,
+            name: value("name"),
+            apiKey: value("apiKey"),
+            model: value("model"),
+            apiUrl: url
+          }
+        });
+        for (const name of ["name", "apiKey", "model", "apiUrl"]) {
+          const el = input(name);
+          if (el)
+            el.value = "";
+        }
+        this.ui.openSections.delete(`gemini_${key}`);
+        return;
+      }
+      case "delete_gemini_connection":
+        if (target.dataset.armed !== "1") {
+          target.dataset.armed = "1";
+          target.textContent = "Tap again to delete";
+          return;
+        }
+        this.send({ type: "delete_gemini_connection", id: `gemini:${target.dataset.key}` });
         return;
       case "refresh_decision_connections":
         if (!this.markBusy("refresh_decision_connections"))

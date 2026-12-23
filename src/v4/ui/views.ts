@@ -151,6 +151,36 @@ function resolveActiveDecisionInfo(state: BackendStatePayload): {
   return { defaultConn, selectedConn, effectiveConn, savedConnMissing, modelsForActive };
 }
 
+function renderGeminiConnections(state: BackendStatePayload, ui: UiLocalState): string {
+  const own = (state.decisionCatalog?.connections ?? []).filter(c => c.id.startsWith("gemini:"));
+  const form = (c?: (typeof own)[number]) => {
+    const key = c ? c.id.slice("gemini:".length) : "new";
+    const section = `gemini_${key}`;
+    const field = (name: string, label: string, value: string, placeholder: string, type = "text") =>
+      `<input class="wc-input" id="wc-gemini-${key}-${name}" data-draft type="${type}" autocomplete="off" value="${esc(value)}" placeholder="${esc(placeholder)}" aria-label="${esc(label)}" />`;
+    return `
+      <details data-section="${esc(section)}"${ui.openSections.has(section) ? " open" : ""}>
+        <summary class="wc-link-btn" style="list-style:none">${c ? `Edit ${esc(c.name)}` : "Add Gemini connection"}</summary>
+        <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
+          ${field("name", "Connection name", c?.name ?? "", "Name, e.g. Gemini")}
+          ${field("apiKey", "Gemini API key", "", c?.hasApiKey ? "API key saved (blank keeps it)" : "Gemini API key", "password")}
+          ${field("model", "Default model", c?.model ?? "", "Model (gemini-decision-1)")}
+          ${field("apiUrl", "API URL", c?.apiUrl ?? "", "API URL (blank = Google)")}
+          <div class="wc-nowrap">
+            <button class="wc-btn sm" data-action="save_gemini_connection" data-key="${esc(key)}" type="button">Save</button>
+            ${c ? `<button class="wc-btn ghost sm" data-action="delete_gemini_connection" data-key="${esc(key)}" type="button">Delete</button>` : ""}
+          </div>
+        </div>
+      </details>`;
+  };
+  return `
+    <div class="wc-group-row col" style="gap:8px">
+      <span class="wc-group-row-title">Gemini connections</span>
+      ${own.map(c => form(c)).join("")}
+      ${form()}
+    </div>`;
+}
+
 function renderDecisionSetup(state: BackendStatePayload, ui: UiLocalState): string {
   const cfg = state.config;
   const busy = (id: string) => (ui.busyActions.has(id) ? ` disabled aria-busy="true"` : "");
@@ -265,6 +295,8 @@ function renderDecisionSetup(state: BackendStatePayload, ui: UiLocalState): stri
         </div>
       </details>
     </div>
+
+    ${renderGeminiConnections(state, ui)}
 
     <div class="wc-group-row col" style="gap:8px">
       <div class="wc-row" style="justify-content:space-between">

@@ -8,6 +8,7 @@
   "description": "Weft Companion v4 for Weft Slow Burn v1.4.1 (and v1.3.x): deterministic story memory engine, cache-safe Decision Director, two-way preset bridge, conflict merge, and the loom UI.",
   "permissions": [
     "decisions",
+    "cors_proxy",
     "interceptor",
     "chat_mutation",
     "presets",

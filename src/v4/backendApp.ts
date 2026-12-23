@@ -6,6 +6,7 @@
  * testable outside the live host.
  */
 
+import { withGeminiDecisions } from "./foundation/geminiDecisions";
 import { runQuietGeneration } from "./foundation/async";
 import { diffStories } from "./engine/storyDiff";
 import { cycleState } from "./engine/knowledge";
@@ -152,6 +153,7 @@ export interface DecisionConnectionSummary {
   model: string;
   isDefault: boolean;
   hasApiKey: boolean | null;
+  apiUrl?: string;
 }
 
 export interface DecisionModelOption {
@@ -296,6 +298,7 @@ function normalizeDecisionConnections(raw: unknown): DecisionConnectionSummary[]
       model: typeof rec.model === "string" ? rec.model.trim() : "",
       isDefault,
       hasApiKey: hasKeyRaw,
+      ...(typeof rec.api_url === "string" ? { apiUrl: rec.api_url } : {}),
     });
   }
   return out;
@@ -362,7 +365,8 @@ function healWeftXmlSafe(content: string): string {
   return out;
 }
 
-export function attachWeftV4Backend(host: SpindleBackendHost) {
+export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
+  const { host, gemini } = withGeminiDecisions(rawHost);
   const lifecycle = new GenerationLifecycleTracker();
   const diagnostics = new Diagnostics(60);
   const store = new WeftV4Store(host.storage, {
@@ -1452,6 +1456,42 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
             catalog.connections[0]?.id ||
             "";
           await refreshDecisionModels(effectiveUserId, targetConn, catalog);
+        }
+        pushUpdate(await getSessionOrPreview(chatId), userId);
+        return;
+      }
+
+      case "save_gemini_connection":
+      case "delete_gemini_connection": {
+        try {
+          if (!gemini) throw new Error("This Lumiverse version lacks the CORS proxy or secure enclave.");
+          const cfg = store.getConfig();
+          let selected = cfg.decisionConnectionId;
+          let model = cfg.decisionModel;
+          if (type === "save_gemini_connection") {
+            const input = (payload.connection ?? {}) as Record<string, unknown>;
+            const id = await gemini.save(input, effectiveUserId);
+            // A new connection is selected; editing the selected one drops the model override.
+            if (!input.id || id === selected) {
+              selected = id;
+              model = "";
+            }
+          } else {
+            const id = String(payload.id ?? "");
+            await gemini.remove(id, effectiveUserId);
+            if (id === selected) {
+              selected = "";
+              model = "";
+            }
+          }
+          await store.saveConfig({ ...cfg, decisionConnectionId: selected, decisionModel: model });
+          await refreshDecisionCatalog(effectiveUserId);
+          host.sendToFrontend(
+            { type: "toast", level: "ok", text: type === "save_gemini_connection" ? "Gemini connection saved." : "Gemini connection deleted." },
+            userId,
+          );
+        } catch (err) {
+          host.sendToFrontend({ type: "toast", level: "error", text: sanitizeErrorMessage(err) }, userId);
         }
         pushUpdate(await getSessionOrPreview(chatId), userId);
         return;

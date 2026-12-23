@@ -424,10 +424,14 @@ export class WeftJournalShell {
         ? activeEl.selectionStart
         : null;
     const activeId = activeEl?.id ?? "";
-    const drafts = DRAFT_INPUT_IDS.map(id => {
+    const drafts = DRAFT_INPUT_IDS.map((id): readonly [string, string] => {
       const el = this.bodyEl.querySelector<HTMLInputElement>(`#${id}`);
       return [id, el?.value ?? ""] as const;
-    }).filter(([, value]) => value !== "");
+    })
+      .concat(
+        Array.from(this.bodyEl.querySelectorAll?.<HTMLInputElement>("input[data-draft]") ?? [], el => [el.id, el.value] as const),
+      )
+      .filter(([, value]) => value !== "");
 
     if (!this.state) {
       this.bodyEl.innerHTML = `<div class="wc-tile wc-empty"><div class="wc-story">Threading the loom…</div><div class="wc-mute">Connecting to the Lumiverse backend.</div></div>`;
@@ -1221,6 +1225,47 @@ export class WeftJournalShell {
         this.ui.decisionTestOk = null;
         this.renderBody();
         this.send({ type: "test_decision" });
+        return;
+
+      case "save_gemini_connection": {
+        const key = target.dataset.key ?? "new";
+        const input = (name: string) => this.bodyEl.querySelector<HTMLInputElement>(`#wc-gemini-${key}-${name}`);
+        const value = (name: string) => input(name)?.value.trim() ?? "";
+        // Check before clearing, so a rejected form keeps what was typed.
+        const url = value("apiUrl");
+        if (!value("name") || (key === "new" && !value("apiKey"))) {
+          this.showToast("error", "A name and API key are required.");
+          return;
+        }
+        if (url && !/^https?:\/\//i.test(url)) {
+          this.showToast("error", "API URL must start with http:// or https://");
+          return;
+        }
+        this.send({
+          type: "save_gemini_connection",
+          connection: {
+            id: key === "new" ? undefined : `gemini:${key}`,
+            name: value("name"),
+            apiKey: value("apiKey"),
+            model: value("model"),
+            apiUrl: url,
+          },
+        });
+        for (const name of ["name", "apiKey", "model", "apiUrl"]) {
+          const el = input(name);
+          if (el) el.value = "";
+        }
+        this.ui.openSections.delete(`gemini_${key}`);
+        return;
+      }
+
+      case "delete_gemini_connection":
+        if (target.dataset.armed !== "1") {
+          target.dataset.armed = "1";
+          target.textContent = "Tap again to delete";
+          return;
+        }
+        this.send({ type: "delete_gemini_connection", id: `gemini:${target.dataset.key}` });
         return;
 
       case "refresh_decision_connections":

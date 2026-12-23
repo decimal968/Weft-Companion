@@ -6,6 +6,12 @@ It runs inside **Lumiverse (Spindle)** and works with **Weft Slow Burn v1.4.3 (C
 
 ---
 
+## Gemini Decision connections
+
+Lumiverse cannot create Google Decision connections yet, so Companion has its own. Go to **Settings → AI**, open **Add Gemini connection**, enter a name and a Gemini API key, then **Save** and **Test Connection**. It needs the `cors_proxy` permission (approved by the Lumiverse owner or an admin). Keys are kept in Lumiverse's encrypted secure enclave. These connections work only inside Weft Companion.
+
+---
+
 ## What's new in 4.8.0 (preset v1.4.3)
 
 - **Choice cards in chat now count.** Companion reads the `[roll:kind]` tag from your stored message, so tapping a card in chat rolls (Dice ownership **Managed** or **Assisted**). Regenerate and swipe keep the same roll, and the roll comes with the `<Dice>` card format.

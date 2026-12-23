@@ -5,8 +5,8 @@
  */
 
 export interface SpindleStorageAPI {
-  getJson<T>(path: string, opts?: { fallback?: T }): Promise<T>;
-  setJson(path: string, value: unknown, opts?: { indent?: number }): Promise<void>;
+  getJson<T>(path: string, opts?: { fallback?: T; userId?: string }): Promise<T>;
+  setJson(path: string, value: unknown, opts?: { indent?: number; userId?: string }): Promise<void>;
   read?(path: string): Promise<string>;
   write?(path: string, content: string): Promise<void>;
   delete?(path: string): Promise<void>;
@@ -199,6 +199,13 @@ export interface SpindleBackendHost {
   };
   storage: SpindleStorageAPI;
   userStorage?: SpindleStorageAPI;
+  cors?(url: string, options?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<unknown>;
+  enclave?: {
+    put(key: string, value: string, userId?: string): Promise<void>;
+    get(key: string, userId?: string): Promise<string | null>;
+    delete(key: string, userId?: string): Promise<unknown>;
+    has(key: string, userId?: string): Promise<boolean>;
+  };
   decisions?: {
     evaluate(
       request: SpindleDecisionRequest,
