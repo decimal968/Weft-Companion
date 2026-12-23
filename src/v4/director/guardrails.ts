@@ -294,6 +294,8 @@ export function buildAuditFixNote(
       return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
     case "omniscience":
       return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
+    case "secret_blurt":
+      return "Secret guardrail: Do not reveal a secret the player does not know unless the story has earned it. Foreshadow only rarely and naturally, never as a trail of hints building to a reveal.";
     case "address_slip":
       return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
     case "backbone_fold":

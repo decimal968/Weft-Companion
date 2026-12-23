@@ -2347,7 +2347,7 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         const session = await store.getSession(realId);
         const list = (session.meta.knowledge ??= []);
         const entry = list.find(s => s.id === payload.id);
-        const person = session.story.cast.characters.find(c => c.id === payload.characterId);
+        const person = payload.characterId === "__user__" ? { name: "{{user}}", aliases: [], secret: null } : session.story.cast.characters.find(c => c.id === payload.characterId);
         const add = (text: string, states: Record<string, "knows">, hidden: boolean) => {
           if (text && list.length < 40 && !list.some(s => s.text === text)) {
             list.push({ id: `sec_${Date.now()}_${list.length}`, text: text.slice(0, 300), states, hidden });

@@ -135,6 +135,8 @@ function buildAuditFixNote(flag, opts) {
       return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
     case "omniscience":
       return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
+    case "secret_blurt":
+      return "Secret guardrail: Do not reveal a secret the player does not know unless the story has earned it. Foreshadow only rarely and naturally, never as a trail of hints building to a reveal.";
     case "address_slip":
       return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
     case "backbone_fold":
@@ -2260,6 +2262,7 @@ var CORRECTION_PRIORITY = [
   "godmode",
   "omniscience",
   "backbone_fold",
+  "secret_blurt",
   "address_slip",
   "clock",
   "semantic_loop",
@@ -2952,12 +2955,12 @@ function renderKnowledge(state, ui) {
   const open = ui.openSections.has("knowledge") || !secrets.length ? " open" : "";
   const rows = secrets.map((s) => {
     const shown = !s.hidden || state.config.autoRevealSpoilers || ui.revealedSpoilers.has(s.id);
-    const chips = people.map((c) => {
+    const chips = [{ id: "__user__", name: "{{user}}", aliases: [] }, ...people].map((c) => {
       const k = stateFor(s, c);
-      return `<button class="wc-btn xs${k === "knows" ? " primary" : k ? " active" : " ghost"}" data-action="know_cycle" data-id="${esc(s.id)}" data-character="${esc(c.id)}" type="button">${esc(c.name)}: ${k ?? "unaware"}</button>`;
+      return `<button class="wc-btn xs${k === "knows" ? " primary" : k ? " active" : " ghost"}" data-action="know_cycle" data-id="${esc(s.id)}" data-character="${esc(c.id)}" type="button">${c.id === "__user__" ? "You" : esc(c.name)}: ${k ?? "unaware"}</button>`;
     }).join("");
     return `<div class="wc-ledger-row col">
-        <div class="wc-ledger-title">${shown ? esc(s.text) : "Hidden secret"}</div>
+        <div class="wc-ledger-title">${((o) => o ? `${esc(o.name)}&rsquo;s secret${shown ? `: ${esc(s.text)}` : " (hidden)"}` : shown ? esc(s.text) : "Hidden secret")(people.find((c) => s.id === `sec_auto_${c.id}` || c.secret?.trim().slice(0, 300) === s.text))}</div>
         <div class="wc-row">${chips}</div>
         <div class="wc-row">
           ${s.hidden ? `<button class="wc-btn ghost xs" data-action="know_reveal" data-id="${esc(s.id)}" type="button">${shown ? "Hide" : "Reveal"}</button>` : ""}
@@ -2971,7 +2974,7 @@ function renderKnowledge(state, ui) {
       return "";
     const shown = !s.hidden || state.config.autoRevealSpoilers || ui.revealedSpoilers.has(s.id);
     return `<div class="wc-ledger-row col">
-        <div class="wc-ledger-title">${esc(k.name)} ${k.state === "knows" ? "may now know" : "may now suspect"}: ${shown ? esc(s.text) : "a hidden secret"}</div>
+        <div class="wc-ledger-title">${k.name === "{{user}}" ? "You" : esc(k.name)} ${k.state === "knows" ? "may now know" : "may now suspect"}: ${shown ? esc(s.text) : "a hidden secret"}</div>
         <div class="wc-row">
           <button class="wc-btn xs primary" data-action="know_accept" data-id="${esc(k.id)}" type="button">Confirm</button>
           <button class="wc-btn ghost xs" data-action="know_dismiss" data-id="${esc(k.id)}" type="button">Dismiss</button>

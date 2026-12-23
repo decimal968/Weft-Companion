@@ -974,14 +974,14 @@ function renderKnowledge(state: BackendStatePayload, ui: UiLocalState): string {
   const rows = secrets
     .map(s => {
       const shown = !s.hidden || state.config.autoRevealSpoilers || ui.revealedSpoilers.has(s.id);
-      const chips = people
+      const chips = [{ id: "__user__", name: "{{user}}", aliases: [] as string[] }, ...people]
         .map(c => {
           const k = stateFor(s, c);
-          return `<button class="wc-btn xs${k === "knows" ? " primary" : k ? " active" : " ghost"}" data-action="know_cycle" data-id="${esc(s.id)}" data-character="${esc(c.id)}" type="button">${esc(c.name)}: ${k ?? "unaware"}</button>`;
+          return `<button class="wc-btn xs${k === "knows" ? " primary" : k ? " active" : " ghost"}" data-action="know_cycle" data-id="${esc(s.id)}" data-character="${esc(c.id)}" type="button">${c.id === "__user__" ? "You" : esc(c.name)}: ${k ?? "unaware"}</button>`;
         })
         .join("");
       return `<div class="wc-ledger-row col">
-        <div class="wc-ledger-title">${shown ? esc(s.text) : "Hidden secret"}</div>
+        <div class="wc-ledger-title">${((o) => o ? `${esc(o.name)}&rsquo;s secret${shown ? `: ${esc(s.text)}` : " (hidden)"}` : shown ? esc(s.text) : "Hidden secret")(people.find(c => s.id === `sec_auto_${c.id}` || c.secret?.trim().slice(0, 300) === s.text))}</div>
         <div class="wc-row">${chips}</div>
         <div class="wc-row">
           ${s.hidden ? `<button class="wc-btn ghost xs" data-action="know_reveal" data-id="${esc(s.id)}" type="button">${shown ? "Hide" : "Reveal"}</button>` : ""}
@@ -996,7 +996,7 @@ function renderKnowledge(state: BackendStatePayload, ui: UiLocalState): string {
       if (!s) return "";
       const shown = !s.hidden || state.config.autoRevealSpoilers || ui.revealedSpoilers.has(s.id);
       return `<div class="wc-ledger-row col">
-        <div class="wc-ledger-title">${esc(k.name)} ${k.state === "knows" ? "may now know" : "may now suspect"}: ${shown ? esc(s.text) : "a hidden secret"}</div>
+        <div class="wc-ledger-title">${k.name === "{{user}}" ? "You" : esc(k.name)} ${k.state === "knows" ? "may now know" : "may now suspect"}: ${shown ? esc(s.text) : "a hidden secret"}</div>
         <div class="wc-row">
           <button class="wc-btn xs primary" data-action="know_accept" data-id="${esc(k.id)}" type="button">Confirm</button>
           <button class="wc-btn ghost xs" data-action="know_dismiss" data-id="${esc(k.id)}" type="button">Dismiss</button>

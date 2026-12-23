@@ -418,6 +418,17 @@ export async function runPostTurnPipeline(
           false: "NPC knowledge stayed plausible.",
         },
       };
+      const secretsFromPlayer = (session.meta.knowledge ?? []).filter(s => s.states["{{user}}"] !== "knows").slice(0, 5);
+      if (secretsFromPlayer.length) {
+        questions.audit_secret_blurt = {
+          type: "noul",
+          instructions: `The player does not know these secrets: ${secretsFromPlayer.map(s => `"${s.text.slice(0, 140)}"`).join("; ")}. Did this reply plainly reveal one to the player with no story reason? Hints and foreshadowing do not count.`,
+          criteria: {
+            true: "A secret was blurted out plainly with no story reason.",
+            false: "Nothing revealed, only hinted, or the reveal was earned.",
+          },
+        };
+      }
       questions.audit_address_slip = {
         type: "noul",
         instructions: "Did a character use an inconsistent or prematurely intimate name or honorific?",
@@ -611,6 +622,7 @@ export async function runPostTurnPipeline(
         const auditMap = [
           ["audit_godmode", "godmode", "Possible player agency override"],
           ["audit_omniscience", "omniscience", "Possible NPC omniscience slip"],
+          ["audit_secret_blurt", "secret_blurt", "Possible secret blurted out"],
           ["audit_address_slip", "address_slip", "Possible form-of-address slip"],
           ["audit_backbone_fold", "backbone_fold", "Possible NPC backbone fold"],
           ["audit_semantic_loop", "semantic_loop", "Possible paraphrased loop / stalled beat"],

@@ -168,6 +168,7 @@ const CORRECTION_PRIORITY: readonly AuditFlagEntry["kind"][] = [
   "godmode",
   "omniscience",
   "backbone_fold",
+  "secret_blurt",
   "address_slip",
   "clock",
   "semantic_loop",

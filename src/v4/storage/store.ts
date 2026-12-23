@@ -43,7 +43,7 @@ export interface DecisionLogEntry {
 export interface AuditFlagEntry {
   id: string;
   turn: number;
-  kind: "godmode" | "omniscience" | "address_slip" | "backbone_fold" | "semantic_loop" | "dice_arithmetic" | "formula" | "clock" | "slop";
+  kind: "godmode" | "omniscience" | "secret_blurt" | "address_slip" | "backbone_fold" | "semantic_loop" | "dice_arithmetic" | "formula" | "clock" | "slop";
   message: string;
   confidence: number | null;
   dismissed: boolean;

@@ -268,21 +268,23 @@ function knowledgeDirective(secrets, cast) {
   const lines = [];
   for (const s of secrets ?? []) {
     const unaware = present.filter((c) => !stateFor(s, c)).map((c) => c.name);
+    if (present.length && !stateFor(s, { name: "{{user}}", aliases: [] }))
+      unaware.push("the player character");
     if (!unaware.length)
       continue;
-    const by = (k) => Object.keys(s.states).filter((n) => s.states[n] === k).join(", ");
+    const by = (k) => Object.keys(s.states).filter((n) => s.states[n] === k).map((n) => n === "{{user}}" ? "the player character" : n).join(", ");
     lines.push(`- Secret: ${s.text} | Knows: ${by("knows") || "no character"}${by("suspects") ? ` | Suspects only: ${by("suspects")}` : ""} | Unaware: ${unaware.join(", ")}`);
     if (lines.length >= 5)
       break;
   }
-  return lines.length ? `[Who Knows What] Unaware characters must not act on, mention or hint that they know these.
+  return lines.length ? `[Who Knows What] Unaware characters must not act on, mention or hint that they know these. Nobody blurts one out in front of an unaware player character without a concrete story reason; foreshadow only rarely and when it fits naturally, never as a trail of hints building to a reveal.
 ${lines.join(`
 `)}` : null;
 }
 function knowledgeQuestions(secrets, cast) {
   const asks = [];
   for (const s of secrets ?? []) {
-    for (const person of cast.filter((c) => c.presence === "present")) {
+    for (const person of [{ name: "{{user}}", aliases: [], presence: "present" }, ...cast.filter((c) => c.presence === "present")]) {
       const current = stateFor(s, person);
       if (current === "knows" || asks.length >= 4)
         continue;
@@ -291,7 +293,7 @@ function knowledgeQuestions(secrets, cast) {
         secretId: s.id,
         name: person.name,
         current,
-        instructions: `Secret: "${s.text}". Going only by what happens in this reply and the player input, did ${person.name} find out about it?`
+        instructions: `Secret: "${s.text}". Going only by what happens in this reply and the player input, did ${person.name === "{{user}}" ? "the player character" : person.name} find out about it?`
       });
     }
   }
@@ -6275,6 +6277,8 @@ function buildAuditFixNote(flag, opts) {
       return "Agency guardrail: Do NOT write the player's dialogue, choices, thoughts, or unprompted actions. End on a clear handoff after the NPC beat.";
     case "omniscience":
       return "Knowledge guardrail: Keep NPCs strictly limited to what they personally witnessed, heard, or were told. Do not reference unrevealed secrets or offscreen events.";
+    case "secret_blurt":
+      return "Secret guardrail: Do not reveal a secret the player does not know unless the story has earned it. Foreshadow only rarely and naturally, never as a trail of hints building to a reveal.";
     case "address_slip":
       return "Address guardrail: Double-check every character's established name, honorific, and form of address against Relations before writing dialogue.";
     case "backbone_fold":
@@ -8185,6 +8189,7 @@ var CORRECTION_PRIORITY = [
   "godmode",
   "omniscience",
   "backbone_fold",
+  "secret_blurt",
   "address_slip",
   "clock",
   "semantic_loop",
@@ -10085,6 +10090,17 @@ async function runPostTurnPipeline(input) {
           false: "NPC knowledge stayed plausible."
         }
       };
+      const secretsFromPlayer = (session.meta.knowledge ?? []).filter((s) => s.states["{{user}}"] !== "knows").slice(0, 5);
+      if (secretsFromPlayer.length) {
+        questions.audit_secret_blurt = {
+          type: "noul",
+          instructions: `The player does not know these secrets: ${secretsFromPlayer.map((s) => `"${s.text.slice(0, 140)}"`).join("; ")}. Did this reply plainly reveal one to the player with no story reason? Hints and foreshadowing do not count.`,
+          criteria: {
+            true: "A secret was blurted out plainly with no story reason.",
+            false: "Nothing revealed, only hinted, or the reveal was earned."
+          }
+        };
+      }
       questions.audit_address_slip = {
         type: "noul",
         instructions: "Did a character use an inconsistent or prematurely intimate name or honorific?",
@@ -10242,6 +10258,7 @@ async function runPostTurnPipeline(input) {
         const auditMap = [
           ["audit_godmode", "godmode", "Possible player agency override"],
           ["audit_omniscience", "omniscience", "Possible NPC omniscience slip"],
+          ["audit_secret_blurt", "secret_blurt", "Possible secret blurted out"],
           ["audit_address_slip", "address_slip", "Possible form-of-address slip"],
           ["audit_backbone_fold", "backbone_fold", "Possible NPC backbone fold"],
           ["audit_semantic_loop", "semantic_loop", "Possible paraphrased loop / stalled beat"]
@@ -12836,7 +12853,7 @@ ${content.slice(-800)}`;
         const session = await store.getSession(realId);
         const list = session.meta.knowledge ??= [];
         const entry = list.find((s) => s.id === payload.id);
-        const person = session.story.cast.characters.find((c) => c.id === payload.characterId);
+        const person = payload.characterId === "__user__" ? { name: "{{user}}", aliases: [], secret: null } : session.story.cast.characters.find((c) => c.id === payload.characterId);
         const add = (text, states, hidden) => {
           if (text && list.length < 40 && !list.some((s) => s.text === text)) {
             list.push({ id: `sec_${Date.now()}_${list.length}`, text: text.slice(0, 300), states, hidden });

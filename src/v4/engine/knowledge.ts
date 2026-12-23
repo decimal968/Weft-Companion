@@ -29,15 +29,16 @@ export function knowledgeDirective(secrets: SecretEntry[] | undefined, cast: Per
   const lines: string[] = [];
   for (const s of secrets ?? []) {
     const unaware = present.filter(c => !stateFor(s, c)).map(c => c.name);
+    if (present.length && !stateFor(s, { name: "{{user}}", aliases: [] })) unaware.push("the player character");
     if (!unaware.length) continue;
-    const by = (k: KnowState) => Object.keys(s.states).filter(n => s.states[n] === k).join(", ");
+    const by = (k: KnowState) => Object.keys(s.states).filter(n => s.states[n] === k).map(n => n === "{{user}}" ? "the player character" : n).join(", ");
     lines.push(
       `- Secret: ${s.text} | Knows: ${by("knows") || "no character"}${by("suspects") ? ` | Suspects only: ${by("suspects")}` : ""} | Unaware: ${unaware.join(", ")}`,
     );
     if (lines.length >= 5) break;
   }
   return lines.length
-    ? `[Who Knows What] Unaware characters must not act on, mention or hint that they know these.\n${lines.join("\n")}`
+    ? `[Who Knows What] Unaware characters must not act on, mention or hint that they know these. Nobody blurts one out in front of an unaware player character without a concrete story reason; foreshadow only rarely and when it fits naturally, never as a trail of hints building to a reveal.\n${lines.join("\n")}`
     : null;
 }
 
@@ -53,7 +54,7 @@ export interface KnowSuggestion {
 export function knowledgeQuestions(secrets: SecretEntry[] | undefined, cast: Person[]) {
   const asks: { key: string; secretId: string; name: string; current?: KnowState; instructions: string }[] = [];
   for (const s of secrets ?? []) {
-    for (const person of cast.filter(c => c.presence === "present")) {
+    for (const person of [{ name: "{{user}}", aliases: [], presence: "present" }, ...cast.filter(c => c.presence === "present")]) {
       const current = stateFor(s, person);
       if (current === "knows" || asks.length >= 4) continue;
       asks.push({
@@ -61,7 +62,7 @@ export function knowledgeQuestions(secrets: SecretEntry[] | undefined, cast: Per
         secretId: s.id,
         name: person.name,
         current,
-        instructions: `Secret: "${s.text}". Going only by what happens in this reply and the player input, did ${person.name} find out about it?`,
+        instructions: `Secret: "${s.text}". Going only by what happens in this reply and the player input, did ${person.name === "{{user}}" ? "the player character" : person.name} find out about it?`,
       });
     }
   }

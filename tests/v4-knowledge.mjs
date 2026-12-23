@@ -8,6 +8,8 @@ assert.match(knowledgeDirective([secret], [maya]), /Unaware: Maya/);
 cycleState(secret, maya);
 cycleState(secret, maya);
 assert.equal(secret.states.Maya, "knows");
+assert.match(knowledgeDirective([secret], [maya]), /Unaware: the player character/);
+secret.states["{{user}}"] = "knows";
 assert.equal(knowledgeDirective([secret], [maya]), null);
 
 const log = {};
@@ -21,7 +23,7 @@ assert.equal(story.cast.characters[0].meters.bond.value, 12);
 console.log("knowledge + AI meter replay: ok");
 const { knowledgeQuestions } = await import("../src/v4/engine/knowledge.ts");
 const open = { id: "t", text: "x", states: {} };
-assert.equal(knowledgeQuestions([open], [maya]).length, 1);
+assert.equal(knowledgeQuestions([open], [maya]).length, 2);
 assert.equal(knowledgeQuestions([secret], [maya]).length, 0);
 console.log("knowledge questions: ok");
 const { promiseDirective } = await import("../src/v4/engine/promises.ts");
