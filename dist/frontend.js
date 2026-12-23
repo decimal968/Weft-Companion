@@ -2067,7 +2067,7 @@ function renderPromises(state, open, addOpen = false) {
         <input class="wc-input" id="wc-promise-text" maxlength="160" placeholder="Promised to…" aria-label="Promise" />
         <button class="wc-btn sm" data-action="promise_add" type="button">Add</button>
       </div></div></details>
-      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No promises yet.</div>`}
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No promises yet. New ones from the tracker are added here, and you can add your own.</div>`}
     </div>
   </details>`;
 }
@@ -2502,7 +2502,7 @@ function renderHeader(state) {
       <span class="wc-brand-turn">${state.chatId === "__preview__" ? "no chat" : `turn ${esc(turn)}`}</span>
     </div>
     <div class="wc-health" role="status" aria-live="polite">
-      <button class="wc-status-link ${presetCls}" data-action="go_section" data-tab="more" data-section="more_bridge" type="button" title="Preset Bridge"><span class="wc-dot"></span>${presetShort}</button>
+      <button class="wc-status-link ${presetCls}" data-action="go_section" data-tab="more" data-section="more_bridge" type="button" title="Preset Bridge"><span class="wc-dot"></span>${/^\d|^v\d/.test(String(presetShort)) ? "Preset " : ""}${presetShort}</button>
       <button class="wc-status-link ${aiCls}" data-action="go_section" data-tab="more" data-section="more_intelligence" type="button" title="Decision Director"><span class="wc-dot"></span>${esc(aiShort)}</button>
       ${conflictCount > 0 ? `<button class="wc-status-link danger" data-action="go_section" data-tab="more" data-section="more_bridge" type="button" title="Preset conflicts"><span class="wc-dot"></span>${conflictCount}</button>` : ""}
     </div>
@@ -2512,7 +2512,7 @@ function renderHeader(state) {
 var NAV_TAB_LABELS = {
   home: "Director",
   cast: "Cast",
-  threads: "Threads",
+  threads: "Ledger",
   world: "World",
   codex: "Codex",
   more: "Settings"
@@ -2524,7 +2524,7 @@ function renderNav(active, state, mode = "drawer") {
   const byId = {
     home: { id: "home", label: "Director", icon: ICONS.home, badge: openFlags > 0 ? openFlags : active !== "home" ? queueCount : 0 },
     cast: { id: "cast", label: "Cast", icon: ICONS.cast, badge: 0 },
-    threads: { id: "threads", label: "Threads", icon: ICONS.threads, badge: state?.knowSuggestions?.length ?? 0 },
+    threads: { id: "threads", label: "Ledger", icon: ICONS.threads, badge: state?.knowSuggestions?.length ?? 0 },
     world: { id: "world", label: "World", icon: ICONS.world, badge: 0 },
     codex: { id: "codex", label: "Codex", icon: ICONS.codex, badge: 0 },
     more: { id: "more", label: "Settings", icon: ICONS.more, badge: conflictCount }
@@ -2613,12 +2613,13 @@ function renderHome(state, ui) {
                  <button class="wc-link-btn" data-action="recover_chat" data-mode="recent" type="button">Recent (12)</button>
                  <button class="wc-link-btn" data-action="migrate_v3" type="button">Migrate v3</button>
                </div>` : ""}
-      </div>` : renderSceneCloth(state, state.coGmWhisper ? `<div class="wc-whisper" title="What Weft Companion did on the latest turn"><span>${esc(state.coGmWhisper)}</span>${lastDec ? `<span class="wc-whisper-ms">${lastDec.ok ? `${esc(lastDec.durationMs)}ms` : "skipped"}</span>` : ""}</div>` : "");
+      </div>` : renderSceneCloth(state, state.coGmWhisper ? `<div class="wc-whisper" title="What Weft Companion did on the latest turn"><span>${esc(state.coGmWhisper)}</span>${lastDec && !lastDec.ok ? `<span class="wc-whisper-ms">skipped</span>` : ""}</div>` : "");
   const visibleFlags = state.auditFlags.filter((f) => !f.dismissed && isAuditFlagEnabled(f, state.config.features));
-  const activeFlags = visibleFlags.slice(0, 4);
+  const flagGroups = [...new Set(visibleFlags.map((f) => f.message))].map((m) => visibleFlags.filter((f) => f.message === m));
+  const activeFlags = flagGroups.slice(0, 4).map((g) => g.reduce((a, b) => b.turn > a.turn ? b : a));
   const autoIds = new Set(state.config.features.autoCorrect && state.config.ownership.audits !== "disabled" ? selectAutoCorrections(visibleFlags, state.publicView.turn).map((f) => f.id) : []);
   const flagsHtml = activeFlags.length ? `<div class="wc-tile warn-tile">
-         ${sectionHead(`Snagged threads <span class="wc-count">${activeFlags.length}</span>`, `<button class="wc-link-btn" data-action="go_section" data-tab="more" data-section="more_guardrails" type="button">Guardrails</button>`)}
+         ${sectionHead(`Snagged threads <span class="wc-count">${flagGroups.length}</span>`, `<button class="wc-link-btn" data-action="go_section" data-tab="more" data-section="more_guardrails" type="button">Guardrails</button>`)}
          ${activeFlags.map((f) => {
     const fixArmed = queue.some((n) => n.sourceFlagId === f.id);
     return `<div class="wc-alert-item">
@@ -2626,8 +2627,8 @@ function renderHome(state, ui) {
                ${f.excerpt ? `<div class="wc-alert-quote">&ldquo;${esc(f.excerpt)}&rdquo;</div>` : ""}
                <div class="wc-row">
                  ${fixArmed ? `<span class="wc-tag ok">Fix armed</span>` : autoIds.has(f.id) ? `<span class="wc-tag ok">Auto-fix next turn</span>` : `<button class="wc-btn xs primary" data-action="queue_audit_fix" data-id="${esc(f.id)}" type="button">Fix on Next Regen</button>`}
-                 <button class="wc-btn ghost xs" data-action="dismiss_flag" data-id="${esc(f.id)}" type="button">Dismiss</button>
-                 <span class="wc-mono wc-push">turn ${esc(f.turn)}</span>
+                 <button class="wc-btn ghost xs" data-action="dismiss_flag" data-id="${esc(f.id)}" data-ids="${esc(visibleFlags.filter((x) => x.message === f.message).map((x) => x.id).join(","))}" type="button">Dismiss</button>
+                 <span class="wc-mono wc-push">${((n) => n > 1 ? `seen ${n}×, last ` : "")(visibleFlags.filter((x) => x.message === f.message).length)}turn ${esc(f.turn)}</span>
                </div>
              </div>`;
   }).join("")}
@@ -2655,7 +2656,7 @@ function renderHome(state, ui) {
            <button class="wc-btn primary" data-action="queue_director_note" type="button">Queue</button>
          </div>
          <details class="wc-recall-run" data-section="home_queue_more"${openAttr("home_queue_more")}>
-           <summary><span>+ Schedule &amp; Vibes</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+           <summary><span>Schedule &amp; Vibes</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
            <div class="wc-stack">
              ${dials ? `<div class="wc-quick-dials">${dials}</div>` : ""}
              <div class="wc-chip-row">
@@ -2904,7 +2905,7 @@ function renderCastList(state, ui) {
             ${swatch(c.id, c.name, c.presence === "present")}
             <div class="wc-npc-id">
               <div class="wc-npc-name">${esc(c.name)}${c.pinned ? ` <span class="wc-pinned" title="Pinned">${ICONS.pin}</span>` : ""}</div>
-              <div class="wc-npc-sub">${esc(c.roles[0] || "Character")}${c.mood ? `, ${esc(c.mood)}` : ""}${c.aliases.length ? ` (${esc(c.aliases[0])})` : ""}</div>
+              <div class="wc-npc-sub">${esc([c.roles[0], c.mood].filter(Boolean).join(" · ") || "Character")}${c.aliases.length ? ` (${esc(c.aliases[0])})` : ""}</div>
             </div>
             <span class="wc-tag ${c.presence === "present" ? "ok" : ""}">${esc(c.presence === "present" ? "here" : "away")}</span>
             <span class="wc-chev">${ICONS.chevDown}</span>
@@ -2948,7 +2949,7 @@ function renderKnowledge(state, ui) {
   const secrets = state.knowledge ?? [];
   const people = state.rawCast.characters.filter((c) => !(state.provisionalCastIds ?? []).includes(c.id));
   const importable = people.filter((c) => c.secret && !secrets.some((s) => s.text === c.secret.trim()));
-  const open = ui.openSections.has("knowledge") ? " open" : "";
+  const open = ui.openSections.has("knowledge") || !secrets.length ? " open" : "";
   const rows = secrets.map((s) => {
     const shown = !s.hidden || state.config.autoRevealSpoilers || ui.revealedSpoilers.has(s.id);
     const chips = people.map((c) => {
@@ -2987,17 +2988,17 @@ function renderKnowledge(state, ui) {
         <button class="wc-btn sm" data-action="know_add" type="button">Add</button>
       </div>
       ${importable.length ? `<div class="wc-row">${importable.map((c) => `<button class="wc-btn ghost xs" data-action="know_import" data-character="${esc(c.id)}" type="button">+ ${esc(c.name)}&rsquo;s secret</button>`).join("")}</div>` : ""}`)}
-      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No secrets yet.</div>`}
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No secrets yet. Tracker secrets are added here after a reply, hidden until you reveal them. You can also add your own.</div>`}
     </div>
   </details>`;
 }
 function renderThreads(state, ui) {
   if (!state.rawCast.characters.length) {
-    return `<div class="wc-tile wc-empty"><div class="wc-story">No threads yet</div><div class="wc-mute">They appear once the story has a cast.</div></div>`;
+    return `<div class="wc-tile wc-empty"><div class="wc-story">Nothing in the ledger yet</div><div class="wc-mute">They appear once the story has a cast.</div></div>`;
   }
   return `
     ${renderKnowledge(state, ui)}
-    ${renderPromises(state, ui.openSections.has("promises"), ui.openSections.has("promise_new"))}
+    ${renderPromises(state, ui.openSections.has("promises") || !state.promises?.length, ui.openSections.has("promise_new"))}
     ${renderFraying(state, state.publicView.turn, ui.openSections.has("fraying"))}
     ${renderPages(state, ui)}
     ${renderCloth(state, ui.openSections.has("cloth"))}`;
@@ -5147,7 +5148,7 @@ ${text}` : text, { at: "end" });
         this.send({ type: "set_timer_status", id: target.dataset.id, status: target.dataset.status });
         return;
       case "dismiss_flag":
-        this.send({ type: "dismiss_flag", id: target.dataset.id });
+        this.send({ type: "dismiss_flag", id: target.dataset.id, ids: target.dataset.ids?.split(",") });
         return;
       case "dismiss_last_error":
         this.send({ type: "dismiss_last_error", chatId: this.state.chatId });

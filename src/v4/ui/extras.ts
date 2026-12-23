@@ -44,7 +44,7 @@ export function renderPromises(state: BackendStatePayload, open: boolean, addOpe
         <input class="wc-input" id="wc-promise-text" maxlength="160" placeholder="Promised to…" aria-label="Promise" />
         <button class="wc-btn sm" data-action="promise_add" type="button">Add</button>
       </div></div></details>
-      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No promises yet.</div>`}
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No promises yet. New ones from the tracker are added here, and you can add your own.</div>`}
     </div>
   </details>`;
 }

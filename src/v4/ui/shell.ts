@@ -985,7 +985,7 @@ export class WeftJournalShell {
         return;
 
       case "dismiss_flag":
-        this.send({ type: "dismiss_flag", id: target.dataset.id });
+        this.send({ type: "dismiss_flag", id: target.dataset.id, ids: target.dataset.ids?.split(",") });
         return;
 
       case "dismiss_last_error":

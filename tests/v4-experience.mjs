@@ -208,7 +208,7 @@ await test("backend save_bookmark creates named chat backup and decluttered AI r
   );
   assert.ok(homeHtml.includes("Kept tension simmering"));
   assert.ok(homeHtml.includes("Save Points"));
-  assert.ok(homeHtml.includes("+ Schedule &amp; Vibes"));
+  assert.ok(homeHtml.includes("Schedule &amp; Vibes"));
 });
 
 console.log(`v4-experience: ${passed} passed`);

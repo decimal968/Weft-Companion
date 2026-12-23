@@ -2476,8 +2476,8 @@ export function attachWeftV4Backend(host: SpindleBackendHost) {
         const realId = requireChat();
         if (!realId || typeof payload.id !== "string") return;
         const session = await store.getSession(realId);
-        const flag = session.auditFlags.find(f => f.id === payload.id);
-        if (flag) flag.dismissed = true;
+        const ids = Array.isArray(payload.ids) ? payload.ids : [payload.id];
+        for (const flag of session.auditFlags) if (ids.includes(flag.id)) flag.dismissed = true;
         await safeSaveSession(session, userId);
         pushUpdate(session, userId);
         return;

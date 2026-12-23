@@ -9842,6 +9842,33 @@ async function runPostTurnPipeline(input) {
     };
   }
   session.story = autoMergeDuplicateCast(sweepProvisionalCast(reconciled.state).story).story;
+  const promiseList = session.meta.promises ??= [];
+  const prefix = `pr_auto_${messageId ?? `t${session.story.turn}`}_`;
+  const seenPromises = (session.meta.autoPromises ??= []).filter((k) => !k.startsWith(prefix));
+  session.meta.promises = promiseList.filter((p) => !p.id.startsWith(prefix) || p.done);
+  let added = 0;
+  for (const m of String(content).matchAll(/<promise>([^<:]{1,60}):\s*([^<]{1,200})<\/promise>/g)) {
+    const raw = m[1].trim();
+    const person = session.story.cast.characters.find((c) => [c.name, ...c.aliases].some((x) => x.toLowerCase() === raw.toLowerCase()));
+    const who = person?.name ?? raw;
+    const text = m[2].trim().slice(0, 160);
+    const key = `${who}|${text}`.toLowerCase();
+    if (session.meta.promises.length >= 40 || seenPromises.some((k) => k.endsWith(`#${key}`)))
+      continue;
+    seenPromises.push(`${prefix}#${key}`);
+    session.meta.promises.push({ id: `${prefix}${added++}`, who, text, turn: session.story.turn, done: false });
+  }
+  session.meta.autoPromises = seenPromises.slice(-80);
+  const seenSecrets = session.meta.autoSecrets ??= [];
+  const ledger = session.meta.knowledge ??= [];
+  for (const c of session.story.cast.characters) {
+    const text = c.secret?.trim().slice(0, 300);
+    if (!text || seenSecrets.includes(c.id) || ledger.length >= 40)
+      continue;
+    seenSecrets.push(c.id);
+    if (!ledger.some((s) => s.text === text))
+      ledger.push({ id: `sec_auto_${c.id}`, text, states: { [c.name]: "knows" }, hidden: true });
+  }
   session.meta.rollback = null;
   session.meta.knowSuggestions = (session.meta.knowSuggestions ?? []).filter((k) => k.messageId !== messageId);
   session.auditFlags = session.auditFlags.filter((f) => f.turn < nextTurn);
@@ -12947,9 +12974,10 @@ ${content.slice(-800)}`;
         if (!realId || typeof payload.id !== "string")
           return;
         const session = await store.getSession(realId);
-        const flag = session.auditFlags.find((f) => f.id === payload.id);
-        if (flag)
-          flag.dismissed = true;
+        const ids = Array.isArray(payload.ids) ? payload.ids : [payload.id];
+        for (const flag of session.auditFlags)
+          if (ids.includes(flag.id))
+            flag.dismissed = true;
         await safeSaveSession(session, userId);
         pushUpdate(session, userId);
         return;

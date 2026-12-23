@@ -99,6 +99,8 @@ export interface ChatRuntimeMeta {
   aiMeters?: import("../engine/aiMeters").AiMeterLog;
   knowledge?: import("../engine/knowledge").SecretEntry[];
   knowSuggestions?: import("../engine/knowledge").KnowSuggestion[];
+  autoSecrets?: string[];
+  autoPromises?: string[];
   promises?: import("../engine/promises").PromiseThread[];
   /** State before the last automatic rebuild, until kept, undone or a new reply arrives. */
   rollback?: { before: StoryMemory; lines: string[] } | null;
