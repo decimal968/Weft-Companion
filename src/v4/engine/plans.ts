@@ -1,6 +1,6 @@
 /** Plot arcs with setup beats. The narrator only ever sees the current beat of an approved arc. */
 export interface Beat { text: string; state: "pending" | "planted" | "skipped" }
-export interface PlotArc { id: string; title: string; beats: Beat[]; status: "draft" | "active" }
+export interface PlotArc { id: string; title: string; beats: Beat[]; status: "draft" | "active"; since?: number }
 
 const MAX_ARCS = 8;
 const MAX_BEATS = 5;

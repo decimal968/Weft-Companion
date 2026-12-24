@@ -36,6 +36,12 @@ The after-reply Decision check classifies each new place as outdoors, indoors or
 
 ---
 
+## Autopilot (off by default)
+
+Turn on in **Settings**. After a reply, the Decision model checks whether the current plan beats happened (a beat that waits 15 turns is skipped). When no plan has beats left, the writer drafts and the Decision model picks up to 2 (at most every 10 turns). Growth is reviewed every 20 turns. Changes are listed under **Ledger → Autopilot activity** with Undo, and roll back if their reply is replaced. It needs a Decision connection and a profile other than deterministic.
+
+---
+
 ## Gemini Decision connections
 
 Lumiverse cannot create Google Decision connections yet, so Companion has its own. Go to **Settings → AI**, open **Add Gemini connection**, enter a name and a Gemini API key, then **Save** and **Test Connection**. It needs the `cors_proxy` permission (approved by the Lumiverse owner or an admin). Keys are kept in Lumiverse's encrypted secure enclave. These connections work only inside Weft Companion.

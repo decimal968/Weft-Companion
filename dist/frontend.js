@@ -3174,6 +3174,20 @@ function renderGrowth(state, ui) {
     </div>
   </details>`;
 }
+function renderAutopilot(state, ui) {
+  const log = state.autoLog ?? [];
+  if (!log.length && !state.config?.features?.autopilot)
+    return "";
+  const rows = [...log].reverse().map((e) => {
+    const what = e.kind === "plan" ? "Started a story plan" : e.kind === "beat" ? e.state === "planted" ? "Marked a beat planted" : "Skipped a stale beat" : `Updated ${esc(e.who)}’s growth note`;
+    return `<div class="wc-ledger-row"><span class="wc-mute">Turn ${esc(e.source.turn)} &middot; ${what}</span>
+        <button class="wc-btn ghost xs" data-action="auto_undo" data-id="${esc(e.id)}" type="button">Undo</button></div>`;
+  }).join("");
+  return `<details class="wc-fold" data-section="autopilot"${ui.openSections.has("autopilot") ? " open" : ""}>
+    <summary><span>Autopilot activity (${log.length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">Nothing yet.</div>`}</div>
+  </details>`;
+}
 function renderThreads(state, ui) {
   if (!state.rawCast.characters.length) {
     return `<div class="wc-tile wc-empty"><div class="wc-story">Nothing in the ledger yet</div><div class="wc-mute">They appear once the story has a cast.</div></div>`;
@@ -3181,6 +3195,7 @@ function renderThreads(state, ui) {
   return `
     ${renderKnowledge(state, ui)}
     ${renderIntentions(state, ui)}
+    ${renderAutopilot(state, ui)}
     ${renderPlans(state, ui)}
     ${renderGrowth(state, ui)}
     ${renderPromises(state, ui.openSections.has("promises") || !state.promises?.length, ui.openSections.has("promise_new"))}
@@ -3605,6 +3620,13 @@ function renderMore(state, ui) {
         <summary><span>Memory &amp; Context</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute">${esc(memSummary)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
         <div class="wc-fold-body" style="padding-top:8px;gap:8px">
           <div class="wc-group">
+            <div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Autopilot</span>
+                <span class="wc-group-row-sub">Runs story plans and character growth for you, with Undo in the Ledger</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="autopilot"${cfg.features.autopilot ? " checked" : ""} aria-label="Toggle Autopilot" />
+            </div>
             <div class="wc-group-row">
               <div class="wc-group-row-main">
                 <span class="wc-group-row-title">Seasonal sky</span>
@@ -5474,6 +5496,9 @@ ${text}` : text, { at: "end" });
         this.send({ type: "edit_plan", op: action.slice(4), id, title: field("title"), beats: field("beats") });
         return;
       }
+      case "auto_undo":
+        this.send({ type: "undo_auto", id: target.dataset.id });
+        return;
       case "grow_write":
         this.send({ type: "write_growth" });
         return;

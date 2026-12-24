@@ -1,3 +1,4 @@
+import { rollBack } from "../engine/autopilot";
 /**
  * Weft Companion v4
  * Cache-safe pre-turn interceptor and batched Decision Director.
@@ -325,12 +326,16 @@ export async function runPreTurnDirector(input: {
     }
   }
 
+  // On regenerate or swipe, set aside what the replaced reply changed automatically
+  const view = { ...session.meta };
+  if (genType === "regenerate" || genType === "swipe") rollBack(view, source => source.turn >= session.story.turn);
+
   // Secrets that someone in the room must not know
   const knowledge = knowledgeDirective(session.meta.knowledge, session.story.cast.characters);
   if (knowledge) directiveLines.push(knowledge);
-  const growth = growthDirective(session.meta.growth, session.story.cast.characters);
+  const growth = growthDirective(view.growth, session.story.cast.characters);
   if (growth) directiveLines.push(growth);
-  const beats = planDirective(session.meta.plans);
+  const beats = planDirective(view.plans);
   if (beats) directiveLines.push(beats);
   const replacing = genType === "regenerate" || genType === "swipe";
   const intentionArgs = [session.meta.intentions, session.story.cast.characters, session.story.turn, replacing] as const;
@@ -562,7 +567,7 @@ export async function runPreTurnDirector(input: {
           "The character is involved in the scene and the plan or its condition could matter now.",
           "The character is not involved, or nothing in this scene relates to the plan."));
     }
-    eligibleArcs(session.meta.plans).slice(0, 5).forEach((a, n) =>
+    eligibleArcs(view.plans).slice(0, 5).forEach((a, n) =>
       askFit(a.id, `fit_beat_${n}`,
         `Could this happen naturally in the next reply: "${currentBeat(a)!.text}"?`.slice(0, 400),
         "It fits the current place, people and mood.",
@@ -624,7 +629,7 @@ export async function runPreTurnDirector(input: {
           if (at >= 0) directiveLines.splice(at, 1, ...(after ? [after] : []));
         };
         swap(intentions, intentionDirective(...intentionArgs, unfit));
-        swap(beats, planDirective(session.meta.plans, unfit));
+        swap(beats, planDirective(view.plans, unfit));
       }
       if (oocAns && oocAns.probability >= config.thresholds.ooc) {
         isOoc = true;

@@ -1120,6 +1120,10 @@ export class WeftJournalShell {
         return;
       }
 
+      case "auto_undo":
+        this.send({ type: "undo_auto", id: target.dataset.id });
+        return;
+
       case "grow_write":
         this.send({ type: "write_growth" });
         return;

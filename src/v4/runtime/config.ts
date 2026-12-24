@@ -241,6 +241,7 @@ export interface CompanionFeatures {
   autoCorrect: boolean;
   memoryRecall: boolean;
   intentions: boolean;
+  autopilot: boolean;
   seasonalSky: boolean;
   worldTick: boolean;
 }
@@ -380,6 +381,7 @@ export function createDefaultConfig(): CompanionConfig {
       autoCorrect: true,
       memoryRecall: true,
       intentions: false,
+      autopilot: false,
       seasonalSky: false,
       worldTick: true,
     },

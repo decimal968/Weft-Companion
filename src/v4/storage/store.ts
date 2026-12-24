@@ -104,6 +104,10 @@ export interface ChatRuntimeMeta {
   promises?: import("../engine/promises").PromiseThread[];
   intentions?: import("../engine/intentions").Intention[];
   intentionError?: string | null;
+  autoLog?: import("../engine/autopilot").AutoEntry[];
+  autoRejected?: string[];
+  autoPlanTurn?: number;
+  autoGrowthTurn?: number;
   placeSettings?: Record<string, import("../engine/scenery").Setting>;
   placeOverrides?: Record<string, import("../engine/scenery").Setting>;
   plans?: import("../engine/plans").PlotArc[];

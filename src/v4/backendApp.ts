@@ -1,3 +1,5 @@
+import { runAutopilot } from "./director/autopilotRunner";
+import { rollBack, undoChange } from "./engine/autopilot";
 import { settingFor, remember, isSetting, placeKey } from "./engine/scenery";
 import { writeGrowth } from "./director/growthWriter";
 import { editGrowth } from "./engine/growth";
@@ -187,6 +189,7 @@ export interface BackendStatePayload {
   placeSetting?: import("./engine/scenery").Setting | null;
   placeOverride?: import("./engine/scenery").Setting | null;
   plans?: import("./engine/plans").PlotArc[];
+  autoLog?: import("./engine/autopilot").AutoEntry[];
   growth?: import("./engine/growth").GrowthNote[];
   writerConnections?: { id: string; name: string; model: string }[];
   promises?: import("./engine/promises").PromiseThread[];
@@ -797,6 +800,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
       placeSetting: settingFor(session.meta, session.story.world.place?.raw),
       placeOverride: session.meta.placeOverrides?.[placeKey(session.story.world.place?.raw)] ?? null,
       plans: session.meta.plans ?? [],
+      autoLog: session.meta.autoLog ?? [],
       growth: session.meta.growth ?? [],
       intentionError: session.meta.intentionError ?? null,
       writerConnections: writerConnections.get(resolveUserId(session.chatId, userId) ?? "") ?? [],
@@ -1105,6 +1109,22 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     intentionQueue.set(session.chatId, chain);
   }
 
+  // Shares the writer queue, so intentions and plans never write over each other
+  function queueAutopilot(session: ChatSessionRecord, messageId: string, userId?: string) {
+    const turn = session.story.turn;
+    const run = async () => {
+      if ((await store.getSession(session.chatId)) !== session) return;
+      const changed = await runAutopilot({ host, session, config: store.getConfig(), messageId, turn, userId, readMessages: () => readStoryLines(session.chatId) });
+      if (!changed || (await store.getSession(session.chatId)) !== session) return;
+      await safeSaveSession(session, userId);
+      if (activeChatId === session.chatId) pushUpdate(session, userId);
+    };
+    const chain = (intentionQueue.get(session.chatId) ?? Promise.resolve())
+      .then(run)
+      .catch(() => diagnostics.record("generation", "degraded", "AUTOPILOT_FAILED"));
+    intentionQueue.set(session.chatId, chain);
+  }
+
   const planning = new Set<string>();
 
   // Generation lifecycle events
@@ -1202,6 +1222,12 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
       genId ?? `turn-${Date.now()}`,
     );
 
+    // Continue only adds to a reply, so its changes stand; anything else replaces it
+    if (kind === "continue") {
+      for (const e of session.meta.autoLog ?? []) if (e.source.messageId === messageId) e.source.hash = textHash(content);
+    } else {
+      rollBack(session.meta, source => source.messageId === messageId);
+    }
     const prevPostError = session.meta.lastError ?? null;
     const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
     const postQuery = `${postUserMsg}\n${content.slice(-800)}`;
@@ -1239,6 +1265,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     if (outcome.applied) {
       pushUpdate(session, resolvedUserId);
       if (messageId && store.getConfig().features.intentions && !isOocText(postUserMsg)) queueIntentions(session, messageId, resolvedUserId);
+      if (messageId && store.getConfig().features.autopilot && !isOocText(postUserMsg)) queueAutopilot(session, messageId, resolvedUserId);
     }
   });
 
@@ -1280,6 +1307,8 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     rebaseMetaAfterRecovery(session, "full");
     clearCheckpoints(session);
     session.meta.knowSuggestions = [];
+    const liveText = new Map(list.map(m => [m.id, textHash(getActiveMessageContent(m))]));
+    rollBack(session.meta, source => liveText.get(source.messageId) !== source.hash);
     session.meta.intentions = reconcileIntentions(
       session.meta.intentions ?? [],
       new Map(list.map(m => [m.id, textHash(getActiveMessageContent(m))])),
@@ -2515,6 +2544,16 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
         })()
           .catch(() => say("error", "Drafting failed."))
           .finally(() => planning.delete(realId));
+        return;
+      }
+
+      case "undo_auto": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        undoChange(session.meta, payload.id);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
         return;
       }
 
