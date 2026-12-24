@@ -7,7 +7,7 @@
 import { clamp, isRecord, nonEmptyString, probability } from "../foundation/common";
 import type { MechanicOwnership } from "../engine/meters";
 
-export const COMPANION_VERSION = "4.8.0";
+export const COMPANION_VERSION = "4.9.0";
 
 export const COMPANION_THEMES = [
   "nocturne",
@@ -241,6 +241,7 @@ export interface CompanionFeatures {
   autoCorrect: boolean;
   memoryRecall: boolean;
   intentions: boolean;
+  seasonalSky: boolean;
   worldTick: boolean;
 }
 
@@ -379,6 +380,7 @@ export function createDefaultConfig(): CompanionConfig {
       autoCorrect: true,
       memoryRecall: true,
       intentions: false,
+      seasonalSky: false,
       worldTick: true,
     },
     ownership: {

@@ -20,7 +20,11 @@ export interface IntentionPerson { name: string; aliases: string[]; presence: st
 const MAX_TOTAL = 40;
 const MAX_OPEN_PER_PERSON = 3;
 
-export function textHash(text: string): string {
+/** Tracker blocks can be repaired after a reply, so they never count as story text. */
+export const stripTrackers = (t: string) => t.replace(/<(World_State|Relations|details)\b[\s\S]*?<\/\1>/gi, "").trim();
+
+export function textHash(raw: string): string {
+  const text = stripTrackers(raw);
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
   return h.toString(36);

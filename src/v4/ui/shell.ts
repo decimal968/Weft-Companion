@@ -1551,6 +1551,8 @@ export class WeftJournalShell {
           },
         },
       });
+    } else if (action === "set_place_setting" && el instanceof HTMLSelectElement) {
+      this.send({ type: "set_place_setting", value: el.value });
     } else if (action === "set_intention_connection" && el instanceof HTMLSelectElement) {
       this.send({ type: "update_config", config: { ...this.state.config, intentionConnectionId: el.value } });
     } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {

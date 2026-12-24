@@ -181,6 +181,23 @@ function renderGeminiConnections(state: BackendStatePayload, ui: UiLocalState): 
     </div>`;
 }
 
+function renderWriterConnection(state: BackendStatePayload): string {
+  const conns = state.writerConnections ?? [];
+  const chosen = state.config?.intentionConnectionId ?? "";
+  return `<div class="wc-group-row col">
+      <div class="wc-row-between">
+        <span class="wc-group-row-title">Writer connection</span>
+        <button class="wc-btn ghost xs" data-action="int_refresh_conns" type="button">Refresh</button>
+      </div>
+      <select class="wc-select" data-action="set_intention_connection" aria-label="Writer connection">
+        <option value="">Active chat connection</option>
+        ${conns.map(c => `<option value="${esc(c.id)}"${c.id === chosen ? " selected" : ""}>${esc(c.name)}${c.model ? ` (${esc(c.model)})` : ""}</option>`).join("")}
+        ${chosen && !conns.some(c => c.id === chosen) ? `<option value="${esc(chosen)}" selected>Saved connection (not in list)</option>` : ""}
+      </select>
+      <div class="wc-group-row-sub">Text model for NPC intentions, story plans and character growth.</div>
+    </div>`;
+}
+
 function renderDecisionSetup(state: BackendStatePayload, ui: UiLocalState): string {
   const cfg = state.config;
   const busy = (id: string) => (ui.busyActions.has(id) ? ` disabled aria-busy="true"` : "");
@@ -297,6 +314,8 @@ function renderDecisionSetup(state: BackendStatePayload, ui: UiLocalState): stri
     </div>
 
     ${renderGeminiConnections(state, ui)}
+
+    ${renderWriterConnection(state)}
 
     <div class="wc-group-row col" style="gap:8px">
       <div class="wc-row" style="justify-content:space-between">
@@ -447,6 +466,8 @@ function renderSceneCloth(state: BackendStatePayload, footer: string): string {
     arc: w.arc,
     phase: w.phase ?? "Early Simmer",
     footer,
+    setting: state.placeSetting,
+    seasonal: state.config?.features?.seasonalSky,
   });
 }
 
@@ -1068,18 +1089,7 @@ function renderIntentions(state: BackendStatePayload, ui: UiLocalState): string 
         </div>
       </div>`)
     .join("");
-  const conns = state.writerConnections ?? [];
-  const chosen = state.config?.intentionConnectionId ?? "";
-  const picker = `<div class="wc-mute">Writer connection</div>
-      <div class="wc-nowrap">
-        <select class="wc-input" data-action="set_intention_connection" aria-label="Writer connection">
-          <option value="">Active chat connection</option>
-          ${conns.map(c => `<option value="${esc(c.id)}"${c.id === chosen ? " selected" : ""}>${esc(c.name)}${c.model ? ` (${esc(c.model)})` : ""}</option>`).join("")}
-          ${chosen && !conns.some(c => c.id === chosen) ? `<option value="${esc(chosen)}" selected>Saved connection (not in list)</option>` : ""}
-        </select>
-        <button class="wc-btn ghost xs" data-action="int_refresh_conns" type="button">Refresh</button>
-      </div>
-      ${state.intentionError ? `<div class="wc-mute">Last write failed: ${esc(state.intentionError)}</div>` : ""}`;
+  const failed = state.intentionError ? `<div class="wc-mute">Last write failed: ${esc(state.intentionError)}</div>` : "";
   const body = !list.length
     ? `<div class="wc-mute">No intentions yet.</div>`
     : shown
@@ -1090,7 +1100,7 @@ function renderIntentions(state: BackendStatePayload, ui: UiLocalState): string 
     <div class="wc-fold-body">
       <div class="wc-row"><span class="wc-mute">Write them after each reply (one extra model call)</span>
         <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="intentions"${on ? " checked" : ""} aria-label="Toggle NPC intentions" /></div>
-      ${picker}
+      ${failed}
       ${worldFold(ui, "int_new", "+ Add an intention", `<input class="wc-input" id="wc-int-who" data-draft placeholder="Character" maxlength="60" aria-label="Character" />
         <textarea class="wc-textarea" id="wc-int-plan" data-draft placeholder="Plan" maxlength="200" aria-label="New plan"></textarea>
         <input class="wc-input" id="wc-int-trigger" data-draft placeholder="When…" maxlength="120" aria-label="New trigger" />
@@ -1131,7 +1141,7 @@ function renderPlans(state: BackendStatePayload, ui: UiLocalState): string {
     <div class="wc-fold-body">
       <div class="wc-mute">The narrator sees only the next beat of approved plans. Tap Planted once it has happened.</div>
       <div class="wc-row"><button class="wc-btn sm" data-action="arc_write" type="button">Draft 3 plans</button></div>
-      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No plans yet. Drafting uses the writer connection chosen under NPC intentions.</div>`}
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No plans yet. Drafting uses the writer connection set in Settings.</div>`}
     </div>
   </details>`;
 }
@@ -1302,7 +1312,20 @@ export function renderWorld(state: BackendStatePayload, ui: UiLocalState): strin
     arc: w.arc,
     phase: w.phase ?? "Early Simmer",
     footer: locks ? `<div class="wc-row wc-locks">${locks}</div>` : "",
+    setting: state.placeSetting,
+    seasonal: state.config?.features?.seasonalSky,
   });
+
+  const headerStyle = w.place?.raw
+    ? `<div class="wc-nowrap">
+        <span class="wc-mute">Header for this place</span>
+        <select class="wc-select" data-action="set_place_setting" aria-label="Header style for this place">
+          ${[["", "Auto"], ["outdoor", "Outdoors"], ["indoor", "Indoors"], ["enclosed", "No sky"]]
+            .map(([v, label]) => `<option value="${v}"${(state.placeOverride ?? "") === v ? " selected" : ""}>${label}</option>`)
+            .join("")}
+        </select>
+      </div>`
+    : "";
 
   const pulseHtml =
     (state.worldPulse?.length ?? 0) > 0 || state.lastWorldTick
@@ -1459,6 +1482,7 @@ export function renderWorld(state: BackendStatePayload, ui: UiLocalState): strin
 
   return `
     ${cloth}
+    ${headerStyle}
     ${segmented("world_view", "World views", view, [
       { id: "open", label: "Threads", count: liveThreads.length },
       { id: "timers", label: "Timers", count: liveTimers.length },
@@ -1765,6 +1789,13 @@ export function renderMore(state: BackendStatePayload, ui: UiLocalState): string
         <summary><span>Memory &amp; Context</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute">${esc(memSummary)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
         <div class="wc-fold-body" style="padding-top:8px;gap:8px">
           <div class="wc-group">
+            <div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Seasonal sky</span>
+                <span class="wc-group-row-sub">Sunrise and sunset follow the story month (northern hemisphere)</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="seasonalSky"${cfg.features.seasonalSky ? " checked" : ""} aria-label="Toggle seasonal sky" />
+            </div>
             <div class="wc-group-row col" style="gap:8px">
               <div class="wc-row-between">
                 <div class="wc-group-row-main">

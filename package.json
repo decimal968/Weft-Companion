@@ -1,13 +1,13 @@
 {
   "name": "weft-companion",
-  "version": "4.8.0",
+  "version": "4.9.0",
   "private": true,
   "type": "module",
   "description": "Lumiverse Spindle extension v4 for Weft Slow Burn v1.4.1: deterministic story engine, Decision Director, two-way preset bridge, and the loom UI.",
   "scripts": {
     "build": "bun build src/backend.ts --outdir dist --target bun && bun build src/frontend.ts --outdir dist --target browser",
     "typecheck": "tsc --noEmit",
-    "test": "bun tests/v4-foundation.mjs && bun tests/v4-world.mjs && bun tests/v4-rpg.mjs && bun tests/v4-codex.mjs && bun tests/v4-cast-memory.mjs && bun tests/v4-world-memory.mjs && bun tests/v4-codex-rpg-memory.mjs && bun tests/v4-story-engine.mjs && bun tests/v4-lifecycle-bridge.mjs && bun tests/v4-recall-queue.mjs && bun tests/v4-guardrails.mjs && bun tests/v4-world-tick.mjs && bun tests/v4-chronicle.mjs && bun tests/v4-decision-v2.mjs && bun tests/v4-quality.mjs && bun tests/v4-platform.mjs && bun tests/v4-vellum.mjs && bun tests/v4-worldbook-context.mjs && bun tests/v4-integrations.mjs && bun tests/v4-cast-merge.mjs && bun tests/v4-experience.mjs && bun tests/v4-knowledge.mjs && bun tests/v4-handoff.mjs && bun tests/v4-gemini.mjs && bun tests/v4-relations.mjs && bun tests/v4-intentions.mjs && bun tests/v4-plans.mjs && bun tests/v4-growth.mjs && bun tests/v4-fit.mjs",
+    "test": "bun tests/v4-foundation.mjs && bun tests/v4-world.mjs && bun tests/v4-rpg.mjs && bun tests/v4-codex.mjs && bun tests/v4-cast-memory.mjs && bun tests/v4-world-memory.mjs && bun tests/v4-codex-rpg-memory.mjs && bun tests/v4-story-engine.mjs && bun tests/v4-lifecycle-bridge.mjs && bun tests/v4-recall-queue.mjs && bun tests/v4-guardrails.mjs && bun tests/v4-world-tick.mjs && bun tests/v4-chronicle.mjs && bun tests/v4-decision-v2.mjs && bun tests/v4-quality.mjs && bun tests/v4-platform.mjs && bun tests/v4-vellum.mjs && bun tests/v4-worldbook-context.mjs && bun tests/v4-integrations.mjs && bun tests/v4-cast-merge.mjs && bun tests/v4-experience.mjs && bun tests/v4-knowledge.mjs && bun tests/v4-handoff.mjs && bun tests/v4-gemini.mjs && bun tests/v4-relations.mjs && bun tests/v4-intentions.mjs && bun tests/v4-plans.mjs && bun tests/v4-growth.mjs && bun tests/v4-fit.mjs && bun tests/v4-scenery.mjs",
     "check": "tsc --noEmit && bun run test"
   },
   "devDependencies": {

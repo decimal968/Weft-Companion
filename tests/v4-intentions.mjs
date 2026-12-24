@@ -56,4 +56,5 @@ const streaming = { generate: {
 } };
 assert.equal(await writeIntentions({ host: streaming, session, messageId: "m1", turn: 3, readMessages: async () => messages }), "applied");
 assert.ok(session.meta.intentions.some(i => i.plan === "Call home"));
+assert.equal(I.textHash("She nods. <World_State><clock>1</clock></World_State>"), I.textHash("She nods."));
 console.log("v4-intentions: ok");

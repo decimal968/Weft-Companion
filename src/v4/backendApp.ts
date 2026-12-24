@@ -1,3 +1,4 @@
+import { settingFor, remember, isSetting, placeKey } from "./engine/scenery";
 import { writeGrowth } from "./director/growthWriter";
 import { editGrowth } from "./engine/growth";
 import { writePlans } from "./director/planWriter";
@@ -128,7 +129,7 @@ import {
   type WorldBookSummary,
   type WorldPulseItem,
 } from "./director";
-import { DIRECTOR_SLOT, stripDirectorSlot } from "./director/handoff";
+import { DIRECTOR_SLOT, stripDirectorSlot, isOocText } from "./director/handoff";
 
 export interface CortexStatusState {
   supported: boolean;
@@ -183,6 +184,8 @@ export interface BackendStatePayload {
   knowSuggestions?: import("./engine/knowledge").KnowSuggestion[];
   intentions?: import("./engine/intentions").Intention[];
   intentionError?: string | null;
+  placeSetting?: import("./engine/scenery").Setting | null;
+  placeOverride?: import("./engine/scenery").Setting | null;
   plans?: import("./engine/plans").PlotArc[];
   growth?: import("./engine/growth").GrowthNote[];
   writerConnections?: { id: string; name: string; model: string }[];
@@ -791,6 +794,8 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
       knowledge: session.meta.knowledge ?? [],
       knowSuggestions: session.meta.knowSuggestions ?? [],
       intentions: session.meta.intentions ?? [],
+      placeSetting: settingFor(session.meta, session.story.world.place?.raw),
+      placeOverride: session.meta.placeOverrides?.[placeKey(session.story.world.place?.raw)] ?? null,
       plans: session.meta.plans ?? [],
       growth: session.meta.growth ?? [],
       intentionError: session.meta.intentionError ?? null,
@@ -976,6 +981,8 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
         ? await refreshPreset(chatId, context.presetId ?? null, context.userId)
         : cachedPreset;
     const genType = String(context.generationType ?? "normal");
+    // Background calls, including the writer's, must not replace the pending story turn
+    if (genType === "quiet") return { messages: stripDirectorSlot(messages) };
 
     // Extract latest real player message strictly via __isChatHistory === true (ignores unflagged preset nudges!)
     const lastUser = findLatestUserInput(messages);
@@ -1231,7 +1238,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     }
     if (outcome.applied) {
       pushUpdate(session, resolvedUserId);
-      if (messageId && store.getConfig().features.intentions) queueIntentions(session, messageId, resolvedUserId);
+      if (messageId && store.getConfig().features.intentions && !isOocText(postUserMsg)) queueIntentions(session, messageId, resolvedUserId);
     }
   });
 
@@ -2526,6 +2533,18 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
         if (!realId) return;
         const session = await store.getSession(realId);
         session.meta.plans = editPlan(session.meta.plans ?? [], String(payload.op), payload);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "set_place_setting": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        const place = session.story.world.place?.raw;
+        if (!place) return;
+        session.meta.placeOverrides = remember(session.meta.placeOverrides, place, isSetting(payload.value) ? payload.value : null);
         await safeSaveSession(session, userId);
         pushUpdate(session, userId);
         return;

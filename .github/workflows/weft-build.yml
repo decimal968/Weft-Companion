@@ -154,6 +154,9 @@ jobs:
       - name: Weft v4 pre-turn relevance filter tests
         run: bun tests/v4-fit.mjs
 
+      - name: Weft v4 scene header and scenery tests
+        run: bun tests/v4-scenery.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

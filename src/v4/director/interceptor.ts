@@ -1105,6 +1105,20 @@ export function buildDirectorPreview(
     }
   }
 
+  const cast = session.story.cast.characters;
+  const extra: [string, string | null][] = [
+    ["Who knows what", knowledgeDirective(session.meta.knowledge, cast)],
+    ["Character growth", growthDirective(session.meta.growth, cast)],
+    ["Story plan beats", planDirective(session.meta.plans)],
+    ["NPC intentions", config.features.intentions ? intentionDirective(session.meta.intentions, cast, session.story.turn, false) : null],
+    ["Promise threads", promiseDirective(session.meta.promises, cast, session.story.turn)],
+  ];
+  for (const [name, block] of extra) {
+    if (!block) continue;
+    directiveLines.push(block);
+    sections.push({ name, chars: block.length, conditional: true });
+  }
+
   if (config.features.preTurnDirector && config.decisionProfile !== "deterministic") {
     notes.push("Live turn will also append Decision-routed modules, pacing cues, and optional surprise/interrupt nudges.");
   }

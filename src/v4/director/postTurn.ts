@@ -1,3 +1,4 @@
+import { SETTING_CRITERIA, settingFor, remember, isSetting } from "../engine/scenery";
 import { MAX_SCORED, SHIFT_LEVELS, rankByFocus, readShift } from "./relationScoring";
 import { knowledgeQuestions, KNOW_CRITERIA } from "../engine/knowledge";
 import { recordAiMeters, type AiMeterChange } from "../engine/aiMeters";
@@ -443,6 +444,16 @@ export async function runPostTurnPipeline(
       questions[ask.key] = { type: "choice", instructions: ask.instructions, criteria: KNOW_CRITERIA };
     }
 
+    // Asked once per new place, inside the same call
+    const newPlace = session.story.world.place?.raw ?? null;
+    if (newPlace && !settingFor(session.meta, newPlace)) {
+      questions.place_setting = {
+        type: "choice",
+        instructions: `Where does the scene take place at the end of the reply? The location is "${newPlace.slice(0, 160)}".`,
+        criteria: SETTING_CRITERIA,
+      };
+    }
+
     if (Object.keys(questions).length > 0) {
       let postRetries = 0;
       const started = Date.now();
@@ -508,6 +519,10 @@ export async function runPostTurnPipeline(
         );
 
         const answers = response?.answers ?? {};
+        if (questions.place_setting && newPlace) {
+          const found = readChoiceAnswer(answers.place_setting, Object.keys(SETTING_CRITERIA));
+          if (found && isSetting(found.choice)) session.meta.placeSettings = remember(session.meta.placeSettings, newPlace, found.choice);
+        }
         const fallSpeed = readFallSpeed(presetVars);
         const rawScores: string[] = [];
         const aiChanges: AiMeterChange[] = [];

@@ -1,4 +1,4 @@
-# Weft Companion v4.8.0
+# Weft Companion v4.9.0
 
 **Think of it like this:** the **Weft Slow Burn** preset is the writer and rulebook. **Weft Companion** is the behind-the-scenes assistant that helps the AI stay consistent, remember old details, keep characters alive offscreen, and catch mistakes—without clogging up your chat.
 
@@ -8,7 +8,7 @@ It runs inside **Lumiverse (Spindle)** and works with **Weft Slow Burn v1.4.3 (C
 
 ## NPC intentions (off by default)
 
-Turn on under **Ledger → NPC intentions**. After each reply, one extra quiet-generation call records what present characters (up to 4) plan to do and what would trigger it. You can add, edit, close or delete entries. **Writer connection** picks which connection profile makes that call.
+Turn on under **Ledger → NPC intentions**. After each reply, one extra quiet-generation call records what present characters (up to 4) plan to do and what would trigger it. You can add, edit, close or delete entries. **Settings → Writer connection** picks the profile for intentions, story plans and growth.
 
 ---
 
@@ -27,6 +27,12 @@ Turn on under **Ledger → NPC intentions**. After each reply, one extra quiet-g
 ## Relevance filtering
 
 When the pre-reply Decision check runs, it also asks whether each open intention (up to 8) and next plan beat (up to 5) fits the scene, and holds back the ones that do not. Held items are not closed. If the check is off or fails, the normal rules apply.
+
+---
+
+## Scene header
+
+The after-reply Decision check classifies each new place as outdoors, indoors or no sky. **World → Header for this place** overrides it. **Seasonal sky** in Settings (off by default) moves sunrise and sunset with the story month.
 
 ---
 

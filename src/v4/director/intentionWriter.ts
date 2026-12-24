@@ -1,11 +1,9 @@
 /** One batched writer call after a reply, using the host's quiet generation. */
 import { runQuietGeneration, type QuietGenHostLike } from "../foundation/async";
-import { applyIntentionReply, intentionPrompt, withoutReply, textHash, INTENTION_SYSTEM, type IntentionPerson } from "../engine/intentions";
+import { applyIntentionReply, intentionPrompt, withoutReply, textHash, stripTrackers, INTENTION_SYSTEM, type IntentionPerson } from "../engine/intentions";
 import type { ChatSessionRecord } from "../storage/store";
 
 export interface StoryLine { id: string; role: string; text: string }
-
-const stripTrackers = (t: string) => t.replace(/<(World_State|Relations|details)\b[\s\S]*?<\/\1>/gi, "").trim();
 
 export async function writeIntentions(opts: {
   host: QuietGenHostLike;

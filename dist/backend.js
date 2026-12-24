@@ -1,4 +1,24 @@
 // @bun
+// src/v4/engine/scenery.ts
+var SETTING_CRITERIA = {
+  outdoor: "In the open air, under a visible sky.",
+  indoor: "Inside a building, vehicle or room that could plausibly have a window to the outside.",
+  enclosed: "No sky can be seen: underground, underwater, in deep space, or a sealed or otherworldly place."
+};
+var isSetting = (v) => v === "outdoor" || v === "indoor" || v === "enclosed";
+var placeKey = (place) => (place ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+function settingFor(meta, place) {
+  const key = placeKey(place);
+  return meta.placeOverrides?.[key] ?? meta.placeSettings?.[key] ?? null;
+}
+function remember(map, place, value) {
+  const next = { ...map };
+  delete next[placeKey(place)];
+  if (value)
+    next[placeKey(place)] = value;
+  return Object.fromEntries(Object.entries(next).slice(-60));
+}
+
 // src/v4/foundation/common.ts
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -496,7 +516,9 @@ var KNOW_CRITERIA = {
 // src/v4/engine/intentions.ts
 var MAX_TOTAL = 40;
 var MAX_OPEN_PER_PERSON = 3;
-function textHash(text) {
+var stripTrackers = (t) => t.replace(/<(World_State|Relations|details)\b[\s\S]*?<\/\1>/gi, "").trim();
+function textHash(raw) {
+  const text = stripTrackers(raw);
   let h = 5381;
   for (let i = 0;i < text.length; i++)
     h = (h * 33 ^ text.charCodeAt(i)) >>> 0;
@@ -605,7 +627,6 @@ function editIntention(list, op, p, turn) {
 }
 
 // src/v4/director/intentionWriter.ts
-var stripTrackers = (t) => t.replace(/<(World_State|Relations|details)\b[\s\S]*?<\/\1>/gi, "").trim();
 async function writeIntentions(opts) {
   const { session, messageId } = opts;
   const before = await opts.readMessages();
@@ -5044,7 +5065,7 @@ function parseWorldState(input) {
   };
 }
 // src/v4/runtime/config.ts
-var COMPANION_VERSION = "4.8.0";
+var COMPANION_VERSION = "4.9.0";
 var COMPANION_THEMES = [
   "nocturne",
   "aurora",
@@ -5240,6 +5261,7 @@ function createDefaultConfig() {
       autoCorrect: true,
       memoryRecall: true,
       intentions: false,
+      seasonalSky: false,
       worldTick: true
     },
     ownership: {
@@ -10406,6 +10428,20 @@ ${eligible.map((n) => `- ${n.text.trim()}`).join(`
       sections.push({ name: `World Tick (${tickPlan.items.length})`, chars: tickPlan.directive.length, conditional: true });
     }
   }
+  const cast = session.story.cast.characters;
+  const extra = [
+    ["Who knows what", knowledgeDirective(session.meta.knowledge, cast)],
+    ["Character growth", growthDirective(session.meta.growth, cast)],
+    ["Story plan beats", planDirective(session.meta.plans)],
+    ["NPC intentions", config.features.intentions ? intentionDirective(session.meta.intentions, cast, session.story.turn, false) : null],
+    ["Promise threads", promiseDirective(session.meta.promises, cast, session.story.turn)]
+  ];
+  for (const [name, block] of extra) {
+    if (!block)
+      continue;
+    directiveLines.push(block);
+    sections.push({ name, chars: block.length, conditional: true });
+  }
   if (config.features.preTurnDirector && config.decisionProfile !== "deterministic") {
     notes.push("Live turn will also append Decision-routed modules, pacing cues, and optional surprise/interrupt nudges.");
   }
@@ -10794,6 +10830,14 @@ async function runPostTurnPipeline(input) {
     for (const ask of knowAsks) {
       questions[ask.key] = { type: "choice", instructions: ask.instructions, criteria: KNOW_CRITERIA };
     }
+    const newPlace = session.story.world.place?.raw ?? null;
+    if (newPlace && !settingFor(session.meta, newPlace)) {
+      questions.place_setting = {
+        type: "choice",
+        instructions: `Where does the scene take place at the end of the reply? The location is "${newPlace.slice(0, 160)}".`,
+        criteria: SETTING_CRITERIA
+      };
+    }
     if (Object.keys(questions).length > 0) {
       let postRetries = 0;
       const started = Date.now();
@@ -10841,6 +10885,11 @@ async function runPostTurnPipeline(input) {
           }
         });
         const answers = response?.answers ?? {};
+        if (questions.place_setting && newPlace) {
+          const found = readChoiceAnswer(answers.place_setting, Object.keys(SETTING_CRITERIA));
+          if (found && isSetting(found.choice))
+            session.meta.placeSettings = remember(session.meta.placeSettings, newPlace, found.choice);
+        }
         const fallSpeed = readFallSpeed(presetVars);
         const rawScores = [];
         const aiChanges = [];
@@ -12151,6 +12200,8 @@ function attachWeftV4Backend(rawHost) {
       knowledge: session.meta.knowledge ?? [],
       knowSuggestions: session.meta.knowSuggestions ?? [],
       intentions: session.meta.intentions ?? [],
+      placeSetting: settingFor(session.meta, session.story.world.place?.raw),
+      placeOverride: session.meta.placeOverrides?.[placeKey(session.story.world.place?.raw)] ?? null,
       plans: session.meta.plans ?? [],
       growth: session.meta.growth ?? [],
       intentionError: session.meta.intentionError ?? null,
@@ -12314,6 +12365,8 @@ function attachWeftV4Backend(rawHost) {
     const cachedPreset = presetCache.get(chatId);
     const preset = !cachedPreset || cachedPreset.error && Boolean(resolveUserId(chatId, context.userId)) || context.presetId && cachedPreset.presetId !== context.presetId ? await refreshPreset(chatId, context.presetId ?? null, context.userId) : cachedPreset;
     const genType = String(context.generationType ?? "normal");
+    if (genType === "quiet")
+      return { messages: stripDirectorSlot(messages) };
     const lastUser = findLatestUserInput(messages);
     const userText = lastUser ? extractMessageText(lastUser.content) : "";
     if (userText)
@@ -12501,7 +12554,7 @@ ${content.slice(-800)}`;
     }
     if (outcome.applied) {
       pushUpdate(session, resolvedUserId);
-      if (messageId && store.getConfig().features.intentions)
+      if (messageId && store.getConfig().features.intentions && !isOocText(postUserMsg))
         queueIntentions(session, messageId, resolvedUserId);
     }
   });
@@ -13672,6 +13725,19 @@ ${content.slice(-800)}`;
           return;
         const session = await store.getSession(realId);
         session.meta.plans = editPlan(session.meta.plans ?? [], String(payload.op), payload);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+      case "set_place_setting": {
+        const realId = requireChat();
+        if (!realId)
+          return;
+        const session = await store.getSession(realId);
+        const place = session.story.world.place?.raw;
+        if (!place)
+          return;
+        session.meta.placeOverrides = remember(session.meta.placeOverrides, place, isSetting(payload.value) ? payload.value : null);
         await safeSaveSession(session, userId);
         pushUpdate(session, userId);
         return;

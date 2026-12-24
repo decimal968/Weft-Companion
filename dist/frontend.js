@@ -380,6 +380,21 @@ function buildV4Styles() {
 .wc-cloth[data-sky="mist"] .wc-weather{background:repeating-linear-gradient(180deg,transparent 0 22px,rgba(255,255,255,.11) 30px,transparent 40px);}
 .wc-cloth[data-sky="cloud"] .wc-weather{background:radial-gradient(60% 26% at 78% 30%,rgba(255,255,255,.22),transparent 70%),radial-gradient(52% 22% at 48% 46%,rgba(255,255,255,.14),transparent 70%);}
 
+.wc-cloth[data-sky="storm"] .wc-weather{background:${RAIN} 0 0/48px 48px,radial-gradient(40% 30% at 70% 20%,rgba(255,246,170,.3),transparent 70%);}
+.wc-cloth[data-sky="wind"] .wc-weather{background:repeating-linear-gradient(174deg,transparent 0 17px,rgba(255,255,255,.2) 18px,transparent 20px);}
+.wc-cloth[data-sky="sand"] .wc-weather{background:repeating-linear-gradient(172deg,rgba(214,160,80,.28) 0 6px,rgba(214,160,80,.1) 6px 18px);}
+.wc-cloth[data-sky="ash"] .wc-weather{background:radial-gradient(circle,rgba(200,200,200,.5) 0 1.5px,transparent 2.4px) 0 0/34px 34px,linear-gradient(rgba(60,50,45,.35),rgba(60,50,45,.15));}
+.wc-cloth[data-sky="heat"] .wc-weather{background:radial-gradient(70% 55% at 80% 15%,rgba(255,150,60,.45),transparent 70%);}
+.wc-cloth:is([data-sky="storm"],[data-sky="sand"],[data-sky="ash"]) .wc-orb{display:none;}
+/* Indoors: a plain room tinted by the hour, with the sky seen through a window */
+.wc-cloth[data-setting="indoor"]{background:linear-gradient(rgba(38,34,48,.82),rgba(38,34,48,.9)),var(--sky);}
+.wc-cloth[data-setting="indoor"]:not([data-time="unknown"]){--fringe:#2b2736;}
+.wc-cloth[data-setting="indoor"] .wc-cloth-sky{inset:14px 14px auto auto;width:70px;height:78px;z-index:0;border:4px solid rgba(255,248,234,.35);border-radius:35px 35px 4px 4px;background:var(--sky);}
+.wc-cloth[data-setting="indoor"] .wc-cloth-sky::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1.5px;background:rgba(255,248,234,.35);}
+.wc-cloth[data-setting="indoor"] .wc-orb{width:24px;height:24px;right:6px;top:14px;}
+.wc-cloth[data-setting="indoor"] .wc-orb::after{display:none;}
+.wc-cloth[data-setting="enclosed"]{background:linear-gradient(165deg,#24222f,#14131b);--cloth-ink:#fff8ea;--fringe:#14131b;}
+.wc-cloth[data-setting="enclosed"] :is(.wc-orb,.wc-weather){display:none;}
 .wc-cloth-top{display:flex;flex-direction:column;gap:3px;min-height:74px;padding-right:86px;}
 .wc-clock{font:400 3.5rem/1 var(--wc-poster);letter-spacing:0.01em;font-variant-numeric:tabular-nums;}
 .wc-clock-none{font-size:1.5rem;opacity:.7;}
@@ -812,6 +827,8 @@ details[open] > summary .wc-chev{transform:rotate(180deg);}
   .wc-clock{font-size:2.6rem;}
   .wc-cloth-top{min-height:58px;padding-right:62px;}
   .wc-orb{width:40px;height:40px;right:18px;top:18px;}
+  .wc-cloth[data-setting="indoor"] .wc-cloth-sky{width:52px;height:60px;}
+  .wc-cloth[data-setting="indoor"] .wc-orb{width:18px;height:18px;right:4px;top:10px;}
   .wc-shell .wc-place{font-size:1.35rem;margin-top:10px;}
   .wc-arc .wc-knot span{display:none;}
   .wc-arc .wc-knot.active span{display:inline;}
@@ -1937,20 +1954,56 @@ ${buildV4Styles()}
   };
 }
 
+// src/v4/engine/scenery.ts
+var SKIES = [
+  ["sand", /sand ?storm|dust ?storm|\bdusty\b/],
+  ["snow", /snow|sleet|blizzard|\bhail/],
+  ["storm", /storm|thunder|lightning|cyclone|hurricane|typhoon/],
+  ["rain", /\brain|drizzl|monsoon|downpour|\bpouring\b|\bshowers?\b/],
+  ["ash", /\bash(fall)?\b|\bsmok[ey]|\bembers?\b|wildfire/],
+  ["mist", /\bmist|\bfog|\bhaz[ey]|\bsmog/],
+  ["wind", /\bwind(y|s|swept)?\b|\bgale|\bgust|\bbreez/],
+  ["heat", /heat ?wave|scorch|swelter|blazing sun|searing/],
+  ["cloud", /cloud|overcast|\bgr[ae]y\b/]
+];
+function skyFrom(weather) {
+  const all = (weather ?? "").toLowerCase();
+  const outside = all.split(/[,;]|\bwhile\b|\bbut\b/).filter((c) => /\boutside\b|\boutdoors\b/.test(c)).join(" ");
+  const w = outside || all;
+  return SKIES.find(([, re]) => re.test(w))?.[0] ?? "clear";
+}
+var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+var SUNRISE = [8, 7.25, 6.5, 6, 5.25, 4.75, 5, 5.75, 6.5, 7.25, 7.25, 8];
+var SUNSET = [16.25, 17.25, 18, 19, 20, 20.75, 20.5, 19.75, 18.75, 17.5, 16.5, 16];
+function monthOf(date) {
+  const m = (date ?? "").match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:[a-z]*)\b/i);
+  return m ? MONTHS.indexOf(m[1].toLowerCase()) : null;
+}
+function dayPart(minuteOfDay, month = null) {
+  if (minuteOfDay === null || minuteOfDay === undefined)
+    return "unknown";
+  if (month === null) {
+    if (minuteOfDay >= 300 && minuteOfDay < 480)
+      return "dawn";
+    if (minuteOfDay >= 480 && minuteOfDay < 1020)
+      return "day";
+    if (minuteOfDay >= 1020 && minuteOfDay < 1200)
+      return "dusk";
+    return "night";
+  }
+  const hour = minuteOfDay / 60;
+  if (hour >= SUNRISE[month] - 1 && hour < SUNRISE[month] + 0.75)
+    return "dawn";
+  if (hour >= SUNRISE[month] + 0.75 && hour < SUNSET[month] - 1)
+    return "day";
+  if (hour >= SUNSET[month] - 1 && hour < SUNSET[month] + 1)
+    return "dusk";
+  return "night";
+}
+
 // src/v4/ui/loom.ts
 function esc(value) {
   return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-function dayPart(minuteOfDay) {
-  if (minuteOfDay === null || minuteOfDay === undefined)
-    return "unknown";
-  if (minuteOfDay >= 300 && minuteOfDay < 480)
-    return "dawn";
-  if (minuteOfDay >= 480 && minuteOfDay < 1020)
-    return "day";
-  if (minuteOfDay >= 1020 && minuteOfDay < 1200)
-    return "dusk";
-  return "night";
 }
 function minuteFromText(clock) {
   if (!clock)
@@ -1966,18 +2019,6 @@ function minuteFromText(clock) {
   if (half === "a" && hour === 12)
     hour = 0;
   return hour * 60 + Number(h[2] || 0);
-}
-function skyFrom(weather) {
-  const w = (weather ?? "").toLowerCase();
-  if (/rain|drizzl|storm|monsoon|pour|shower|thunder/.test(w))
-    return "rain";
-  if (/snow|sleet|blizzard/.test(w))
-    return "snow";
-  if (/mist|fog|haze|smog/.test(w))
-    return "mist";
-  if (/cloud|overcast|grey|gray/.test(w))
-    return "cloud";
-  return "clear";
 }
 function splitClock(clock) {
   if (!clock)
@@ -2007,13 +2048,13 @@ function arcThread(currentArc) {
 }
 function sceneCloth(s) {
   const { time, date } = splitClock(s.clock);
-  const part = dayPart(s.minuteOfDay ?? minuteFromText(s.clock));
+  const part = dayPart(s.minuteOfDay ?? minuteFromText(s.clock), s.seasonal ? monthOf(date) : null);
   const sky = skyFrom(s.weather);
   const hasTempInWeather = s.weather ? /\d\s*°?\s*c\b/i.test(s.weather) : false;
   const weather = [s.weather, !hasTempInWeather && s.temperatureC !== null ? `${s.temperatureC}°C` : null].filter(Boolean).join(", ");
   const [area, ...spots] = s.place.split("|").map((p) => p.trim()).filter(Boolean);
   const spot = spots.join(", ");
-  return `<section class="wc-cloth" data-time="${part}" data-sky="${sky}" aria-label="Current scene">
+  return `<section class="wc-cloth" data-time="${part}" data-sky="${sky}" data-setting="${s.setting ?? "outdoor"}" aria-label="Current scene">
     <div class="wc-cloth-sky" aria-hidden="true"><i class="wc-orb"></i><i class="wc-weather"></i></div>
     <div class="wc-cloth-top">
       <div class="wc-clock">${time ? esc(time) : `<span class="wc-clock-none">No clock</span>`}</div>
@@ -2023,7 +2064,7 @@ function sceneCloth(s) {
       </div>
     </div>
     <h2 class="wc-place">${esc(spot || area || s.place)}</h2>
-    <div class="wc-place-sub">${spot ? `<span>${esc(area)}</span>` : ""}<span class="wc-phase" title="Scene pacing">${esc(s.phase)}</span></div>
+    <div class="wc-place-sub">${spot ? `<span>${esc(area)}</span>` : ""}<span class="wc-phase" title="Scene pacing">Scene: ${esc(s.phase)}</span></div>
     ${arcThread(s.arc)}
     ${s.footer ?? ""}
   </section>`;
@@ -2403,6 +2444,22 @@ function renderGeminiConnections(state, ui) {
       ${form()}
     </div>`;
 }
+function renderWriterConnection(state) {
+  const conns = state.writerConnections ?? [];
+  const chosen = state.config?.intentionConnectionId ?? "";
+  return `<div class="wc-group-row col">
+      <div class="wc-row-between">
+        <span class="wc-group-row-title">Writer connection</span>
+        <button class="wc-btn ghost xs" data-action="int_refresh_conns" type="button">Refresh</button>
+      </div>
+      <select class="wc-select" data-action="set_intention_connection" aria-label="Writer connection">
+        <option value="">Active chat connection</option>
+        ${conns.map((c) => `<option value="${esc(c.id)}"${c.id === chosen ? " selected" : ""}>${esc(c.name)}${c.model ? ` (${esc(c.model)})` : ""}</option>`).join("")}
+        ${chosen && !conns.some((c) => c.id === chosen) ? `<option value="${esc(chosen)}" selected>Saved connection (not in list)</option>` : ""}
+      </select>
+      <div class="wc-group-row-sub">Text model for NPC intentions, story plans and character growth.</div>
+    </div>`;
+}
 function renderDecisionSetup(state, ui) {
   const cfg = state.config;
   const busy = (id) => ui.busyActions.has(id) ? ` disabled aria-busy="true"` : "";
@@ -2490,6 +2547,8 @@ function renderDecisionSetup(state, ui) {
     </div>
 
     ${renderGeminiConnections(state, ui)}
+
+    ${renderWriterConnection(state)}
 
     <div class="wc-group-row col" style="gap:8px">
       <div class="wc-row" style="justify-content:space-between">
@@ -2590,7 +2649,9 @@ function renderSceneCloth(state, footer) {
     temperatureC: w.temperatureC,
     arc: w.arc,
     phase: w.phase ?? "Early Simmer",
-    footer
+    footer,
+    setting: state.placeSetting,
+    seasonal: state.config?.features?.seasonalSky
   });
 }
 function renderHome(state, ui) {
@@ -3039,25 +3100,14 @@ function renderIntentions(state, ui) {
           <button class="wc-btn ghost xs" data-action="int_remove" data-id="${esc(i.id)}" type="button">Delete</button>
         </div>
       </div>`).join("");
-  const conns = state.writerConnections ?? [];
-  const chosen = state.config?.intentionConnectionId ?? "";
-  const picker = `<div class="wc-mute">Writer connection</div>
-      <div class="wc-nowrap">
-        <select class="wc-input" data-action="set_intention_connection" aria-label="Writer connection">
-          <option value="">Active chat connection</option>
-          ${conns.map((c) => `<option value="${esc(c.id)}"${c.id === chosen ? " selected" : ""}>${esc(c.name)}${c.model ? ` (${esc(c.model)})` : ""}</option>`).join("")}
-          ${chosen && !conns.some((c) => c.id === chosen) ? `<option value="${esc(chosen)}" selected>Saved connection (not in list)</option>` : ""}
-        </select>
-        <button class="wc-btn ghost xs" data-action="int_refresh_conns" type="button">Refresh</button>
-      </div>
-      ${state.intentionError ? `<div class="wc-mute">Last write failed: ${esc(state.intentionError)}</div>` : ""}`;
+  const failed = state.intentionError ? `<div class="wc-mute">Last write failed: ${esc(state.intentionError)}</div>` : "";
   const body = !list.length ? `<div class="wc-mute">No intentions yet.</div>` : shown ? `<div class="wc-ledger">${rows}</div>` : `<button class="wc-btn ghost xs" data-action="know_reveal" data-id="intentions" type="button">Reveal ${list.length} (spoilers)</button>`;
   return `<details class="wc-fold" data-section="intentions"${ui.openSections.has("intentions") ? " open" : ""}>
     <summary><span>NPC intentions (${list.filter((i) => !i.done).length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
     <div class="wc-fold-body">
       <div class="wc-row"><span class="wc-mute">Write them after each reply (one extra model call)</span>
         <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="intentions"${on ? " checked" : ""} aria-label="Toggle NPC intentions" /></div>
-      ${picker}
+      ${failed}
       ${worldFold(ui, "int_new", "+ Add an intention", `<input class="wc-input" id="wc-int-who" data-draft placeholder="Character" maxlength="60" aria-label="Character" />
         <textarea class="wc-textarea" id="wc-int-plan" data-draft placeholder="Plan" maxlength="200" aria-label="New plan"></textarea>
         <input class="wc-input" id="wc-int-trigger" data-draft placeholder="When…" maxlength="120" aria-label="New trigger" />
@@ -3093,7 +3143,7 @@ function renderPlans(state, ui) {
     <div class="wc-fold-body">
       <div class="wc-mute">The narrator sees only the next beat of approved plans. Tap Planted once it has happened.</div>
       <div class="wc-row"><button class="wc-btn sm" data-action="arc_write" type="button">Draft 3 plans</button></div>
-      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No plans yet. Drafting uses the writer connection chosen under NPC intentions.</div>`}
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No plans yet. Drafting uses the writer connection set in Settings.</div>`}
     </div>
   </details>`;
 }
@@ -3231,8 +3281,16 @@ function renderWorld(state, ui) {
     temperatureC: null,
     arc: w.arc,
     phase: w.phase ?? "Early Simmer",
-    footer: locks ? `<div class="wc-row wc-locks">${locks}</div>` : ""
+    footer: locks ? `<div class="wc-row wc-locks">${locks}</div>` : "",
+    setting: state.placeSetting,
+    seasonal: state.config?.features?.seasonalSky
   });
+  const headerStyle = w.place?.raw ? `<div class="wc-nowrap">
+        <span class="wc-mute">Header for this place</span>
+        <select class="wc-select" data-action="set_place_setting" aria-label="Header style for this place">
+          ${[["", "Auto"], ["outdoor", "Outdoors"], ["indoor", "Indoors"], ["enclosed", "No sky"]].map(([v, label]) => `<option value="${v}"${(state.placeOverride ?? "") === v ? " selected" : ""}>${label}</option>`).join("")}
+        </select>
+      </div>` : "";
   const pulseHtml = (state.worldPulse?.length ?? 0) > 0 || state.lastWorldTick ? `<div class="wc-tile">
            ${sectionHead("World Pulse", `<span class="wc-tag ${state.config.features.worldTick ? "ok" : ""}">${state.config.features.worldTick ? state.lastWorldTick ? `turn ${esc(state.lastWorldTick.turn)}` : "Live" : "Off"}</span>`)}
            ${state.worldPulse && state.worldPulse.length ? `<div class="wc-ledger">
@@ -3348,6 +3406,7 @@ function renderWorld(state, ui) {
   `;
   return `
     ${cloth}
+    ${headerStyle}
     ${segmented("world_view", "World views", view, [
     { id: "open", label: "Threads", count: liveThreads.length },
     { id: "timers", label: "Timers", count: liveTimers.length },
@@ -3546,6 +3605,13 @@ function renderMore(state, ui) {
         <summary><span>Memory &amp; Context</span><span class="wc-row" style="gap:6px"><span class="wc-mono wc-mute">${esc(memSummary)}</span><span class="wc-chev">${ICONS.chevDown}</span></span></summary>
         <div class="wc-fold-body" style="padding-top:8px;gap:8px">
           <div class="wc-group">
+            <div class="wc-group-row">
+              <div class="wc-group-row-main">
+                <span class="wc-group-row-title">Seasonal sky</span>
+                <span class="wc-group-row-sub">Sunrise and sunset follow the story month (northern hemisphere)</span>
+              </div>
+              <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="seasonalSky"${cfg.features.seasonalSky ? " checked" : ""} aria-label="Toggle seasonal sky" />
+            </div>
             <div class="wc-group-row col" style="gap:8px">
               <div class="wc-row-between">
                 <div class="wc-group-row-main">
@@ -5828,6 +5894,8 @@ ${text}` : text, { at: "end" });
           }
         }
       });
+    } else if (action === "set_place_setting" && el instanceof HTMLSelectElement) {
+      this.send({ type: "set_place_setting", value: el.value });
     } else if (action === "set_intention_connection" && el instanceof HTMLSelectElement) {
       this.send({ type: "update_config", config: { ...this.state.config, intentionConnectionId: el.value } });
     } else if (action === "toggle_feature" && el instanceof HTMLInputElement) {

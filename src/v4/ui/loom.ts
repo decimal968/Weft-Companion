@@ -1,3 +1,4 @@
+import { dayPart, skyFrom, monthOf, type DayPart, type Sky, type Setting } from "../engine/scenery";
 /**
  * The loom: the pieces that give the panel its identity.
  *
@@ -20,16 +21,8 @@ export function esc(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-export type DayPart = "dawn" | "day" | "dusk" | "night" | "unknown";
-export type Sky = "rain" | "snow" | "mist" | "cloud" | "clear";
-
-export function dayPart(minuteOfDay: number | null | undefined): DayPart {
-  if (minuteOfDay === null || minuteOfDay === undefined) return "unknown";
-  if (minuteOfDay >= 300 && minuteOfDay < 480) return "dawn";
-  if (minuteOfDay >= 480 && minuteOfDay < 1020) return "day";
-  if (minuteOfDay >= 1020 && minuteOfDay < 1200) return "dusk";
-  return "night";
-}
+export { dayPart, skyFrom };
+export type { DayPart, Sky };
 
 /** Falls back to reading "19:30" / "7pm" out of free text when no parsed minute exists. */
 export function minuteFromText(clock: string | null | undefined): number | null {
@@ -42,15 +35,6 @@ export function minuteFromText(clock: string | null | undefined): number | null 
   if (half === "p" && hour < 12) hour += 12;
   if (half === "a" && hour === 12) hour = 0;
   return hour * 60 + Number(h[2] || 0);
-}
-
-export function skyFrom(weather: string | null | undefined): Sky {
-  const w = (weather ?? "").toLowerCase();
-  if (/rain|drizzl|storm|monsoon|pour|shower|thunder/.test(w)) return "rain";
-  if (/snow|sleet|blizzard/.test(w)) return "snow";
-  if (/mist|fog|haze|smog/.test(w)) return "mist";
-  if (/cloud|overcast|grey|gray/.test(w)) return "cloud";
-  return "clear";
 }
 
 /** Splits "Monday, 14 Oct, 19:30" into the big time and the rest of the date. */
@@ -93,11 +77,14 @@ export interface SceneClothInput {
   phase: string;
   /** Extra markup under the arc thread (whisper, lock pills). Already escaped. */
   footer?: string;
+  /** Unknown (null) draws the open sky. */
+  setting?: Setting | null;
+  seasonal?: boolean;
 }
 
 export function sceneCloth(s: SceneClothInput): string {
   const { time, date } = splitClock(s.clock);
-  const part = dayPart(s.minuteOfDay ?? minuteFromText(s.clock));
+  const part = dayPart(s.minuteOfDay ?? minuteFromText(s.clock), s.seasonal ? monthOf(date) : null);
   const sky = skyFrom(s.weather);
   const hasTempInWeather = s.weather ? /\d\s*°?\s*c\b/i.test(s.weather) : false;
   const weather = [s.weather, !hasTempInWeather && s.temperatureC !== null ? `${s.temperatureC}°C` : null]
@@ -105,7 +92,7 @@ export function sceneCloth(s: SceneClothInput): string {
     .join(", ");
   const [area, ...spots] = s.place.split("|").map(p => p.trim()).filter(Boolean);
   const spot = spots.join(", ");
-  return `<section class="wc-cloth" data-time="${part}" data-sky="${sky}" aria-label="Current scene">
+  return `<section class="wc-cloth" data-time="${part}" data-sky="${sky}" data-setting="${s.setting ?? "outdoor"}" aria-label="Current scene">
     <div class="wc-cloth-sky" aria-hidden="true"><i class="wc-orb"></i><i class="wc-weather"></i></div>
     <div class="wc-cloth-top">
       <div class="wc-clock">${time ? esc(time) : `<span class="wc-clock-none">No clock</span>`}</div>
@@ -115,7 +102,7 @@ export function sceneCloth(s: SceneClothInput): string {
       </div>
     </div>
     <h2 class="wc-place">${esc(spot || area || s.place)}</h2>
-    <div class="wc-place-sub">${spot ? `<span>${esc(area)}</span>` : ""}<span class="wc-phase" title="Scene pacing">${esc(s.phase)}</span></div>
+    <div class="wc-place-sub">${spot ? `<span>${esc(area)}</span>` : ""}<span class="wc-phase" title="Scene pacing">Scene: ${esc(s.phase)}</span></div>
     ${arcThread(s.arc)}
     ${s.footer ?? ""}
   </section>`;

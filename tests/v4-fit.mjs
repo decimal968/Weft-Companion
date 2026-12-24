@@ -36,4 +36,8 @@ assert.doesNotMatch(filtered, /Sail to sea|A ship docks/);
 const failed = await run(async () => { throw new Error("down"); });
 assert.match(failed, /Sail to sea/);
 assert.match(failed, /A ship docks/);
+const { buildDirectorPreview } = await import("../src/v4/director/interceptor.ts");
+const preview = createChatSession("c2");
+preview.meta.plans = [{ id: "arc", title: "T", status: "active", beats: [{ text: "A ship docks", state: "pending" }] }];
+assert.match(buildDirectorPreview(preview, config).text, /A ship docks/);
 console.log("v4-fit: ok");
