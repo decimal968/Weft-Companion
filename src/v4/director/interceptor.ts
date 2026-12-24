@@ -12,7 +12,9 @@
 
 import { promiseDirective } from "../engine/promises";
 import { knowledgeDirective } from "../engine/knowledge";
-import { intentionDirective } from "../engine/intentions";
+import { growthDirective } from "../engine/growth";
+import { planDirective, eligibleArcs, currentBeat } from "../engine/plans";
+import { intentionDirective, eligibleIntentions } from "../engine/intentions";
 import { sanitizeErrorMessage } from "../foundation/common";
 import {
   evaluateWithBudget,
@@ -326,10 +328,14 @@ export async function runPreTurnDirector(input: {
   // Secrets that someone in the room must not know
   const knowledge = knowledgeDirective(session.meta.knowledge, session.story.cast.characters);
   if (knowledge) directiveLines.push(knowledge);
-  if (config.features.intentions) {
-    const intentions = intentionDirective(session.meta.intentions, session.story.cast.characters, session.story.turn, genType === "regenerate" || genType === "swipe");
-    if (intentions) directiveLines.push(intentions);
-  }
+  const growth = growthDirective(session.meta.growth, session.story.cast.characters);
+  if (growth) directiveLines.push(growth);
+  const beats = planDirective(session.meta.plans);
+  if (beats) directiveLines.push(beats);
+  const replacing = genType === "regenerate" || genType === "swipe";
+  const intentionArgs = [session.meta.intentions, session.story.cast.characters, session.story.turn, replacing] as const;
+  const intentions = config.features.intentions ? intentionDirective(...intentionArgs) : null;
+  if (intentions) directiveLines.push(intentions);
   // Companion's values can differ from earlier tracker blocks, so restate them.
   if (config.ownership.relations === "managed") {
     const values = session.story.cast.characters
@@ -543,6 +549,25 @@ export async function runPreTurnDirector(input: {
       .slice(0, 3)
       .map(t => t.text);
 
+    // Relevance questions ride along in the same call. Anything unanswered is still sent.
+    const fitKeys = new Map<string, string>();
+    const askFit = (id: string, key: string, instructions: string, yes: string, no: string) => {
+      fitKeys.set(key, id);
+      questions[key] = { type: "noul", instructions, criteria: { true: yes, false: no } };
+    };
+    if (config.features.intentions) {
+      eligibleIntentions(...intentionArgs).slice(0, 8).forEach((i, n) =>
+        askFit(i.id, `fit_int_${n}`,
+          `${i.who} privately plans: "${i.plan}"${i.trigger ? ` (when: ${i.trigger})` : ""}. Is this relevant to the next reply?`.slice(0, 400),
+          "The character is involved in the scene and the plan or its condition could matter now.",
+          "The character is not involved, or nothing in this scene relates to the plan."));
+    }
+    eligibleArcs(session.meta.plans).slice(0, 5).forEach((a, n) =>
+      askFit(a.id, `fit_beat_${n}`,
+        `Could this happen naturally in the next reply: "${currentBeat(a)!.text}"?`.slice(0, 400),
+        "It fits the current place, people and mood.",
+        "It would feel forced or impossible right now."));
+
     let decisionSurpriseAllowed: boolean | null = null;
     let decisionRetries = 0;
     const started = Date.now();
@@ -588,6 +613,19 @@ export async function runPreTurnDirector(input: {
 
       const answers = response?.answers ?? {};
       const oocAns = readNoulAnswer(answers.is_ooc);
+      const unfit = new Set<string>();
+      for (const [key, id] of fitKeys) {
+        const fit = readNoulAnswer(answers[key]);
+        if (fit && fit.probability < 0.4) unfit.add(id);
+      }
+      if (unfit.size) {
+        const swap = (before: string | null, after: string | null) => {
+          const at = before ? directiveLines.indexOf(before) : -1;
+          if (at >= 0) directiveLines.splice(at, 1, ...(after ? [after] : []));
+        };
+        swap(intentions, intentionDirective(...intentionArgs, unfit));
+        swap(beats, planDirective(session.meta.plans, unfit));
+      }
       if (oocAns && oocAns.probability >= config.thresholds.ooc) {
         isOoc = true;
         appendDecisionLog(session, {
@@ -769,6 +807,7 @@ export async function runPreTurnDirector(input: {
         ...(interruptedBy ? [`int=${interruptedBy}`] : []),
         ...(promotedRecallId ? [`recall=${promotedRecallId}`] : []),
         ...(decisionRetries > 0 ? [`retry=${decisionRetries}`] : []),
+        ...(fitKeys.size ? [`held=${[...fitKeys].filter(([k]) => (readNoulAnswer(answers[k])?.probability ?? 1) < 0.4).length}/${fitKeys.size}`] : []),
       ];
       session.meta.lastError = null;
       appendDecisionLog(session, {

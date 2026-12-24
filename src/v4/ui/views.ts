@@ -1059,8 +1059,8 @@ function renderIntentions(state: BackendStatePayload, ui: UiLocalState): string 
     .sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)) || b.turn - a.turn)
     .map(i => `<div class="wc-ledger-row col">
         <div class="wc-ledger-title">${esc(i.who)}${i.done ? " (done)" : ""}</div>
-        <input class="wc-input" id="wc-int-plan-${esc(i.id)}" value="${esc(i.plan)}" maxlength="200" aria-label="Plan" />
-        <input class="wc-input" id="wc-int-trigger-${esc(i.id)}" value="${esc(i.trigger)}" maxlength="120" placeholder="When…" aria-label="Trigger" />
+        <textarea class="wc-textarea" id="wc-int-plan-${esc(i.id)}" data-draft maxlength="200" aria-label="Plan">${esc(i.plan)}</textarea>
+        <input class="wc-input" id="wc-int-trigger-${esc(i.id)}" data-draft value="${esc(i.trigger)}" maxlength="120" placeholder="When…" aria-label="Trigger" />
         <div class="wc-row">
           <button class="wc-btn xs primary" data-action="int_save" data-id="${esc(i.id)}" type="button">Save</button>
           <button class="wc-btn ghost xs" data-action="int_toggle" data-id="${esc(i.id)}" type="button">${i.done ? "Reopen" : "Done"}</button>
@@ -1091,11 +1091,78 @@ function renderIntentions(state: BackendStatePayload, ui: UiLocalState): string 
       <div class="wc-row"><span class="wc-mute">Write them after each reply (one extra model call)</span>
         <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="intentions"${on ? " checked" : ""} aria-label="Toggle NPC intentions" /></div>
       ${picker}
-      ${worldFold(ui, "int_new", "+ Add an intention", `<input class="wc-input" id="wc-int-who" placeholder="Character" maxlength="60" aria-label="Character" />
-        <input class="wc-input" id="wc-int-plan" placeholder="Plan" maxlength="200" aria-label="New plan" />
-        <input class="wc-input" id="wc-int-trigger" placeholder="When…" maxlength="120" aria-label="New trigger" />
+      ${worldFold(ui, "int_new", "+ Add an intention", `<input class="wc-input" id="wc-int-who" data-draft placeholder="Character" maxlength="60" aria-label="Character" />
+        <textarea class="wc-textarea" id="wc-int-plan" data-draft placeholder="Plan" maxlength="200" aria-label="New plan"></textarea>
+        <input class="wc-input" id="wc-int-trigger" data-draft placeholder="When…" maxlength="120" aria-label="New trigger" />
         <button class="wc-btn sm" data-action="int_add" type="button">Add</button>`)}
       ${body}
+    </div>
+  </details>`;
+}
+
+function renderPlans(state: BackendStatePayload, ui: UiLocalState): string {
+  const arcs = state.plans ?? [];
+  const rows = arcs
+    .map(a => {
+      const shown = state.config?.autoRevealSpoilers || ui.revealedSpoilers.has(a.id);
+      const id = esc(a.id);
+      const button = (op: string, label: string, kind = "ghost") =>
+        `<button class="wc-btn ${kind} xs" data-action="arc_${op}" data-id="${id}" type="button">${label}</button>`;
+      const done = a.beats.filter(b => b.state !== "pending").length;
+      const head = `<div class="wc-ledger-title">${a.status === "draft" ? "Draft" : done === a.beats.length ? "Finished" : "Active"} &middot; beat ${done} of ${a.beats.length}${shown ? `: ${esc(a.title)}` : ""}</div>`;
+      const editor = shown
+        ? `<input class="wc-input" id="wc-arc-title-${id}" data-draft value="${esc(a.title)}" maxlength="80" aria-label="Arc title" />
+          <textarea class="wc-textarea" id="wc-arc-beats-${id}" data-draft aria-label="Beats, one per line">${esc(a.beats.map(b => b.text).join("\n"))}</textarea>
+          <div class="wc-mute">${a.beats.map((b, n) => `${n + 1}. ${b.state}`).join(" &middot; ")}</div>`
+        : "";
+      return `<div class="wc-ledger-row col">${head}${editor}
+        <div class="wc-row">
+          <button class="wc-btn ghost xs" data-action="know_reveal" data-id="${id}" type="button">${shown ? "Hide" : "Reveal"}</button>
+          ${a.status === "draft" ? button("approve", "Approve", "primary") : done < a.beats.length ? button("planted", "Planted", "primary") + button("skipped", "Skip") : ""}
+          ${done ? button("back", "Undo beat") : ""}
+          ${shown ? button("save", "Save") : ""}
+          ${button("remove", "Delete")}
+        </div>
+      </div>`;
+    })
+    .join("");
+  return `<details class="wc-fold" data-section="plans"${ui.openSections.has("plans") ? " open" : ""}>
+    <summary><span>Plot arcs (${arcs.filter(a => a.status === "active").length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">
+      <div class="wc-mute">The narrator sees only the next beat of approved arcs. Tap Planted once it has happened.</div>
+      <div class="wc-row"><button class="wc-btn sm" data-action="arc_write" type="button">Draft 3 arcs</button></div>
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No arcs yet. Drafting uses the writer connection chosen under NPC intentions.</div>`}
+    </div>
+  </details>`;
+}
+
+function renderGrowth(state: BackendStatePayload, ui: UiLocalState): string {
+  const notes = state.growth ?? [];
+  const rows = notes
+    .map(g => {
+      const shown = state.config?.autoRevealSpoilers || ui.revealedSpoilers.has(g.id);
+      const id = esc(g.id);
+      const button = (op: string, label: string, kind = "ghost") =>
+        `<button class="wc-btn ${kind} xs" data-action="grow_${op}" data-id="${id}" type="button">${label}</button>`;
+      return `<div class="wc-ledger-row col">
+        <div class="wc-ledger-title">${esc(g.who)} &middot; ${g.status === "draft" ? "Draft" : "Active"}</div>
+        ${shown ? `<textarea class="wc-textarea" id="wc-grow-note-${id}" data-draft maxlength="320" aria-label="Growth note">${esc(g.note)}</textarea>
+          ${g.quotes.map(q => `<div class="wc-mute">&ldquo;${esc(q)}&rdquo;</div>`).join("")}` : ""}
+        <div class="wc-row">
+          <button class="wc-btn ghost xs" data-action="know_reveal" data-id="${id}" type="button">${shown ? "Hide" : "Reveal"}</button>
+          ${g.status === "draft" ? button("approve", "Approve", "primary") : ""}
+          ${shown ? button("save", "Save") : ""}
+          ${button("remove", "Delete")}
+        </div>
+      </div>`;
+    })
+    .join("");
+  return `<details class="wc-fold" data-section="growth"${ui.openSections.has("growth") ? " open" : ""}>
+    <summary><span>Character growth (${notes.filter(g => g.status === "active").length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <div class="wc-fold-body">
+      <div class="wc-mute">Approved notes reach the narrator while that character is present.</div>
+      <div class="wc-row"><button class="wc-btn sm" data-action="grow_write" type="button">Review growth</button></div>
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No notes yet. Run this after a good stretch of story.</div>`}
     </div>
   </details>`;
 }
@@ -1107,6 +1174,8 @@ export function renderThreads(state: BackendStatePayload, ui: UiLocalState): str
   return `
     ${renderKnowledge(state, ui)}
     ${renderIntentions(state, ui)}
+    ${renderPlans(state, ui)}
+    ${renderGrowth(state, ui)}
     ${renderPromises(state, ui.openSections.has("promises") || !state.promises?.length, ui.openSections.has("promise_new"))}
     ${renderFraying(state, state.publicView.turn, ui.openSections.has("fraying"))}
     ${renderPages(state, ui)}

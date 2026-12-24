@@ -12,6 +12,24 @@ Turn on under **Ledger → NPC intentions**. After each reply, one extra quiet-g
 
 ---
 
+## Plot arcs
+
+**Ledger → Plot arcs → Draft 3 arcs** asks the writer connection for arcs with setup beats. Nothing reaches the narrator until you approve an arc, and then only its next beat. Mark it **Planted** or **Skip** to move on.
+
+---
+
+## Character growth
+
+**Ledger → Character growth → Review growth** drafts how characters have changed. A draft needs at least two quotes that appear in the reviewed messages. Only approved notes reach the narrator, while that character is present.
+
+---
+
+## Relevance filtering
+
+When the pre-reply Decision check runs, it also asks whether each open intention (up to 8) and next arc beat (up to 5) fits the scene, and holds back the ones that do not. Held items are not closed. If the check is off or fails, the normal rules apply.
+
+---
+
 ## Gemini Decision connections
 
 Lumiverse cannot create Google Decision connections yet, so Companion has its own. Go to **Settings → AI**, open **Add Gemini connection**, enter a name and a Gemini API key, then **Save** and **Test Connection**. It needs the `cors_proxy` permission (approved by the Lumiverse owner or an admin). Keys are kept in Lumiverse's encrypted secure enclave. These connections work only inside Weft Companion.

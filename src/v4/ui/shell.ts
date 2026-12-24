@@ -429,7 +429,7 @@ export class WeftJournalShell {
       return [id, el?.value ?? ""] as const;
     })
       .concat(
-        Array.from(this.bodyEl.querySelectorAll?.<HTMLInputElement>("input[data-draft]") ?? [], el => [el.id, el.value] as const),
+        Array.from(this.bodyEl.querySelectorAll?.<HTMLInputElement>("input[data-draft], textarea[data-draft]") ?? [], el => [el.id, el.value] as const),
       )
       .filter(([, value]) => value !== "");
 
@@ -1101,6 +1101,35 @@ export class WeftJournalShell {
         link.download = "weft-cloth.svg";
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return;
+      }
+
+      case "arc_write":
+        this.send({ type: "write_plans" });
+        return;
+
+      case "arc_approve":
+      case "arc_planted":
+      case "arc_skipped":
+      case "arc_back":
+      case "arc_save":
+      case "arc_remove": {
+        const id = target.dataset.id;
+        const field = (name: string) => this.bodyEl.querySelector<HTMLInputElement>(`[id="wc-arc-${name}-${id}"]`)?.value;
+        this.send({ type: "edit_plan", op: action.slice(4), id, title: field("title"), beats: field("beats") });
+        return;
+      }
+
+      case "grow_write":
+        this.send({ type: "write_growth" });
+        return;
+
+      case "grow_approve":
+      case "grow_save":
+      case "grow_remove": {
+        const id = target.dataset.id;
+        const note = this.bodyEl.querySelector<HTMLTextAreaElement>(`[id="wc-grow-note-${id}"]`)?.value;
+        this.send({ type: "edit_growth", op: action.slice(5), id, note });
         return;
       }
 

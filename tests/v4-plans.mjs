@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import * as P from "../src/v4/engine/plans.ts";
+import { writePlans } from "../src/v4/director/planWriter.ts";
+import { createChatSession } from "../src/v4/storage/store.ts";
+
+const session = createChatSession("c1");
+const host = { generate: { quiet: async () => ({ content: '{"arcs":[{"title":"The letter","beats":["A seal is broken","A name slips"],}]}' }) } };
+assert.equal(await writePlans({ host, session, messages: [] }), null);
+let arcs = session.meta.plans;
+const id = arcs[0].id;
+assert.equal(P.planDirective(arcs), null, "drafts are never injected");
+arcs = P.editPlan(arcs, "approve", { id });
+assert.match(P.planDirective(arcs), /A seal is broken/);
+assert.doesNotMatch(P.planDirective(arcs), /A name slips|The letter/);
+arcs = P.editPlan(arcs, "planted", { id });
+assert.match(P.planDirective(arcs), /A name slips/);
+assert.match(P.planDirective(P.editPlan(arcs, "back", { id })), /A seal/);
+arcs = P.editPlan(arcs, "save", { id, title: "", beats: "A seal is broken\nShe asks questions\n" });
+assert.deepEqual(arcs[0].beats.map(b => b.state), ["planted", "pending"]);
+assert.equal(P.applyPlanReply(arcs, '{"arcs":[{"title":"New","beats":["x"]}]}').length, 2, "active arcs survive redrafting");
+assert.equal(await writePlans({ host: { generate: { quiet: async () => ({ content: "" }) } }, session, messages: [] }), "The model returned an empty reply.");
+console.log("v4-plans: ok");

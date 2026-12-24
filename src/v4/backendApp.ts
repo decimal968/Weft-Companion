@@ -1,3 +1,7 @@
+import { writeGrowth } from "./director/growthWriter";
+import { editGrowth } from "./engine/growth";
+import { writePlans } from "./director/planWriter";
+import { editPlan } from "./engine/plans";
 import { writeIntentions, type StoryLine } from "./director/intentionWriter";
 import { editIntention, reconcileIntentions, textHash } from "./engine/intentions";
 /**
@@ -179,6 +183,8 @@ export interface BackendStatePayload {
   knowSuggestions?: import("./engine/knowledge").KnowSuggestion[];
   intentions?: import("./engine/intentions").Intention[];
   intentionError?: string | null;
+  plans?: import("./engine/plans").PlotArc[];
+  growth?: import("./engine/growth").GrowthNote[];
   writerConnections?: { id: string; name: string; model: string }[];
   promises?: import("./engine/promises").PromiseThread[];
   rollback?: string[] | null;
@@ -785,6 +791,8 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
       knowledge: session.meta.knowledge ?? [],
       knowSuggestions: session.meta.knowSuggestions ?? [],
       intentions: session.meta.intentions ?? [],
+      plans: session.meta.plans ?? [],
+      growth: session.meta.growth ?? [],
       intentionError: session.meta.intentionError ?? null,
       writerConnections: writerConnections.get(resolveUserId(session.chatId, userId) ?? "") ?? [],
       promises: session.meta.promises ?? [],
@@ -1089,6 +1097,8 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
       .catch(() => diagnostics.record("generation", "degraded", "INTENTIONS_FAILED"));
     intentionQueue.set(session.chatId, chain);
   }
+
+  const planning = new Set<string>();
 
   // Generation lifecycle events
   subscribe("GENERATION_STARTED", payload => {
@@ -2469,6 +2479,55 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
         const ok = await refreshWriterConnections(effectiveUserId);
         if (!ok) host.sendToFrontend({ type: "toast", level: "error", text: "Could not list connections. Check the generation permission." }, userId);
         pushUpdate(await getSessionOrPreview(chatId), effectiveUserId);
+        return;
+      }
+
+      case "write_growth":
+      case "write_plans": {
+        const arcs = payload.type === "write_plans";
+        const realId = requireChat();
+        if (!realId || planning.has(realId)) return;
+        planning.add(realId);
+        const say = (level: "info" | "ok" | "error", text: string) => host.sendToFrontend({ type: "toast", level, text }, userId);
+        say("info", arcs ? "Drafting arcs…" : "Reviewing character growth…");
+        // Not awaited, so other taps are handled while the model writes
+        void (async () => {
+          const session = await store.getSession(realId);
+          const error = await (arcs ? writePlans : writeGrowth)({
+            host,
+            session,
+            messages: await readStoryLines(realId),
+            userId: effectiveUserId,
+            connectionId: store.getConfig().intentionConnectionId || undefined,
+          });
+          if (error) return say("error", `Drafting failed: ${error}`.slice(0, 200));
+          if ((await store.getSession(realId)) !== session) return;
+          await safeSaveSession(session, effectiveUserId);
+          say("ok", "Done. Check the drafts in the Ledger.");
+          pushUpdate(session, effectiveUserId);
+        })()
+          .catch(() => say("error", "Drafting failed."))
+          .finally(() => planning.delete(realId));
+        return;
+      }
+
+      case "edit_growth": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        session.meta.growth = editGrowth(session.meta.growth ?? [], String(payload.op), payload);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
+        return;
+      }
+
+      case "edit_plan": {
+        const realId = requireChat();
+        if (!realId) return;
+        const session = await store.getSession(realId);
+        session.meta.plans = editPlan(session.meta.plans ?? [], String(payload.op), payload);
+        await safeSaveSession(session, userId);
+        pushUpdate(session, userId);
         return;
       }
 

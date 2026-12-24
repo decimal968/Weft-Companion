@@ -145,6 +145,15 @@ jobs:
       - name: Weft v4 NPC intentions tests
         run: bun tests/v4-intentions.mjs
 
+      - name: Weft v4 plot arcs tests
+        run: bun tests/v4-plans.mjs
+
+      - name: Weft v4 character growth tests
+        run: bun tests/v4-growth.mjs
+
+      - name: Weft v4 pre-turn relevance filter tests
+        run: bun tests/v4-fit.mjs
+
       - name: Build backend and frontend
         run: |
           rm -rf dist

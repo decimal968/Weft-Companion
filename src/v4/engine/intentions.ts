@@ -41,14 +41,26 @@ export function withoutReply(list: Intention[], messageId: string): Intention[] 
     .map(i => (i.done?.messageId === messageId ? { ...i, done: undefined } : i));
 }
 
-export function intentionDirective(list: Intention[] | undefined, cast: IntentionPerson[], turn: number, replacing: boolean): string | null {
+/** Open entries in the order they would be sent. */
+export function eligibleIntentions(list: Intention[] | undefined, cast: IntentionPerson[], turn: number, replacing: boolean): Intention[] {
   // On regenerate or swipe, ignore what the reply being replaced added or closed
   const stale = (t: number) => replacing && t >= turn;
   const present = new Set(cast.filter(c => c.presence === "present").map(c => c.name.toLowerCase()));
-  const lines = (list ?? [])
+  return (list ?? [])
     .filter(i => !(i.source && stale(i.source.turn)))
     .filter(i => !i.done || (Boolean(i.done.messageId) && stale(i.done.turn)))
-    .sort((a, b) => Number(present.has(b.who.toLowerCase())) - Number(present.has(a.who.toLowerCase())) || b.turn - a.turn)
+    .sort((a, b) => Number(present.has(b.who.toLowerCase())) - Number(present.has(a.who.toLowerCase())) || b.turn - a.turn);
+}
+
+export function intentionDirective(
+  list: Intention[] | undefined,
+  cast: IntentionPerson[],
+  turn: number,
+  replacing: boolean,
+  skip?: Set<string>,
+): string | null {
+  const lines = eligibleIntentions(list, cast, turn, replacing)
+    .filter(i => !skip?.has(i.id))
     .slice(0, 6)
     .map(i => `- ${i.who}: ${i.plan}${i.trigger ? ` | When: ${i.trigger}` : ""}`);
   return lines.length

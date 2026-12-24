@@ -104,6 +104,8 @@ export interface ChatRuntimeMeta {
   promises?: import("../engine/promises").PromiseThread[];
   intentions?: import("../engine/intentions").Intention[];
   intentionError?: string | null;
+  plans?: import("../engine/plans").PlotArc[];
+  growth?: import("../engine/growth").GrowthNote[];
   /** State before the last automatic rebuild, until kept, undone or a new reply arrives. */
   rollback?: { before: StoryMemory; lines: string[] } | null;
   forkDiff?: { title: string; lines: string[] } | null;
