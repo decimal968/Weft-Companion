@@ -19,4 +19,9 @@ arcs = P.editPlan(arcs, "save", { id, title: "", beats: "A seal is broken\nShe a
 assert.deepEqual(arcs[0].beats.map(b => b.state), ["planted", "pending"]);
 assert.equal(P.applyPlanReply(arcs, '{"arcs":[{"title":"New","beats":["x"]}]}').length, 2, "active arcs survive redrafting");
 assert.equal(await writePlans({ host: { generate: { quiet: async () => ({ content: "" }) } }, session, messages: [] }), "The model returned an empty reply.");
+let prompt;
+session.story.world.arc = "Setup";
+session.story.world.phase = "Early Simmer";
+await writePlans({ host: { generate: { quiet: async r => { prompt = r.messages[1].content; return { content: "" }; } } }, session, messages: [] });
+assert.match(prompt, /"currentStoryStage":"Setup","currentScenePhase":"Early Simmer"/);
 console.log("v4-plans: ok");

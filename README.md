@@ -12,9 +12,9 @@ Turn on under **Ledger → NPC intentions**. After each reply, one extra quiet-g
 
 ---
 
-## Plot arcs
+## Story plans
 
-**Ledger → Plot arcs → Draft 3 arcs** asks the writer connection for arcs with setup beats. Nothing reaches the narrator until you approve an arc, and then only its next beat. Mark it **Planted** or **Skip** to move on.
+**Ledger → Story plans → Draft 3 plans** asks the writer connection for storylines with setup beats, taking the tracker’s current arc and phase into account. Nothing reaches the narrator until you approve a plan, and then only its next beat. Mark it **Planted** or **Skip** to move on.
 
 ---
 
@@ -26,7 +26,7 @@ Turn on under **Ledger → NPC intentions**. After each reply, one extra quiet-g
 
 ## Relevance filtering
 
-When the pre-reply Decision check runs, it also asks whether each open intention (up to 8) and next arc beat (up to 5) fits the scene, and holds back the ones that do not. Held items are not closed. If the check is off or fails, the normal rules apply.
+When the pre-reply Decision check runs, it also asks whether each open intention (up to 8) and next plan beat (up to 5) fits the scene, and holds back the ones that do not. Held items are not closed. If the check is off or fails, the normal rules apply.
 
 ---
 

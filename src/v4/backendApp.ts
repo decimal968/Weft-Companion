@@ -2489,7 +2489,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
         if (!realId || planning.has(realId)) return;
         planning.add(realId);
         const say = (level: "info" | "ok" | "error", text: string) => host.sendToFrontend({ type: "toast", level, text }, userId);
-        say("info", arcs ? "Drafting arcs…" : "Reviewing character growth…");
+        say("info", arcs ? "Drafting plans…" : "Reviewing character growth…");
         // Not awaited, so other taps are handled while the model writes
         void (async () => {
           const session = await store.getSession(realId);

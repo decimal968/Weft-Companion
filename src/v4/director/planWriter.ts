@@ -13,6 +13,8 @@ export async function writePlans(opts: {
 }): Promise<string | null> {
   const { session } = opts;
   const user = JSON.stringify({
+    currentStoryStage: session.story.world.arc || undefined,
+    currentScenePhase: session.story.world.phase || undefined,
     characters: session.story.cast.characters.slice(0, 8).map(c => ({ name: c.name, want: c.want || undefined, secret: c.secret || undefined })),
     intentions: (session.meta.intentions ?? []).filter(i => !i.done).map(i => `${i.who}: ${i.plan}`),
     openThreads: session.story.world.threads.slice(0, 10),

@@ -3074,7 +3074,7 @@ function renderPlans(state, ui) {
     const button = (op, label, kind = "ghost") => `<button class="wc-btn ${kind} xs" data-action="arc_${op}" data-id="${id}" type="button">${label}</button>`;
     const done = a.beats.filter((b) => b.state !== "pending").length;
     const head = `<div class="wc-ledger-title">${a.status === "draft" ? "Draft" : done === a.beats.length ? "Finished" : "Active"} &middot; beat ${done} of ${a.beats.length}${shown ? `: ${esc(a.title)}` : ""}</div>`;
-    const editor = shown ? `<input class="wc-input" id="wc-arc-title-${id}" data-draft value="${esc(a.title)}" maxlength="80" aria-label="Arc title" />
+    const editor = shown ? `<input class="wc-input" id="wc-arc-title-${id}" data-draft value="${esc(a.title)}" maxlength="80" aria-label="Plan title" />
           <textarea class="wc-textarea" id="wc-arc-beats-${id}" data-draft aria-label="Beats, one per line">${esc(a.beats.map((b) => b.text).join(`
 `))}</textarea>
           <div class="wc-mute">${a.beats.map((b, n) => `${n + 1}. ${b.state}`).join(" &middot; ")}</div>` : "";
@@ -3089,11 +3089,11 @@ function renderPlans(state, ui) {
       </div>`;
   }).join("");
   return `<details class="wc-fold" data-section="plans"${ui.openSections.has("plans") ? " open" : ""}>
-    <summary><span>Plot arcs (${arcs.filter((a) => a.status === "active").length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <summary><span>Story plans (${arcs.filter((a) => a.status === "active").length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
     <div class="wc-fold-body">
-      <div class="wc-mute">The narrator sees only the next beat of approved arcs. Tap Planted once it has happened.</div>
-      <div class="wc-row"><button class="wc-btn sm" data-action="arc_write" type="button">Draft 3 arcs</button></div>
-      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No arcs yet. Drafting uses the writer connection chosen under NPC intentions.</div>`}
+      <div class="wc-mute">The narrator sees only the next beat of approved plans. Tap Planted once it has happened.</div>
+      <div class="wc-row"><button class="wc-btn sm" data-action="arc_write" type="button">Draft 3 plans</button></div>
+      ${rows ? `<div class="wc-ledger">${rows}</div>` : `<div class="wc-mute">No plans yet. Drafting uses the writer connection chosen under NPC intentions.</div>`}
     </div>
   </details>`;
 }
