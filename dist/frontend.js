@@ -3179,7 +3179,7 @@ function renderAutopilot(state, ui) {
   if (!log.length && !state.config?.features?.autopilot)
     return "";
   const rows = [...log].reverse().map((e) => {
-    const what = e.kind === "plan" ? "Started a story plan" : e.kind === "beat" ? e.state === "planted" ? "Marked a beat planted" : "Skipped a stale beat" : `Updated ${esc(e.who)}’s growth note`;
+    const what = e.kind === "plan" ? "Started a story plan" : e.kind === "beat" ? e.state === "planted" ? "Marked a beat planted" : "Skipped a stale beat" : e.kind === "growth" ? `Updated ${esc(e.who)}’s growth note` : e.kind === "knows" ? `Noted that ${e.name === "{{user}}" ? "you" : esc(e.name)} ${e.state === "knows" ? "learned" : "suspects"} a secret` : e.kind === "resolved" ? `Closed a ${e.itemKind}` : "Caught up lagging threads";
     return `<div class="wc-ledger-row"><span class="wc-mute">Turn ${esc(e.source.turn)} &middot; ${what}</span>
         <button class="wc-btn ghost xs" data-action="auto_undo" data-id="${esc(e.id)}" type="button">Undo</button></div>`;
   }).join("");
@@ -3623,7 +3623,7 @@ function renderMore(state, ui) {
             <div class="wc-group-row">
               <div class="wc-group-row-main">
                 <span class="wc-group-row-title">Autopilot</span>
-                <span class="wc-group-row-sub">Runs story plans and character growth for you, with Undo in the Ledger</span>
+                <span class="wc-group-row-sub">Handles plans, growth, secrets and lagging threads, with Undo in the Ledger</span>
               </div>
               <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="autopilot"${cfg.features.autopilot ? " checked" : ""} aria-label="Toggle Autopilot" />
             </div>

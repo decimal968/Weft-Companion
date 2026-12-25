@@ -6,6 +6,9 @@ import { textHash, stripTrackers, type SourceRef } from "../engine/intentions";
 import { logChange, rejectKey } from "../engine/autopilot";
 import { writePlans } from "./planWriter";
 import { writeGrowth } from "./growthWriter";
+import { runThreadCatchup } from "./threadCatchup";
+import type { ResolvedWorldSuggestion } from "./worldBookContext";
+import type { ThreadNote } from "../engine/autopilot";
 import type { StoryLine } from "./intentionWriter";
 import type { ChatSessionRecord } from "../storage/store";
 import type { CompanionConfig } from "../runtime/config";
@@ -23,6 +26,8 @@ export async function runAutopilot(opts: {
   turn: number;
   readMessages: () => Promise<StoryLine[]>;
   userId?: string;
+  /** Threads and timers LumiBooks chapters appear to have closed. */
+  resolved?: ResolvedWorldSuggestion[];
 }): Promise<boolean> {
   const { host, session, config, messageId, turn, userId } = opts;
   if (!host.decisions?.evaluate || config.decisionProfile === "deterministic") return false;
@@ -53,6 +58,78 @@ export async function runAutopilot(opts: {
       return () => 0;
     }
   };
+
+  const rejected = (key: string) => session.meta.autoRejected?.includes(key);
+
+  // Who knows what: accept only confident suggestions, drop the rest
+  const ideas = (session.meta.knowSuggestions ?? []).filter(k => k.messageId === messageId);
+  if (ideas.length) {
+    for (const idea of ideas) {
+      const secret = session.meta.knowledge?.find(s => s.id === idea.secretId);
+      if (!secret || (idea.confidence ?? 0) < 0.85 || rejected(rejectKey("knows", `${idea.secretId}:${idea.name}`))) continue;
+      const previous = secret.states[idea.name];
+      if (previous === idea.state || previous === "knows") continue;
+      secret.states[idea.name] = idea.state;
+      logChange(session.meta, { kind: "knows", secretId: secret.id, name: idea.name, state: idea.state, previous }, source);
+    }
+    session.meta.knowSuggestions = session.meta.knowSuggestions!.filter(k => k.messageId !== messageId);
+    changed = true;
+  }
+
+  // Resolved threads: the keyword match is only a hint, so the judge has to agree
+  const open = (opts.resolved ?? [])
+    .filter(r => (r.kind === "timer" ? session.story.world.timers : session.story.world.threads).some(i => i.id === r.targetId && i.status === "active"))
+    .filter(r => !rejected(rejectKey("resolved", r.targetId)))
+    .slice(0, 4);
+  if (open.length) {
+    const asks: Record<string, [string, string, string]> = {};
+    open.forEach((r, n) => {
+      asks[`closed_${n}`] = [`Is "${r.label}" finished, going by this summary line: "${r.evidence}"?`.slice(0, 600),
+        "The line clearly says this exact matter is over.", "It is about something else, or the matter is still open."];
+    });
+    const score = await judge({ recentStory: messages.slice(-6).map(m => stripTrackers(m.text).slice(-1200)) }, asks);
+    if (!(await stillCurrent())) return changed;
+    open.forEach((r, n) => {
+      if (score(`closed_${n}`) < 0.85) return;
+      const list: { id: string; status: string }[] = r.kind === "timer" ? session.story.world.timers : session.story.world.threads;
+      const item = list.find(i => i.id === r.targetId);
+      if (item?.status !== "active") return;
+      item.status = "resolved";
+      logChange(session.meta, { kind: "resolved", itemKind: r.kind, targetId: r.targetId }, source);
+      changed = true;
+    });
+  }
+
+  // Catch lagging threads up after a new time skip
+  const skips = session.story.world.timeskips;
+  const skipKey = skips.length ? JSON.stringify(skips[skips.length - 1]) : "";
+  if (session.meta.autoCatchupKey !== skipKey) {
+    // The first look only records what is already there
+    const isNew = session.meta.autoCatchupKey !== undefined && skipKey !== "";
+    session.meta.autoCatchupKey = skipKey;
+    changed = true;
+    if (isNew) {
+      const story = session.story;
+      const res = await runThreadCatchup({
+        host, story, spanLabel: skips[skips.length - 1]?.length ?? null, userId, chatId: session.chatId,
+        connectionId: config.intentionConnectionId || undefined,
+      });
+      // A newer turn replaces the story object; never write an older one over it
+      if (res.ok && res.applied && session.story === story && (await stillCurrent())) {
+        const items: ThreadNote[] = [];
+        for (const t of res.story.world.threads) {
+          const before = story.world.threads.find(x => x.id === t.id);
+          if (before && before.text !== t.text) items.push({ id: t.id, list: "threads", before: before.text, after: t.text });
+        }
+        for (const s of res.story.world.seeds) {
+          const before = story.world.seeds.find(x => x.id === s.id);
+          if (before && before.detail !== s.detail) items.push({ id: s.id, list: "seeds", before: before.detail, after: s.detail });
+        }
+        session.story = res.story;
+        logChange(session.meta, { kind: "catchup", items }, source);
+      }
+    }
+  }
 
   // 1. Did the current beats happen?
   const waiting = eligibleArcs(session.meta.plans).slice(0, 3);

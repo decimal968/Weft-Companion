@@ -594,7 +594,7 @@ export async function runPostTurnPipeline(
           const others: NonNullable<typeof session.meta.knowSuggestions> = (session.meta.knowSuggestions ?? []).filter(k => !(k.secretId === ask.secretId && k.name === ask.name));
           session.meta.knowSuggestions = [
             ...others,
-            { id: `ks_${messageId}_${ask.key}`, secretId: ask.secretId, name: ask.name, state, messageId } as const,
+            { id: `ks_${messageId}_${ask.key}`, secretId: ask.secretId, name: ask.name, state, messageId, confidence: found.confidence } as const,
           ].slice(-10);
         }
 

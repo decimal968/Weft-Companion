@@ -106,6 +106,7 @@ export interface ChatRuntimeMeta {
   intentionError?: string | null;
   autoLog?: import("../engine/autopilot").AutoEntry[];
   autoRejected?: string[];
+  autoCatchupKey?: string;
   autoPlanTurn?: number;
   autoGrowthTurn?: number;
   placeSettings?: Record<string, import("../engine/scenery").Setting>;

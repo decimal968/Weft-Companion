@@ -43,3 +43,21 @@ await runAutopilot({ host, session: doubtful, config, messageId: "m1", turn: 20,
 assert.equal((doubtful.meta.plans ?? []).length, 0, "doubt means no");
 assert.equal((doubtful.meta.growth ?? []).length, 0);
 console.log("v4-autopilot: ok");
+
+const s3 = createChatSession("c3");
+s3.meta.knowledge = [{ id: "sec", text: "The key is fake", states: {}, hidden: false }];
+s3.meta.knowSuggestions = [
+  { id: "1", secretId: "sec", name: "Mira", state: "knows", messageId: "m1", confidence: 0.9 },
+  { id: "2", secretId: "sec", name: "Bo", state: "knows", messageId: "m1", confidence: 0.75 },
+];
+s3.story.world.threads.push({ id: "t1", text: "Return the ring", status: "active", lastSeenTurn: 1 });
+score = 0.9;
+await runAutopilot({ host, session: s3, config, messageId: "m1", turn: 3, readMessages: async () => messages,
+  resolved: [{ id: "r", kind: "thread", targetId: "t1", label: "Return the ring", chapterLabel: "Ch 1", evidence: "The ring was returned." }] });
+assert.deepEqual(s3.meta.knowledge[0].states, { Mira: "knows" });
+assert.equal(s3.meta.knowSuggestions.length, 0, "unsure suggestions are dropped");
+assert.equal(s3.story.world.threads[0].status, "resolved");
+for (const e of [...s3.meta.autoLog]) undoChange(s3.meta, e.id, s3.story);
+assert.deepEqual(s3.meta.knowledge[0].states, {});
+assert.equal(s3.story.world.threads[0].status, "active");
+console.log("v4-autopilot step two: ok");

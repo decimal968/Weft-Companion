@@ -48,6 +48,7 @@ export interface KnowSuggestion {
   name: string;
   state: KnowState;
   messageId: string;
+  confidence?: number;
 }
 
 /** One Decision question per present character who could still learn something (max 4). */

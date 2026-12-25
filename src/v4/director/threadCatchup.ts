@@ -183,6 +183,7 @@ export async function runThreadCatchup(opts: {
   spanLabel?: string | null;
   userId?: string;
   chatId?: string;
+  connectionId?: string;
 }): Promise<{ ok: boolean; story: StoryMemory; applied: number; error: string | null }> {
   const items = findLaggingItems(opts.story, 2);
   if (items.length === 0) {
@@ -190,6 +191,7 @@ export async function runThreadCatchup(opts: {
   }
 
   const res = await runQuietGeneration(opts.host, {
+    connectionId: opts.connectionId,
     system: CATCHUP_SYSTEM_PROMPT,
     user: buildCatchupUserPrompt(opts.story, items, opts.spanLabel),
     maxTokens: 700,

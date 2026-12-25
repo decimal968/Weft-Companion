@@ -631,7 +631,38 @@ function logChange(meta, change, source) {
   const log = meta.autoLog ?? [];
   meta.autoLog = [...log, { ...change, id: `auto_${source.turn}_${Date.now()}_${log.length}`, source }].slice(-40);
 }
-function revert(meta, e) {
+function revert(meta, e, story) {
+  if (e.kind === "knows") {
+    const secret = meta.knowledge?.find((s) => s.id === e.secretId);
+    if (secret?.states[e.name] !== e.state)
+      return null;
+    if (e.previous)
+      secret.states[e.name] = e.previous;
+    else
+      delete secret.states[e.name];
+    return rejectKey("knows", `${e.secretId}:${e.name}`);
+  }
+  if (e.kind === "resolved") {
+    const list = (e.itemKind === "timer" ? story?.world.timers : story?.world.threads) ?? [];
+    const item = list.find((i) => i.id === e.targetId);
+    if (item?.status === "resolved")
+      item.status = "active";
+    return rejectKey("resolved", e.targetId);
+  }
+  if (e.kind === "catchup") {
+    for (const note of e.items) {
+      if (note.list === "threads") {
+        const t = story?.world.threads.find((x) => x.id === note.id);
+        if (t && t.text === note.after)
+          t.text = note.before ?? t.text;
+      } else {
+        const s = story?.world.seeds.find((x) => x.id === note.id);
+        if (s && s.detail === note.after)
+          s.detail = note.before;
+      }
+    }
+    return null;
+  }
   if (e.kind === "plan") {
     const arc = meta.plans?.find((a) => a.id === e.arcId);
     meta.plans = (meta.plans ?? []).filter((a) => a.id !== e.arcId);
@@ -650,21 +681,21 @@ function revert(meta, e) {
   meta.growth = [...meta.growth.filter((g) => g !== note), ...e.previous ? [e.previous] : []];
   return rejectKey("growth", note.note);
 }
-function undoChange(meta, id) {
+function undoChange(meta, id, story) {
   const entry = meta.autoLog?.find((e) => e.id === id);
   if (!entry)
     return;
-  const key = revert(meta, entry);
+  const key = revert(meta, entry, story);
   if (key)
     meta.autoRejected = [...meta.autoRejected ?? [], key].slice(-60);
   meta.autoLog = meta.autoLog.filter((e) => e !== entry);
 }
-function rollBack(meta, stale) {
+function rollBack(meta, stale, story) {
   const log = meta.autoLog ?? [];
   for (const entry of [...log].reverse()) {
     if (!stale(entry.source))
       continue;
-    revert(meta, entry);
+    revert(meta, entry, story);
     if (entry.kind === "plan")
       meta.autoPlanTurn = undefined;
     if (entry.kind === "growth")
@@ -805,6 +836,163 @@ ${story}`;
   return problem;
 }
 
+// src/v4/director/threadCatchup.ts
+function findLaggingItems(story, minGapTurns = 2) {
+  const now = story.turn;
+  const hasTimeskip = story.world.timeskips.length > 0;
+  const threshold = hasTimeskip ? 1 : Math.max(1, minGapTurns);
+  const items = [];
+  for (const t of story.world.threads) {
+    if (t.status !== "active")
+      continue;
+    const gap = Math.max(0, now - t.lastSeenTurn);
+    if (gap >= threshold) {
+      items.push({
+        id: t.id,
+        kind: "thread",
+        label: t.text,
+        detail: null,
+        lastSeenTurn: t.lastSeenTurn,
+        gapTurns: gap
+      });
+    }
+  }
+  for (const s of story.world.seeds) {
+    if (s.status !== "active")
+      continue;
+    const gap = Math.max(0, now - s.lastSeenTurn);
+    if (gap >= threshold) {
+      items.push({
+        id: s.id,
+        kind: "seed",
+        label: s.label,
+        detail: s.detail,
+        lastSeenTurn: s.lastSeenTurn,
+        gapTurns: gap
+      });
+    }
+  }
+  return items.sort((a, b) => b.gapTurns - a.gapTurns || a.id.localeCompare(b.id)).slice(0, 8);
+}
+var CATCHUP_SYSTEM_PROMPT = [
+  "You author brief canon-locked catch-up beats for lagging plot threads and foreshadow seeds after elapsed story time.",
+  "CANON RULE: rely STRICTLY on the cast, locations, and thread descriptions provided below.",
+  "NEVER invent outside-canon characters, pregnancies, deaths, or facts not supported by this story.",
+  'Output STRICT JSON only: {"updates":[{"id":"<exact id>","note":"<1 crisp sentence of what plausibly progressed>"}]}.',
+  "Omit any item that should stay unchanged. No prose outside JSON."
+].join(`
+`);
+function buildCatchupUserPrompt(story, items, spanLabel) {
+  const cast = story.cast.characters.slice(0, 10).map((c) => `${c.name} (${c.presence}${c.activity ? `: ${c.activity}` : ""})`).join("; ");
+  const list = items.map((it) => `- [${it.id}] (${it.kind}, last T${it.lastSeenTurn}) ${it.label}${it.detail ? ` \u2014 ${it.detail}` : ""}`).join(`
+`);
+  return [
+    `Story Turn: ${story.turn} | Clock: ${story.world.clock?.raw ?? "unknown"} | Place: ${story.world.place?.raw ?? "unknown"}`,
+    ...spanLabel ? [`Elapsed Timeskip: ${spanLabel}`] : [],
+    ...cast ? [`Cast: ${cast}`] : [],
+    "",
+    "Lagging items:",
+    list
+  ].join(`
+`);
+}
+function parseCatchupReply(raw, items) {
+  const cleaned = String(raw ?? "").replace(/<(think|thought|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/```(?:json)?\s*([\s\S]*?)```/gi, "$1").trim();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const m = cleaned.match(/\{[\s\S]*\}/);
+    if (m) {
+      try {
+        parsed = JSON.parse(m[0]);
+      } catch {
+        return [];
+      }
+    }
+  }
+  const arr = parsed && typeof parsed === "object" && Array.isArray(parsed.updates) ? parsed.updates : [];
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const seen = new Set;
+  const out = [];
+  for (const row of arr) {
+    if (!row || typeof row !== "object")
+      continue;
+    const id = String(row.id ?? "").trim();
+    const note = String(row.note ?? "").trim().slice(0, 220);
+    const match = byId.get(id);
+    if (!match || !note || seen.has(id))
+      continue;
+    seen.add(id);
+    out.push({ id, kind: match.kind, note });
+  }
+  return out;
+}
+function applyCatchupUpdates(story, updates) {
+  if (updates.length === 0)
+    return { story, applied: 0 };
+  const map = new Map(updates.map((u) => [u.id, u.note]));
+  let applied = 0;
+  const threads = story.world.threads.map((t) => {
+    const note = map.get(t.id);
+    if (!note)
+      return t;
+    applied++;
+    return {
+      ...t,
+      text: `${t.text} [Catch-up T${story.turn}: ${note}]`.slice(0, 320),
+      lastSeenTurn: story.turn
+    };
+  });
+  const seeds = story.world.seeds.map((s) => {
+    const note = map.get(s.id);
+    if (!note)
+      return s;
+    applied++;
+    return {
+      ...s,
+      detail: s.detail ? `${s.detail} | T${story.turn}: ${note}`.slice(0, 320) : note,
+      lastSeenTurn: story.turn
+    };
+  });
+  if (applied === 0)
+    return { story, applied: 0 };
+  return {
+    story: {
+      ...story,
+      world: { ...story.world, threads, seeds }
+    },
+    applied
+  };
+}
+async function runThreadCatchup(opts) {
+  const items = findLaggingItems(opts.story, 2);
+  if (items.length === 0) {
+    return { ok: true, story: opts.story, applied: 0, error: null };
+  }
+  const res = await runQuietGeneration(opts.host, {
+    connectionId: opts.connectionId,
+    system: CATCHUP_SYSTEM_PROMPT,
+    user: buildCatchupUserPrompt(opts.story, items, opts.spanLabel),
+    maxTokens: 700,
+    temperature: 0.25,
+    timeoutMs: 25000,
+    userId: opts.userId,
+    chatId: opts.chatId
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      story: opts.story,
+      applied: 0,
+      error: res.error === "GENERATION_UNAVAILABLE" ? "Host generation API is unavailable for Catch-Up." : res.error
+    };
+  }
+  const updates = parseCatchupReply(res.text, items);
+  const next = applyCatchupUpdates(opts.story, updates);
+  return { ok: true, story: next.story, applied: next.applied, error: null };
+}
+
 // src/v4/director/autopilotRunner.ts
 var BEAT_LIMIT = 15;
 var PLAN_GAP = 10;
@@ -835,6 +1023,80 @@ async function runAutopilot(opts) {
       return () => 0;
     }
   };
+  const rejected = (key) => session.meta.autoRejected?.includes(key);
+  const ideas = (session.meta.knowSuggestions ?? []).filter((k) => k.messageId === messageId);
+  if (ideas.length) {
+    for (const idea of ideas) {
+      const secret = session.meta.knowledge?.find((s) => s.id === idea.secretId);
+      if (!secret || (idea.confidence ?? 0) < 0.85 || rejected(rejectKey("knows", `${idea.secretId}:${idea.name}`)))
+        continue;
+      const previous = secret.states[idea.name];
+      if (previous === idea.state || previous === "knows")
+        continue;
+      secret.states[idea.name] = idea.state;
+      logChange(session.meta, { kind: "knows", secretId: secret.id, name: idea.name, state: idea.state, previous }, source);
+    }
+    session.meta.knowSuggestions = session.meta.knowSuggestions.filter((k) => k.messageId !== messageId);
+    changed = true;
+  }
+  const open = (opts.resolved ?? []).filter((r) => (r.kind === "timer" ? session.story.world.timers : session.story.world.threads).some((i) => i.id === r.targetId && i.status === "active")).filter((r) => !rejected(rejectKey("resolved", r.targetId))).slice(0, 4);
+  if (open.length) {
+    const asks = {};
+    open.forEach((r, n) => {
+      asks[`closed_${n}`] = [
+        `Is "${r.label}" finished, going by this summary line: "${r.evidence}"?`.slice(0, 600),
+        "The line clearly says this exact matter is over.",
+        "It is about something else, or the matter is still open."
+      ];
+    });
+    const score = await judge({ recentStory: messages.slice(-6).map((m) => stripTrackers(m.text).slice(-1200)) }, asks);
+    if (!await stillCurrent())
+      return changed;
+    open.forEach((r, n) => {
+      if (score(`closed_${n}`) < 0.85)
+        return;
+      const list = r.kind === "timer" ? session.story.world.timers : session.story.world.threads;
+      const item = list.find((i) => i.id === r.targetId);
+      if (item?.status !== "active")
+        return;
+      item.status = "resolved";
+      logChange(session.meta, { kind: "resolved", itemKind: r.kind, targetId: r.targetId }, source);
+      changed = true;
+    });
+  }
+  const skips = session.story.world.timeskips;
+  const skipKey = skips.length ? JSON.stringify(skips[skips.length - 1]) : "";
+  if (session.meta.autoCatchupKey !== skipKey) {
+    const isNew = session.meta.autoCatchupKey !== undefined && skipKey !== "";
+    session.meta.autoCatchupKey = skipKey;
+    changed = true;
+    if (isNew) {
+      const story = session.story;
+      const res = await runThreadCatchup({
+        host,
+        story,
+        spanLabel: skips[skips.length - 1]?.length ?? null,
+        userId,
+        chatId: session.chatId,
+        connectionId: config.intentionConnectionId || undefined
+      });
+      if (res.ok && res.applied && session.story === story && await stillCurrent()) {
+        const items = [];
+        for (const t of res.story.world.threads) {
+          const before = story.world.threads.find((x) => x.id === t.id);
+          if (before && before.text !== t.text)
+            items.push({ id: t.id, list: "threads", before: before.text, after: t.text });
+        }
+        for (const s of res.story.world.seeds) {
+          const before = story.world.seeds.find((x) => x.id === s.id);
+          if (before && before.detail !== s.detail)
+            items.push({ id: s.id, list: "seeds", before: before.detail, after: s.detail });
+        }
+        session.story = res.story;
+        logChange(session.meta, { kind: "catchup", items }, source);
+      }
+    }
+  }
   const waiting = eligibleArcs(session.meta.plans).slice(0, 3);
   if (waiting.length) {
     const asks = {};
@@ -11128,7 +11390,7 @@ async function runPostTurnPipeline(input) {
           const others = (session.meta.knowSuggestions ?? []).filter((k) => !(k.secretId === ask.secretId && k.name === ask.name));
           session.meta.knowSuggestions = [
             ...others,
-            { id: `ks_${messageId}_${ask.key}`, secretId: ask.secretId, name: ask.name, state, messageId }
+            { id: `ks_${messageId}_${ask.key}`, secretId: ask.secretId, name: ask.name, state, messageId, confidence: found.confidence }
           ].slice(-10);
         }
         let paidOffLabel = null;
@@ -11203,161 +11465,6 @@ async function runPostTurnPipeline(input) {
     auditsAdded,
     metersAdjusted
   };
-}
-// src/v4/director/threadCatchup.ts
-function findLaggingItems(story, minGapTurns = 2) {
-  const now = story.turn;
-  const hasTimeskip = story.world.timeskips.length > 0;
-  const threshold = hasTimeskip ? 1 : Math.max(1, minGapTurns);
-  const items = [];
-  for (const t of story.world.threads) {
-    if (t.status !== "active")
-      continue;
-    const gap = Math.max(0, now - t.lastSeenTurn);
-    if (gap >= threshold) {
-      items.push({
-        id: t.id,
-        kind: "thread",
-        label: t.text,
-        detail: null,
-        lastSeenTurn: t.lastSeenTurn,
-        gapTurns: gap
-      });
-    }
-  }
-  for (const s of story.world.seeds) {
-    if (s.status !== "active")
-      continue;
-    const gap = Math.max(0, now - s.lastSeenTurn);
-    if (gap >= threshold) {
-      items.push({
-        id: s.id,
-        kind: "seed",
-        label: s.label,
-        detail: s.detail,
-        lastSeenTurn: s.lastSeenTurn,
-        gapTurns: gap
-      });
-    }
-  }
-  return items.sort((a, b) => b.gapTurns - a.gapTurns || a.id.localeCompare(b.id)).slice(0, 8);
-}
-var CATCHUP_SYSTEM_PROMPT = [
-  "You author brief canon-locked catch-up beats for lagging plot threads and foreshadow seeds after elapsed story time.",
-  "CANON RULE: rely STRICTLY on the cast, locations, and thread descriptions provided below.",
-  "NEVER invent outside-canon characters, pregnancies, deaths, or facts not supported by this story.",
-  'Output STRICT JSON only: {"updates":[{"id":"<exact id>","note":"<1 crisp sentence of what plausibly progressed>"}]}.',
-  "Omit any item that should stay unchanged. No prose outside JSON."
-].join(`
-`);
-function buildCatchupUserPrompt(story, items, spanLabel) {
-  const cast = story.cast.characters.slice(0, 10).map((c) => `${c.name} (${c.presence}${c.activity ? `: ${c.activity}` : ""})`).join("; ");
-  const list = items.map((it) => `- [${it.id}] (${it.kind}, last T${it.lastSeenTurn}) ${it.label}${it.detail ? ` \u2014 ${it.detail}` : ""}`).join(`
-`);
-  return [
-    `Story Turn: ${story.turn} | Clock: ${story.world.clock?.raw ?? "unknown"} | Place: ${story.world.place?.raw ?? "unknown"}`,
-    ...spanLabel ? [`Elapsed Timeskip: ${spanLabel}`] : [],
-    ...cast ? [`Cast: ${cast}`] : [],
-    "",
-    "Lagging items:",
-    list
-  ].join(`
-`);
-}
-function parseCatchupReply(raw, items) {
-  const cleaned = String(raw ?? "").replace(/<(think|thought|reasoning)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/```(?:json)?\s*([\s\S]*?)```/gi, "$1").trim();
-  let parsed = null;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    const m = cleaned.match(/\{[\s\S]*\}/);
-    if (m) {
-      try {
-        parsed = JSON.parse(m[0]);
-      } catch {
-        return [];
-      }
-    }
-  }
-  const arr = parsed && typeof parsed === "object" && Array.isArray(parsed.updates) ? parsed.updates : [];
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const seen = new Set;
-  const out = [];
-  for (const row of arr) {
-    if (!row || typeof row !== "object")
-      continue;
-    const id = String(row.id ?? "").trim();
-    const note = String(row.note ?? "").trim().slice(0, 220);
-    const match = byId.get(id);
-    if (!match || !note || seen.has(id))
-      continue;
-    seen.add(id);
-    out.push({ id, kind: match.kind, note });
-  }
-  return out;
-}
-function applyCatchupUpdates(story, updates) {
-  if (updates.length === 0)
-    return { story, applied: 0 };
-  const map = new Map(updates.map((u) => [u.id, u.note]));
-  let applied = 0;
-  const threads = story.world.threads.map((t) => {
-    const note = map.get(t.id);
-    if (!note)
-      return t;
-    applied++;
-    return {
-      ...t,
-      text: `${t.text} [Catch-up T${story.turn}: ${note}]`.slice(0, 320),
-      lastSeenTurn: story.turn
-    };
-  });
-  const seeds = story.world.seeds.map((s) => {
-    const note = map.get(s.id);
-    if (!note)
-      return s;
-    applied++;
-    return {
-      ...s,
-      detail: s.detail ? `${s.detail} | T${story.turn}: ${note}`.slice(0, 320) : note,
-      lastSeenTurn: story.turn
-    };
-  });
-  if (applied === 0)
-    return { story, applied: 0 };
-  return {
-    story: {
-      ...story,
-      world: { ...story.world, threads, seeds }
-    },
-    applied
-  };
-}
-async function runThreadCatchup(opts) {
-  const items = findLaggingItems(opts.story, 2);
-  if (items.length === 0) {
-    return { ok: true, story: opts.story, applied: 0, error: null };
-  }
-  const res = await runQuietGeneration(opts.host, {
-    system: CATCHUP_SYSTEM_PROMPT,
-    user: buildCatchupUserPrompt(opts.story, items, opts.spanLabel),
-    maxTokens: 700,
-    temperature: 0.25,
-    timeoutMs: 25000,
-    userId: opts.userId,
-    chatId: opts.chatId
-  });
-  if (!res.ok) {
-    return {
-      ok: false,
-      story: opts.story,
-      applied: 0,
-      error: res.error === "GENERATION_UNAVAILABLE" ? "Host generation API is unavailable for Catch-Up." : res.error
-    };
-  }
-  const updates = parseCatchupReply(res.text, items);
-  const next = applyCatchupUpdates(opts.story, updates);
-  return { ok: true, story: next.story, applied: next.applied, error: null };
 }
 // src/v4/director/whisper.ts
 function buildCoGmWhisper(input) {
@@ -12626,7 +12733,16 @@ function attachWeftV4Backend(rawHost) {
     const run = async () => {
       if (await store.getSession(session.chatId) !== session)
         return;
-      const changed = await runAutopilot({ host, session, config: store.getConfig(), messageId, turn, userId, readMessages: () => readStoryLines(session.chatId) });
+      const changed = await runAutopilot({
+        host,
+        session,
+        config: store.getConfig(),
+        messageId,
+        turn,
+        userId,
+        readMessages: () => readStoryLines(session.chatId),
+        resolved: store.getConfig().worldBookContext.enabled && worldBookEntryCache?.entries.length ? findResolvedWorldItemsFromBook(session.story, worldBookEntryCache.entries) : []
+      });
       if (!changed || await store.getSession(session.chatId) !== session)
         return;
       await safeSaveSession(session, userId);
@@ -12711,7 +12827,7 @@ function attachWeftV4Backend(rawHost) {
         if (e.source.messageId === messageId)
           e.source.hash = textHash(content);
     } else {
-      rollBack(session.meta, (source) => source.messageId === messageId);
+      rollBack(session.meta, (source) => source.messageId === messageId, session.story);
     }
     const prevPostError = session.meta.lastError ?? null;
     const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
@@ -12796,7 +12912,7 @@ ${content.slice(-800)}`;
     clearCheckpoints(session);
     session.meta.knowSuggestions = [];
     const liveText = new Map(list.map((m) => [m.id, textHash(getActiveMessageContent(m))]));
-    rollBack(session.meta, (source) => liveText.get(source.messageId) !== source.hash);
+    rollBack(session.meta, (source) => liveText.get(source.messageId) !== source.hash, session.story);
     session.meta.intentions = reconcileIntentions(session.meta.intentions ?? [], new Map(list.map((m) => [m.id, textHash(getActiveMessageContent(m))])));
     const lines = diffStories(previous, session.story);
     session.meta.rollback = lines.length ? { before: previous, lines } : null;
@@ -13913,7 +14029,7 @@ ${content.slice(-800)}`;
         if (!realId)
           return;
         const session = await store.getSession(realId);
-        undoChange(session.meta, payload.id);
+        undoChange(session.meta, payload.id, session.story);
         await safeSaveSession(session, userId);
         pushUpdate(session, userId);
         return;

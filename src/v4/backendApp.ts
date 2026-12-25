@@ -1114,7 +1114,9 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     const turn = session.story.turn;
     const run = async () => {
       if ((await store.getSession(session.chatId)) !== session) return;
-      const changed = await runAutopilot({ host, session, config: store.getConfig(), messageId, turn, userId, readMessages: () => readStoryLines(session.chatId) });
+      const changed = await runAutopilot({ host, session, config: store.getConfig(), messageId, turn, userId, readMessages: () => readStoryLines(session.chatId),
+        resolved: store.getConfig().worldBookContext.enabled && worldBookEntryCache?.entries.length
+          ? findResolvedWorldItemsFromBook(session.story, worldBookEntryCache.entries) : [] });
       if (!changed || (await store.getSession(session.chatId)) !== session) return;
       await safeSaveSession(session, userId);
       if (activeChatId === session.chatId) pushUpdate(session, userId);
@@ -1226,7 +1228,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     if (kind === "continue") {
       for (const e of session.meta.autoLog ?? []) if (e.source.messageId === messageId) e.source.hash = textHash(content);
     } else {
-      rollBack(session.meta, source => source.messageId === messageId);
+      rollBack(session.meta, source => source.messageId === messageId, session.story);
     }
     const prevPostError = session.meta.lastError ?? null;
     const postUserMsg = tx?.userMessage || lastPostUserMsg.get(chatId) || "";
@@ -1308,7 +1310,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
     clearCheckpoints(session);
     session.meta.knowSuggestions = [];
     const liveText = new Map(list.map(m => [m.id, textHash(getActiveMessageContent(m))]));
-    rollBack(session.meta, source => liveText.get(source.messageId) !== source.hash);
+    rollBack(session.meta, source => liveText.get(source.messageId) !== source.hash, session.story);
     session.meta.intentions = reconcileIntentions(
       session.meta.intentions ?? [],
       new Map(list.map(m => [m.id, textHash(getActiveMessageContent(m))])),
@@ -2551,7 +2553,7 @@ export function attachWeftV4Backend(rawHost: SpindleBackendHost) {
         const realId = requireChat();
         if (!realId) return;
         const session = await store.getSession(realId);
-        undoChange(session.meta, payload.id);
+        undoChange(session.meta, payload.id, session.story);
         await safeSaveSession(session, userId);
         pushUpdate(session, userId);
         return;
