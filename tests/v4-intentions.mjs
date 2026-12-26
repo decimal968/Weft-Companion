@@ -57,4 +57,21 @@ const streaming = { generate: {
 assert.equal(await writeIntentions({ host: streaming, session, messageId: "m1", turn: 3, readMessages: async () => messages }), "applied");
 assert.ok(session.meta.intentions.some(i => i.plan === "Call home"));
 assert.equal(I.textHash("She nods. <World_State><clock>1</clock></World_State>"), I.textHash("She nods."));
+const chat = createChatSession("c9");
+chat.story.turn = 8;
+const base = { aliases: [], roles: [], meters: {}, locks: {} };
+chat.story.cast.characters.push(
+  { ...base, id: "1", name: "Aarohi", presence: "unknown", lastUpdatedTurn: 5, activity: "Walking home" },
+  { ...base, id: "2", name: "Dad", presence: "offscreen", lastUpdatedTurn: 8, activity: "At work" },
+  { ...base, id: "3", name: "Locked", presence: "unknown", lastUpdatedTurn: 5, want: "Stay", locks: { want: true } },
+);
+const upd = { generate: { quiet: async () => ({ content: JSON.stringify({ add: [{ who: "Aarohi", plan: "Text back", trigger: "soon" }], updates: [
+  { who: "Aarohi", doing: "Grading papers", want: "Sleep" }, { who: "Dad", doing: "Flying" }, { who: "Locked", want: "Leave" } ] }) }) } };
+assert.equal(await writeIntentions({ host: upd, session: chat, messageId: "m1", turn: 8, readMessages: async () => messages }), "applied");
+const [a, dad, locked] = chat.story.cast.characters;
+assert.equal(a.activity, "Grading papers");
+assert.equal(a.presence, "unknown");
+assert.equal(dad.activity, "At work", "tracker data wins");
+assert.equal(locked.want, "Stay");
+assert.equal(chat.meta.intentions.length, 1, "away characters can have intentions");
 console.log("v4-intentions: ok");

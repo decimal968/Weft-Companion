@@ -1096,9 +1096,9 @@ function renderIntentions(state: BackendStatePayload, ui: UiLocalState): string 
       ? `<div class="wc-ledger">${rows}</div>`
       : `<button class="wc-btn ghost xs" data-action="know_reveal" data-id="intentions" type="button">Reveal ${list.length} (spoilers)</button>`;
   return `<details class="wc-fold" data-section="intentions"${ui.openSections.has("intentions") ? " open" : ""}>
-    <summary><span>NPC intentions (${list.filter(i => !i.done).length})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
+    <summary><span>NPC intentions (${list.filter(i => !i.done).length} open${list.some(i => i.done) ? `, ${list.filter(i => i.done).length} done` : ""})</span><span class="wc-chev">${ICONS.chevDown}</span></summary>
     <div class="wc-fold-body">
-      <div class="wc-row"><span class="wc-mute">Write them after each reply (one extra model call)</span>
+      <div class="wc-row"><span class="wc-mute">Write them after each reply and update untracked characters (one extra model call)</span>
         <input class="wc-switch" type="checkbox" data-action="toggle_feature" data-key="intentions"${on ? " checked" : ""} aria-label="Toggle NPC intentions" /></div>
       ${failed}
       ${worldFold(ui, "int_new", "+ Add an intention", `<input class="wc-input" id="wc-int-who" data-draft placeholder="Character" maxlength="60" aria-label="Character" />
