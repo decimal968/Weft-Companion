@@ -2963,11 +2963,12 @@ function renderCastList(state, ui) {
   }
   return list.map((c, idx) => {
     const revealed = state.config.autoRevealSpoilers || ui.revealedSpoilers.has(c.id);
-    const hasPrivate = Boolean(c.thought || c.secret);
+    const hasPrivate = Boolean(c.secret);
     const dossierKey = `npc_${c.id}`;
     const isOpen = ui.openSections.has(dossierKey) ? " open" : "";
     const lazyCls = idx >= 5 ? " wc-lazy" : "";
     const facts = [
+      [c.presence === "present" ? "Inner voice" : "Last thought", c.thought],
       ["Wants", c.want],
       ["Doing", c.activity],
       ["Wearing", c.outfit],
@@ -3013,7 +3014,7 @@ function renderCastList(state, ui) {
                      <span class="wc-label">Private Notes</span>
                      <button class="wc-btn ghost xs" data-action="toggle_spoiler" data-id="${esc(c.id)}" type="button">${ICONS.eye} ${revealed ? "Hide" : "Reveal"}</button>
                    </div>
-                   ${revealed ? `<dl class="wc-facts">${c.thought ? `<dt>Thought</dt><dd>${esc(c.thought)}</dd>` : ""}${c.secret ? `<dt>Secret</dt><dd>${esc(c.secret)}</dd>` : ""}</dl>` : ""}
+                   ${revealed ? `<dl class="wc-facts">${c.secret ? `<dt>Secret</dt><dd>${esc(c.secret)}</dd>` : ""}</dl>` : ""}
                  </div>` : ""}
           ${worldFold(ui, `npc_tune_${esc(c.id)}`, "Adjust meters", `<div class="wc-tuner">${tuner}</div>`)}
           <div class="wc-row">

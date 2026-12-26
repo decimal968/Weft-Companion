@@ -8,7 +8,7 @@ It runs inside **Lumiverse (Spindle)** and works with **Weft Slow Burn v1.4.3 (C
 
 ## NPC intentions (off by default)
 
-Turn on under **Ledger → NPC intentions**. After each reply, one extra quiet-generation call records what present characters (up to 4) plan to do and what would trigger it. You can add, edit, close or delete entries. **Settings → Writer connection** picks the profile for intentions, story plans and growth.
+Turn on under **Ledger → NPC intentions**. The same call also updates the activity, want and mood of recently seen characters the tracker left out. After each reply, one extra quiet-generation call records what present characters (up to 4) plan to do and what would trigger it. You can add, edit, close or delete entries. **Settings → Writer connection** picks the profile for intentions, story plans and growth.
 
 ---
 

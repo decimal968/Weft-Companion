@@ -30,7 +30,7 @@ export async function writeIntentions(opts: {
       .filter(c => c.presence !== "present" && turn - c.lastUpdatedTurn <= 30)
       .sort((a, b) => b.lastUpdatedTurn - a.lastUpdatedTurn)
       .slice(0, 3),
-  ].map(c => ({ ...c, untracked: c.presence !== "present" && c.lastUpdatedTurn < turn }));
+  ].map(c => ({ ...c, away: c.presence !== "present", untracked: c.presence !== "present" && c.lastUpdatedTurn < turn }));
   if (!people.length) return "skipped";
   const history = before
     .slice(Math.max(0, at - 5), at + 1)

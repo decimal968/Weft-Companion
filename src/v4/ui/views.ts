@@ -921,11 +921,12 @@ export function renderCastList(state: BackendStatePayload, ui: UiLocalState): st
   return list
     .map((c, idx) => {
       const revealed = state.config.autoRevealSpoilers || ui.revealedSpoilers.has(c.id);
-      const hasPrivate = Boolean(c.thought || c.secret);
+      const hasPrivate = Boolean(c.secret);
       const dossierKey = `npc_${c.id}`;
       const isOpen = ui.openSections.has(dossierKey) ? " open" : "";
       const lazyCls = idx >= 5 ? " wc-lazy" : "";
       const facts = ([
+        [c.presence === "present" ? "Inner voice" : "Last thought", c.thought],
         ["Wants", c.want],
         ["Doing", c.activity],
         ["Wearing", c.outfit],
@@ -980,7 +981,7 @@ export function renderCastList(state: BackendStatePayload, ui: UiLocalState): st
                    </div>
                    ${
                      revealed
-                       ? `<dl class="wc-facts">${c.thought ? `<dt>Thought</dt><dd>${esc(c.thought)}</dd>` : ""}${c.secret ? `<dt>Secret</dt><dd>${esc(c.secret)}</dd>` : ""}</dl>`
+                       ? `<dl class="wc-facts">${c.secret ? `<dt>Secret</dt><dd>${esc(c.secret)}</dd>` : ""}</dl>`
                        : ""
                    }
                  </div>`
